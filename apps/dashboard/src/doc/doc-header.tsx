@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../lib/artifact-api.ts";
 import { DOC_TOAST_KEYS, type DocNotify } from "./doc-feedback.ts";
+import type { ShareGuard } from "../share/share-state.ts";
 import { ShareWindow } from "../share/share-window.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import { ArtifactPeople } from "@/components/chrome/artifact-people.tsx";
@@ -123,11 +124,12 @@ export function DocHeader({
   const titleMeasureRef = useRef<HTMLSpanElement>(null);
   const shareRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const shareGuard = useRef<ShareGuard | null>(null);
   const didAutoFocus = useRef(false);
   const cancelRename = useRef(false);
   const canRename = role === "owner" && canEdit && !embed && !localPermissionLost;
   const canPublish = canEdit && !embed && onPublish !== undefined && (role === "owner" || role === "editor");
-  const canShare = canEdit && !embed && (role === "owner" || role === "editor");
+  const canShare = canEdit && !embed && role === "owner";
 
   useEffect(() => {
     setDraftTitle(title);
@@ -493,18 +495,24 @@ export function DocHeader({
             disabledReason={shareBlocked}
             aria-haspopup="dialog"
             aria-expanded={shareOpen}
-            onClick={() => setShareOpen((open) => !open)}
+            onClick={() => {
+              if (shareOpen && shareGuard.current?.hold() === true) return;
+              setShareOpen(!shareOpen);
+            }}
           />
         ) : null}
       </div>
       {!embed && canShare ? (
         <ShareWindow
           open={shareOpen}
-          onOpenChange={setShareOpen}
+          onClose={() => setShareOpen(false)}
+          guard={shareGuard}
           artifactId={artifactId}
+          title={title}
           kind="doc"
           currentTabId={currentTabId}
-          returnFocus={shareRef}
+          returnFocus={narrow ? menuRef : shareRef}
+          outsideIgnoreRef={shareRef}
         />
       ) : null}
       {canDelete ? (

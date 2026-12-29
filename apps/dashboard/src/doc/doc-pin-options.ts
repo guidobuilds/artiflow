@@ -1,6 +1,6 @@
 export const DOC_CURRENT_VERSION = "current";
 
-export type DocPinOption = { value: string; label: string };
+export type DocPinOption = { value: string; label: string; short: string };
 
 export type DocPinHistoryEntry =
   | { type: "version"; versionId: string; kind: "automatic" | "named"; name: string | null; createdAt: string }
@@ -19,7 +19,11 @@ export const docPinOptionsOf = (
     named.push({
       value: entry.versionId,
       label: `Named version: ${entry.name} · ${dayOf(entry.createdAt)}`,
+      short: `version “${entry.name}”`,
     });
   }
-  return [{ value: DOC_CURRENT_VERSION, label: "Current version · latest saved content" }, ...named];
+  return [
+    { value: DOC_CURRENT_VERSION, label: "Current version · latest saved content", short: "the current version" },
+    ...named,
+  ];
 };

@@ -14,10 +14,10 @@ Artiflow does not send an email about your invitation, so tell the person yourse
 
 1. Open the artifact and choose **Share**. From the library, you can also open the menu on its row and choose **Share**.
 2. Type the person's address in **Email**.
-3. Under **Role for the invitation**, choose a role.
-4. Choose **Invite**. The person appears in the list, and the artifact appears under **Shared with me** in their library.
+3. Next to the address, choose a role. It starts as **Can view**.
+4. Choose **Invite**. The person appears under **People**, and the artifact appears under **Shared with me** in their library.
 
-![The Share window, listing the owner, the invited people with their roles and the public link.](../../../../assets/docs/share-dialog.png)
+![The Share window, with who can open the artifact, the invited people with their roles and the public link.](../../../../assets/docs/share-dialog.png)
 
 ## What each role can do
 
@@ -27,12 +27,12 @@ Artiflow does not send an email about your invitation, so tell the person yourse
 | **Can comment** | Read it and comment. In a Doc, they can also suggest changes                                                  |
 | **Can edit**    | All of the above, plus edit where the type has an editor, decide on suggestions and restore versions of a Doc |
 
-Nobody you invite can share or delete your artifact. In a Doc, people who can edit may see a **Share** button, but sharing only works for you as the owner.
+Nobody you invite can share or delete your artifact. Only you see **Share**.
 
 To change or remove someone's role later, see [Change or stop access](/docs/use/change-access/).
 
 ## If something goes wrong
 
-- **No user with that email address has an account here.** Check the spelling, or ask your administrator to invite the person.
-- **That account already has access. Change its role in the list.** Change their role in the list instead of inviting them again.
+- **No one with this email has an account here.** Check the spelling, or ask your administrator to invite the person. You can also create a public link.
+- **This person already has access.** Change their role in the list instead of inviting them again.
 - **You cannot share an artifact with your own account.** You own it already.

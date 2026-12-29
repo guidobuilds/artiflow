@@ -1,89 +1,95 @@
-import type { FormEvent } from "react";
+import { useId, type FormEvent } from "react";
 import { isShareRole, type ShareRole } from "@artiflow/contracts/shares";
 
 import { shareEmailLooksValid } from "../lib/auth-client.ts";
+import { Button } from "../components/ui/button.tsx";
 import { Select } from "../components/ui/select.tsx";
-import { ToolbarButton } from "../components/ui/toolbar.tsx";
 import { cn } from "../lib/utils.ts";
-import { frameSizes, type ShareFrame } from "./share-frame.ts";
-import { ROLE_OPTIONS } from "./share-roles.ts";
+import { roleOptionsOf } from "./share-roles.ts";
 
 export function InviteRow({
+  kind,
   email,
   setEmail,
-  inputRef,
   role,
   setRole,
   busy,
   error,
   invite,
-  frame,
+  touch,
   portalContainer,
 }: {
+  kind: string;
   email: string;
   setEmail: (value: string) => void;
-  inputRef: React.RefObject<HTMLInputElement | null>;
   role: ShareRole;
   setRole: (value: ShareRole) => void;
   busy: string | null;
   error: string | null;
   invite: (event: FormEvent) => void;
-  frame: ShareFrame;
+  touch: boolean;
   portalContainer?: HTMLElement | null;
 }) {
-  const sizes = frameSizes(frame);
-  const emailReady = shareEmailLooksValid(email);
+  const errorId = useId();
   const sending = busy === "invite";
-  const inviteReason = sending ? "One moment" : emailReady ? undefined : "Write an email first";
   return (
     <div>
-      <form
-        className={cn(
-          "flex h-10 items-center gap-0.5 rounded-[9px] border border-line-strong bg-bg pr-1 pl-2.5 focus-within:border-accent",
-          sizes.h,
-        )}
-        onSubmit={invite}
-        noValidate
-      >
-        <input
-          ref={inputRef}
-          type="email"
-          aria-label="Email"
-          placeholder="Email"
-          autoComplete="off"
-          data-1p-ignore
-          data-lpignore="true"
-          data-form-type="other"
-          className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 text-[14px] text-fg outline-none placeholder:text-fg-muted"
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-          }}
-        />
-        <Select
-          label="Role for the invitation"
-          className="ml-1.5 h-8 w-[132px] shrink-0 border-0 bg-transparent ring-0 focus:bg-surface-3 focus-visible:bg-surface-3 focus-visible:ring-0 aria-expanded:bg-surface-3 enabled:hover:bg-surface-3 @max-[681px]:h-8 max-[681px]:h-8"
-          value={role}
-          options={ROLE_OPTIONS}
-          busy={busy === "invite"}
-          portalContainer={portalContainer}
-          onChange={(next) => {
-            if (isShareRole(next)) setRole(next);
-          }}
-        />
-        <ToolbarButton
-          label="Invite"
-          icon="plus"
-          size="md"
-          className={cn("h-9 w-9", sizes.square)}
-          disabledReason={inviteReason}
-          onClick={(event) => {
-            invite(event);
-          }}
-        />
+      <form className="flex min-w-0 items-center gap-2 max-[359px]:flex-wrap" onSubmit={invite} noValidate>
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 items-center rounded-[9px] border border-line-strong bg-bg pl-2.5 focus-within:border-accent",
+            "max-[359px]:contents",
+            touch ? "h-[46px]" : "h-10",
+            error !== null && "border-danger",
+          )}
+        >
+          <input
+            type="email"
+            aria-label="Email"
+            aria-invalid={error === null ? undefined : true}
+            aria-describedby={error === null ? undefined : errorId}
+            data-share-focus="email"
+            placeholder="Email"
+            autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-form-type="other"
+            className={cn(
+              "h-full min-w-0 flex-1 border-0 bg-transparent px-0 text-fg outline-none placeholder:text-fg-muted",
+              "max-[359px]:h-11 max-[359px]:basis-full max-[359px]:rounded-[9px] max-[359px]:border max-[359px]:border-line-strong max-[359px]:bg-bg max-[359px]:px-2.5 max-[359px]:focus:border-accent",
+              touch ? "text-[16px]" : "text-[14px]",
+            )}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <Select
+            label="Role for the invitation"
+            align="end"
+            className={cn(
+              "w-[124px] shrink-0 border-0 bg-transparent ring-0 focus:bg-surface-3 focus-visible:bg-surface-3 focus-visible:ring-0 enabled:hover:bg-surface-3 aria-expanded:bg-surface-3",
+              "max-[359px]:w-auto max-[359px]:flex-1 max-[359px]:border max-[359px]:border-line-strong",
+              touch ? "h-11" : "h-[38px]",
+            )}
+            value={role}
+            options={roleOptionsOf(kind)}
+            busy={sending}
+            portalContainer={portalContainer}
+            onChange={(next) => {
+              if (isShareRole(next)) setRole(next);
+            }}
+          />
+        </div>
+        <Button
+          type="submit"
+          variant={shareEmailLooksValid(email) ? "primary" : "secondary"}
+          className={cn("shrink-0", touch ? "h-11" : "h-10")}
+          aria-busy={sending ? true : undefined}
+        >
+          {sending ? "Inviting…" : "Invite"}
+        </Button>
       </form>
       {error === null ? null : (
-        <p role="alert" className="mt-2 mb-0 text-[13px] text-danger-text">
+        <p id={errorId} role="alert" className="mt-2 mb-0 text-[13px] text-danger-text">
           {error}
         </p>
       )}

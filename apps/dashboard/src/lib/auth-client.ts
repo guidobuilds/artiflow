@@ -435,6 +435,7 @@ export type PublicLinkRow = {
   showComments: boolean;
   pinnedRevisionId: string | null;
   pinnedRevisionNumber: number | null;
+  pinnedPublishedAt?: string | null;
   pinnedTitle: string | null;
   pinnedRevisions: Record<string, string> | null;
   tabs: string[] | null;
@@ -478,10 +479,10 @@ type LocationLike = { origin?: unknown };
 const pageOrigin: unknown = (globalThis as { location?: LocationLike }).location?.origin;
 export const MUTATION_ORIGIN = typeof pageOrigin === "string" && pageOrigin !== "" ? pageOrigin : NODE_FIXTURE_ORIGIN;
 const SHARE_MESSAGES: Record<string, string> = {
-  invalid_email: "Enter one valid email address, then try again.",
-  recipient_not_found: "No user with that email address has an account here.",
+  invalid_email: "Enter a complete email address.",
+  recipient_not_found: "No one with this email has an account here. Ask them to sign up, or create a public link.",
   invalid_recipient: "You cannot share an artifact with your own account.",
-  already_shared: "That account already has access. Change its role in the list.",
+  already_shared: "This person already has access. Change their role in the list.",
   invalid_role: "That role is not available. Nothing was changed.",
   not_found: "This artifact is not yours, or it no longer exists.",
 };
@@ -507,13 +508,18 @@ function sentCode(body: unknown, status: number): string {
   return isRecord(body) && typeof body.error === "string" ? body.error : `http_${status}`;
 }
 
+export type ManageOptions = { timeoutMs?: number };
+
 export async function manageRequest<T>(
   path: string,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   parse: (body: unknown) => T | null,
   body: unknown = {},
+  { timeoutMs }: ManageOptions = {},
 ): Promise<ManageResult<T>> {
   let response: Response;
+  let payload: unknown;
+  const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   try {
     const init: RequestInit =
       method === "GET"
@@ -525,11 +531,12 @@ export async function manageRequest<T>(
             body: JSON.stringify(body),
             headers: { "content-type": "application/json", accept: "application/json", origin: MUTATION_ORIGIN },
           };
-    response = await fetch(path, init);
+    response = await fetch(path, signal === undefined ? init : { ...init, signal });
+    payload = await readJson(response);
   } catch {
-    return failure("network", NETWORK);
+    return failure(signal?.aborted === true ? "timeout" : "network", NETWORK);
   }
-  const payload = await readJson(response);
+  if (signal?.aborted === true) return failure("timeout", NETWORK);
   if (response.status === 401) return failure("unauthorized", NO_MANAGE_SESSION, true);
   if (!response.ok) return failure(sentCode(payload, response.status), MANAGE_FAILED);
   const value = parse(payload);
@@ -564,6 +571,7 @@ function toLinkRow(value: unknown): PublicLinkRow | null {
     showComments: value.showComments === true,
     pinnedRevisionId: typeof value.pinnedRevisionId === "string" ? value.pinnedRevisionId : null,
     pinnedRevisionNumber: typeof value.pinnedRevisionNumber === "number" ? value.pinnedRevisionNumber : null,
+    ...(typeof value.pinnedPublishedAt === "string" ? { pinnedPublishedAt: value.pinnedPublishedAt } : {}),
     pinnedTitle: typeof value.pinnedTitle === "string" ? value.pinnedTitle : null,
     pinnedRevisions: stringMapOf(value.pinnedRevisions),
     tabs,
@@ -597,32 +605,38 @@ export function parseReveal(body: unknown): RevealedLink | null {
 }
 const confirmed = (body: unknown): "confirmed" | null => (isRecord(body) && body.ok === true ? "confirmed" : null);
 
-export const listShares = (artifactId: string) => manageRequest(pathOf(artifactId, "/shares"), "GET", parseShareList);
-export const listLinks = (artifactId: string) => manageRequest(pathOf(artifactId, "/links"), "GET", parseLinkList);
-export const revokeShare = (artifactId: string, shareId: string) =>
-  manageRequest(`${pathOf(artifactId, "/shares")}/${encodeURIComponent(shareId)}`, "DELETE", confirmed);
-export const revokeLink = (artifactId: string, linkId: string) =>
-  manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`, "DELETE", confirmed);
-export const createLink = (artifactId: string, input: string | null | CreateLinkInput = null) => {
+export const listShares = (artifactId: string, options?: ManageOptions) =>
+  manageRequest(pathOf(artifactId, "/shares"), "GET", parseShareList, {}, options);
+export const listLinks = (artifactId: string, options?: ManageOptions) =>
+  manageRequest(pathOf(artifactId, "/links"), "GET", parseLinkList, {}, options);
+export const revokeShare = (artifactId: string, shareId: string, options?: ManageOptions) =>
+  manageRequest(`${pathOf(artifactId, "/shares")}/${encodeURIComponent(shareId)}`, "DELETE", confirmed, {}, options);
+export const revokeLink = (artifactId: string, linkId: string, options?: ManageOptions) =>
+  manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`, "DELETE", confirmed, {}, options);
+export const createLink = (
+  artifactId: string,
+  input: string | null | CreateLinkInput = null,
+  options?: ManageOptions,
+) => {
   const body: CreateLinkInput = typeof input === "string" || input === null ? { pinnedRevisionId: input } : input;
-  return manageRequest(pathOf(artifactId, "/links"), "POST", parseReveal, body);
+  return manageRequest(pathOf(artifactId, "/links"), "POST", parseReveal, body, options);
 };
-export const setLinkShowComments = (artifactId: string, linkId: string, showComments: boolean) =>
-  manageRequest(
-    `${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`,
-    "PATCH",
-    (body) => (isRecord(body) && body.showComments === showComments ? "confirmed" : null),
-    { showComments },
-  );
-export const patchLink = (artifactId: string, linkId: string, patch: LinkPatch) =>
+export const patchLink = (artifactId: string, linkId: string, patch: LinkPatch, options?: ManageOptions) =>
   manageRequest(
     `${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`,
     "PATCH",
     (body) => (isRecord(body) && typeof body.id === "string" ? "confirmed" : null),
     patch,
+    options,
   );
-export const rotateLink = (artifactId: string, linkId: string) =>
-  manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}/rotate`, "POST", parseReveal);
+export const rotateLink = (artifactId: string, linkId: string, options?: ManageOptions) =>
+  manageRequest(
+    `${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}/rotate`,
+    "POST",
+    parseReveal,
+    {},
+    options,
+  );
 
 function toShareRoleChange(value: unknown): ShareRoleChange | null {
   if (!isRecord(value) || typeof value.id !== "string" || value.id === "") return null;
@@ -633,9 +647,10 @@ export async function createShare(
   artifactId: string,
   email: string,
   role: ShareRole = DEFAULT_SHARE_ROLE,
+  options?: ManageOptions,
 ): Promise<ManageResult<ShareGrant>> {
-  const result = await manageRequest(pathOf(artifactId, "/shares"), "POST", toShareGrant, { email, role });
-  const keep = result.ok || ["network", "unauthorized", "unreadable_answer"].includes(result.code);
+  const result = await manageRequest(pathOf(artifactId, "/shares"), "POST", toShareGrant, { email, role }, options);
+  const keep = result.ok || ["network", "timeout", "unauthorized", "unreadable_answer"].includes(result.code);
   return keep ? result : { ...result, error: shareMessage(result.code) };
 }
 
@@ -643,14 +658,16 @@ export async function updateShareRole(
   artifactId: string,
   shareId: string,
   role: ShareRole,
+  options?: ManageOptions,
 ): Promise<ManageResult<ShareRoleChange>> {
   const result = await manageRequest(
     `${pathOf(artifactId, "/shares")}/${encodeURIComponent(shareId)}`,
     "PATCH",
     toShareRoleChange,
     { role },
+    options,
   );
-  const keep = result.ok || ["network", "unauthorized", "unreadable_answer"].includes(result.code);
+  const keep = result.ok || ["network", "timeout", "unauthorized", "unreadable_answer"].includes(result.code);
   return keep ? result : { ...result, error: shareMessage(result.code) };
 }
 

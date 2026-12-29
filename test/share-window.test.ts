@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement, type ComponentType, type ReactNode } from "react";
@@ -17,13 +16,16 @@ const server = await createServer({
   logLevel: "silent",
 });
 
-let shareModule: Record<string, unknown>;
-let tooltipModule: Record<string, unknown>;
-let toastModule: Record<string, unknown>;
+const loaded: Record<string, Record<string, unknown>> = {};
 try {
-  shareModule = await server.ssrLoadModule("/src/share/share-content.tsx");
-  tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
-  toastModule = await server.ssrLoadModule("/src/components/ui/toast.tsx");
+  for (const path of [
+    "share/share-state.ts",
+    "share/share-root.tsx",
+    "share/share-links.tsx",
+    "components/ui/tooltip.tsx",
+    "components/ui/toast.tsx",
+  ])
+    loaded[path] = await server.ssrLoadModule(`/src/${path}`);
 } catch (error) {
   await server.close();
   throw error;
@@ -33,300 +35,326 @@ after(async () => {
   await server.close();
 });
 
-const ShareContent = shareModule.ShareContent as ComponentType<{
-  artifactId: string;
-  kind?: string;
-  frame?: "container" | "viewport";
-}>;
-const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
-const ToastProvider = toastModule.ToastProvider as ComponentType<{ children?: ReactNode }>;
-const shareFile = (name: string): string =>
-  readFileSync(new URL(`../apps/dashboard/src/share/${name}`, import.meta.url), "utf8");
-const content = shareFile("share-content.tsx");
-const modal = shareFile("ShareModal.tsx");
-const inviteRow = shareFile("invite-row.tsx");
-const frameFile = shareFile("share-frame.ts");
-const publicLink = shareFile("public-link.ts");
-const newDelivery = shareFile("new-delivery.ts");
-const confirmations = shareFile("link-confirmations.ts");
-const source = [
-  "ShareModal.tsx",
-  "delivery-edit.ts",
-  "invite-row.tsx",
-  "link-confirmations.ts",
-  "link-delivery.ts",
-  "new-delivery.ts",
-  "public-link.ts",
-  "share-content.tsx",
-  "share-focus.ts",
-  "share-frame.ts",
-  "share-people.ts",
-  "share-roles.ts",
-  "share-window.tsx",
-  "shareable-content.ts",
-]
-  .map(shareFile)
-  .join("\n");
+type State = Record<string, unknown>;
+type Screen = { title: string; body: ReactNode; footer?: ReactNode };
+const part = <T>(path: string, name: string): T => loaded[path]?.[name] as T;
+const useShare = part<(input: State) => State>("share/share-state.ts", "useShare");
+const ShareRoot = part<ComponentType<State>>("share/share-root.tsx", "ShareRoot");
+const createScreen = part<(input: State) => Screen>("share/share-links.tsx", "createScreen");
+const createdScreen = part<(input: State) => Screen>("share/share-links.tsx", "createdScreen");
+const linkScreen = part<(input: State) => Screen>("share/share-links.tsx", "linkScreen");
+const confirmScreen = part<(input: State) => Screen>("share/share-links.tsx", "confirmScreen");
+const TooltipProvider = part<ComponentType<{ children?: ReactNode }>>("components/ui/tooltip.tsx", "TooltipProvider");
+const ToastProvider = part<ComponentType<{ children?: ReactNode }>>("components/ui/toast.tsx", "ToastProvider");
 
-const between = (text: string, from: string, to: string): string => {
-  const start = text.indexOf(from);
-  assert.notEqual(start, -1, `${from} is present`);
-  const end = text.indexOf(to, start);
-  assert.notEqual(end, -1, `${to} follows ${from}`);
-  return text.slice(start, end);
-};
-
-const share = (id: string, email: string, role: string) => ({
-  id,
-  email,
-  createdLabel: "2026-10-19",
-  role,
-});
+const share = (id: string, email: string, role: string) => ({ id, email, createdLabel: "2026-10-19", role });
 const link = (patch: Record<string, unknown> = {}) => ({
   id: "link-1",
+  name: null,
   createdLabel: "2026-10-19",
   revokedLabel: null,
+  tabs: ["main"],
+  downloads: false,
   showComments: false,
+  showGeneration: true,
   pinnedRevisionId: null,
+  pinnedRevisions: null,
   pinnedRevisionNumber: null,
+  pinnedTitle: null,
   ...patch,
 });
+const failure = { ok: false, error: "Could not load who has access.", code: "network", signInRequired: false };
+const tab = (tabId: string, name: string, position: number) => ({ tabId, name, position });
+const DRAFT = { name: "", tabs: ["main"], content: { mode: "live" }, downloads: false, comments: false };
 
-const render = ({
-  artifactId = "artifact-1",
-  kind = "markdown",
-  frame,
-  shares,
-  links,
-}: {
-  artifactId?: string;
-  kind?: string;
-  frame?: "container" | "viewport";
-  shares?: unknown;
-  links?: unknown;
-} = {}) => {
+type Data = { kind?: string; shares?: unknown; links?: unknown; touch?: boolean };
+type View = (state: State, touch: boolean) => ReactNode;
+const root: View = (state, touch) => createElement(ShareRoot, { share: state, touch });
+const screen =
+  (build: (input: State) => Screen, extra: State, change: State = {}): View =>
+  (state, touch) => {
+    const built = build({ share: { ...state, ...change }, touch, ...extra });
+    return createElement("div", null, createElement("h2", null, built.title), built.body, built.footer);
+  };
+
+const render = (view: View, { kind = "doc", shares, links, touch = false }: Data = {}) => {
+  const artifactId = "artifact-1";
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   client.setQueryData(queryKeys.auth.session, {
     id: "user-1",
-    name: "Olivia",
+    name: "Olivia Park",
     email: "olivia@example.com",
     image: null,
   });
   if (shares !== undefined) client.setQueryData(queryKeys.artifact.shares(artifactId), shares);
   if (links !== undefined) client.setQueryData(queryKeys.artifact.links(artifactId), links);
   client.setQueryData(queryKeys.artifact.revisions(artifactId), { ok: true, value: [] });
+  client.setQueryData(["artifact-tabs", artifactId], {
+    ok: true,
+    value: { tabs: [tab("main", "Overview", 0), tab("budget", "Budget", 1)] },
+  });
+  const Harness = () =>
+    view(
+      useShare({
+        artifactId,
+        title: "Launch plan",
+        kind,
+        onClose: () => {},
+        rootRef: { current: null },
+        titleRef: { current: null },
+      }),
+      touch,
+    );
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
-      createElement(
-        TooltipProvider,
-        null,
-        createElement(ToastProvider, null, createElement(ShareContent, { artifactId, kind, frame })),
-      ),
+      createElement(TooltipProvider, null, createElement(ToastProvider, null, createElement(Harness))),
     ),
   );
 };
+const none = { ok: true, value: [] };
+type MarkupElement = {
+  attributes: Iterable<[string, string]>;
+  onEndTag: (handler: () => void) => void;
+};
+type MarkupReader = {
+  on: (
+    selector: string,
+    handlers: { element: (element: MarkupElement) => void; text: (chunk: { text: string }) => void },
+  ) => MarkupReader;
+  transform: (html: string) => string;
+};
+declare const HTMLRewriter: new () => MarkupReader;
 
-test("the share window with only the owner shows the invite controls and no link actions", () => {
-  const html = render({
-    shares: { ok: true, value: [] },
-    links: { ok: true, value: [] },
-  });
-  assert.match(html, /aria-label="Email"/);
-  assert.match(html, /placeholder="Email"/);
-  assert.match(
-    html,
-    /<button[^>]*type="button"[^>]*role="combobox"[^>]*aria-label="Role for the invitation"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/,
-  );
-  assert.match(html, /aria-label="Role for the invitation"[\s\S]*?<span[^>]*>Can view<\/span>/);
-  const inviteRole = /<button[^>]*aria-label="Role for the invitation"[^>]*>/.exec(html)?.[0] ?? "";
-  assert.match(inviteRole, /border-0/);
-  assert.match(inviteRole, /bg-transparent/);
-  assert.match(inviteRole, /ring-0/);
-  assert.match(inviteRole, /focus-visible:ring-0/);
-  assert.match(inviteRole, /focus:bg-surface-3/);
-  assert.match(inviteRole, /aria-expanded:bg-surface-3/);
-  assert.match(inviteRole, /ml-1\.5/);
-  assert.equal(inviteRole.includes("focus-visible:ring-[3px]"), false);
-  assert.match(inviteRole, /max-\[681px\]:h-8/);
-  assert.equal(inviteRole.includes("@max-[681px]:h-11"), false);
-  assert.equal(html.includes("<select"), false, "no native select is rendered in the share window");
-  assert.equal(html.includes("<option"), false, "role choices are rendered by the select component");
-  assert.match(html, /aria-label="Invite"/);
-  assert.match(html, /aria-label="Invite"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Invite"/);
-  assert.match(html, /Olivia/);
+type ButtonMarkup = { name: string; attributes: ReadonlyMap<string, string> };
+const buttonsOf = (html: string): ButtonMarkup[] => {
+  const found: ButtonMarkup[] = [];
+  let text = "";
+  new HTMLRewriter()
+    .on("button", {
+      element: (element) => {
+        const attributes = new Map(element.attributes);
+        text = "";
+        element.onEndTag(() => found.push({ name: attributes.get("aria-label") ?? text.trim(), attributes }));
+      },
+      text: (chunk) => {
+        text += chunk.text;
+      },
+    })
+    .transform(html);
+  return found;
+};
+const requireButton = (html: string, name: string): ReadonlyMap<string, string> => {
+  const buttons = buttonsOf(html);
+  const match = buttons.find((candidate) => candidate.name === name);
+  assert.ok(match, `no button is named "${name}"; found ${buttons.map((candidate) => candidate.name).join(", ")}`);
+  return match.attributes;
+};
+
+test("an artifact nobody else can open says so and offers both next steps", () => {
+  const html = render(root, { shares: none, links: none });
+  assert.match(html, /Only you can open this/);
+  assert.match(html, /Olivia Park \(you\)/);
   assert.match(html, />Owner</);
+  assert.match(html, /aria-label="Email"/);
+  assert.match(html, /role="combobox"[^>]*aria-label="Role for the invitation"/);
+  assert.equal(requireButton(html, "Invite").get("type"), "submit");
+  assert.equal(requireButton(html, "Invite").has("disabled"), false, "Invite explains what is missing when used");
   assert.match(html, /No public link/);
-  assert.match(html, /aria-label="Create public link"/);
-  assert.equal(html.includes('aria-label="Copy public link"'), false);
-  assert.equal(html.includes('aria-label="Turn off this link"'), false);
-  assert.match(html, /Link options/);
-  assert.match(html, /aria-expanded="false"/);
-  assert.equal(html.includes("Show comments to visitors"), false);
-  assert.match(inviteRow, /"Write an email first"/);
-  assert.match(inviteRow, /"One moment"/);
+  requireButton(html, "Create link");
+  assert.equal(html.includes("<select"), false);
 });
 
-test("the share window lists people with role selects and actions for an active link", () => {
-  const html = render({
+test("people and links are listed with their own controls", () => {
+  const html = render(root, {
     shares: {
       ok: true,
+      value: [share("s1", "emma@example.com", "commenter"), share("s2", "carla@example.com", "editor")],
+    },
+    links: {
+      ok: true,
       value: [
-        share("share-1", "emma@example.com", "commenter"),
-        share("share-2", "carla@example.com", "editor"),
-        share("share-3", "rita@example.com", "reader"),
+        link({ name: "Board" }),
+        link({
+          id: "link-2",
+          tabs: ["main", "budget"],
+          pinnedRevisionId: "r4",
+          pinnedRevisions: { main: "r4", budget: "b1" },
+          pinnedRevisionNumber: 4,
+        }),
+        link({ id: "link-3", name: "Old one", revokedLabel: "2026-10-20" }),
       ],
     },
-    links: { ok: true, value: [link({ showComments: true })] },
   });
-  for (const email of ["emma@example.com", "carla@example.com", "rita@example.com"]) {
-    assert.match(html, new RegExp(`aria-label="Role for ${email.replaceAll(".", "\\.")}"`));
-  }
-  assert.equal((html.match(/role="combobox"/g) ?? []).length, 4, "the invitation and three people have selects");
-  assert.match(html, />Can comment</);
-  assert.match(html, />Can edit</);
-  assert.match(html, />Can view</);
-  const personRole = /<button[^>]*aria-label="Role for emma@example\.com"[^>]*>/.exec(html)?.[0] ?? "";
-  assert.match(personRole, /border-line-strong/);
-  assert.equal(personRole.includes("border-0"), false);
-  assert.match(content, /action=\{\{ label: "Remove", danger: true, onSelect: \(\) => removeGrant\(grant\) \}\}/);
-  assert.match(html, /Anyone with the link can view/);
-  assert.match(html, /aria-label="Copy public link"/);
-  assert.match(
-    html,
-    /aria-label="Copy public link"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Copy public link"/,
-  );
-  assert.match(html, /aria-label="Turn off this link"/);
-  assert.match(html, /Show comments to visitors/);
-  assert.match(html, /type="checkbox"/);
-  assert.ok(html.indexOf("Show comments to visitors") < html.indexOf("Link options"), "Link options is the last row");
+  assert.match(html, /Anyone with a link can view/);
+  assert.match(html, /2 public links are on\. 2 people also have access\./);
+  assert.match(html, /aria-label="Role for emma@example\.com"/);
+  assert.match(html, /aria-label="Role for carla@example\.com"/);
+  assert.match(html, /Live · 1 tab/);
+  assert.match(html, /Overview, Budget/, "a link without a name is named after its tabs");
+  assert.match(html, /Pinned, version 4 · 2 tabs/);
+  assert.equal((html.match(/Address hidden/g) ?? []).length, 2);
+  requireButton(html, "Open Board");
+  assert.equal(html.includes("Old one"), false, "a link that was turned off is not listed");
 });
 
-test("the people list renders two skeleton rows while loading and a message with Retry on failure", () => {
-  const loading = render({ links: { ok: true, value: [] } });
+test("access is never guessed while it loads or when it cannot be read", () => {
+  const loading = render(root, { links: none });
+  assert.match(loading, /Checking who has access/);
   assert.equal(loading.match(/data-share-skeleton=""/g)?.length, 2);
-  const failed = render({
-    shares: { ok: false, error: "Could not load who has access.", code: "network", signInRequired: false },
-    links: { ok: true, value: [] },
-  });
-  assert.match(failed, /role="alert"[^>]*>Sharing could not be loaded\. Could not load who has access\.</);
-  assert.match(failed, />Retry</);
+  assert.equal(loading.includes("Only you can open this"), false);
+  const failed = render(root, { shares: failure, links: none });
+  assert.match(failed, /role="alert"[\s\S]*We could not check who has access/);
+  assert.match(failed, />(?:Try again|Checking…)</);
+  assert.equal(failed.includes("Only you can open this"), false);
+  const links = render(root, { shares: none, links: failure });
+  assert.match(links, /We could not check who has access/);
+  assert.equal(links.includes("No public link"), false);
 });
 
-test("a deck and a design never show the comments row, while a document does", () => {
-  const withLink = { ok: true, value: [link({ showComments: true })] };
-  const ready = { ok: true, value: [] };
-  for (const kind of ["deck", "canvas"]) {
-    const html = render({ kind, shares: ready, links: withLink });
-    assert.equal(html.includes("Show comments to visitors"), false, kind);
+test("creating a link shows what people will see before it exists", () => {
+  const html = render(screen(createScreen, { view: { name: "create", customize: false } }), {
+    shares: none,
+    links: none,
+  });
+  assert.match(html, /Create public link/);
+  assert.match(html, /Anyone with this link can view, without an account\./);
+  assert.match(html, /Tabs shown<\/dt><dd[^>]*>Overview</);
+  assert.match(html, /Live, including unpublished edits/);
+  for (const name of ["Customize", "Preview as recipient", "Cancel", "Create link"]) requireButton(html, name);
+});
+
+test("a design, a deck and a page only show the settings they have", () => {
+  const view = screen(createScreen, { view: { name: "create", customize: true } });
+  for (const kind of ["canvas", "deck"]) {
+    const html = render(view, { kind, shares: none, links: none });
+    for (const setting of ["Tabs shown", "Allow downloads", "Show comments"])
+      assert.equal(html.includes(setting), false, `${kind}: ${setting}`);
+    assert.match(html, /People always see the latest version\./);
   }
-  assert.match(render({ kind: "doc", shares: ready, links: withLink }), /Show comments to visitors/);
+  const page = render(view, { kind: "html", shares: none, links: none });
+  assert.match(page, /Show comments/);
+  assert.equal(page.includes("Allow downloads"), false);
+  const doc = render(view, { shares: none, links: none });
+  for (const setting of ["Tabs shown", "Allow downloads", "Show comments", "Link name"])
+    assert.ok(doc.includes(setting), setting);
 });
 
-test("the turn-off confirmation replaces the comments row and hides the link options row", () => {
-  assert.match(content, /Turn off this link\? It stops working right away for everyone who has it\./);
-  assert.match(content, /Turn off/);
-  assert.match(content, /Keep it/);
-  assert.match(content, /\{turnOffOpen \? null : \(/, "the Link options row hides while confirming");
-  assert.match(content, /\{!turnOffOpen \? \(/, "the comments row is replaced while confirming");
-  assert.match(confirmations, /useDismissLayer\(/, "the confirmation uses the shared dismiss stack");
-  assert.match(confirmations, /DISMISS_LEVEL\.confirmation/);
-  assert.equal(source.includes('addEventListener("keydown"'), false, "no private Escape listener remains");
-});
-
-test("the address is copied after creating or renewing a link and renew offers the only copy of an unknown address", () => {
-  assert.match(newDelivery, /copyAddress\(result\.value\.url\)/);
-  assert.match(confirmations, /copyAddress\(result\.value\.url\)/);
-  assert.match(publicLink, /toast\.toast\("Link copied"\)/);
-  assert.match(publicLink, /const LINK_COPY_REASON = "Renew the link to copy it: the address is only shown once";/);
-  assert.match(content, /disabledReason=\{knownUrl === null \? LINK_COPY_REASON : undefined\}/);
-  assert.match(content, /readOnly/);
-});
-
-test("the people list and its skeletons constrain the grid column so a long email truncates", () => {
-  const people = render({
-    shares: { ok: true, value: [share("share-1", "commenter@example.test", "commenter")] },
-    links: { ok: true, value: [] },
+test("comments are off and explained on a pinned link", () => {
+  const draft = { ...DRAFT, content: { mode: "version", versionId: "current" } };
+  const html = render(
+    screen(createScreen, { view: { name: "create", customize: true } }, { createDraft: draft, createDirty: true }),
+    { shares: none, links: none },
+  );
+  assert.match(html, /Not available on a pinned link/);
+  const control = /<button[^>]*aria-label="Show comments"[^>]*>/.exec(html)?.[0] ?? "";
+  assert.match(control, /aria-checked="false"/);
+  assert.match(control, /disabled=""/);
+  assert.equal(control.includes("aria-description"), false);
+  const describedBy = /aria-describedby="([^"]+)"/.exec(control)?.[1] ?? "";
+  assert.ok(describedBy, "the switch points at its visible hint");
+  const escaped = describedBy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.equal((html.match(new RegExp(`id="${escaped}"`, "g")) ?? []).length, 1);
+  assert.match(html, new RegExp(`<span[^>]*id="${escaped}"[^>]*>Not available on a pinned link</span>`));
+  const live = render(screen(createScreen, { view: { name: "create", customize: true } }), {
+    shares: none,
+    links: none,
   });
-  const grid = "grid grid-cols-[minmax(0,1fr)] gap-2";
-  const emailAt = people.indexOf("commenter@example.test");
-  assert.ok(emailAt > 0, "the long address is listed");
-  assert.ok(people.lastIndexOf(grid, emailAt) >= 0, "the list grid holds the people rows inside its column");
-  const loading = render({ links: { ok: true, value: [] } });
-  const skeletonAt = loading.indexOf('data-share-skeleton=""');
-  assert.ok(skeletonAt > 0);
-  assert.ok(loading.lastIndexOf(grid, skeletonAt) >= 0, "the skeleton list constrains its column as well");
+  const liveControl = /<button[^>]*aria-label="Show comments"[^>]*>/.exec(live)?.[0] ?? "";
+  assert.equal(liveControl.includes("aria-describedby"), false);
 });
 
-test("the checkbox and radios keep their drawn size at every width", () => {
-  const html = render({
-    shares: { ok: true, value: [] },
-    links: { ok: true, value: [link({ showComments: true })] },
+test("a created link keeps its address visible when the clipboard refuses", () => {
+  const created = (copied: boolean) =>
+    render(
+      screen(createdScreen, {
+        view: {
+          name: "created",
+          linkId: "link-1",
+          url: "https://example.test/share/abc",
+          copied,
+          renewed: false,
+          draft: DRAFT,
+          pinnedNumber: null,
+        },
+      }),
+      { shares: none, links: none },
+    );
+  assert.match(created(true), /Link created and copied/);
+  assert.match(created(true), /You can copy it again from this browser tab only\./);
+  const blocked = created(false);
+  assert.equal(blocked.includes("Link created and copied"), false);
+  assert.match(blocked, /readOnly=""[^>]*value="https:\/\/example\.test\/share\/abc"/);
+  assert.match(blocked, /role="alert"[^>]*>Copy it now\. You cannot see it again after you close this browser tab\./);
+});
+
+test("a link whose address is gone explains the two ways forward and saves only real changes", () => {
+  const links = { ok: true, value: [link({ name: "Board" })] };
+  const view = { name: "link", linkId: "link-1" };
+  const clean = render(
+    screen(linkScreen, { view }, { edit: { linkId: "link-1", baseline: DRAFT, draft: DRAFT }, editDirty: false }),
+    { shares: none, links },
+  );
+  assert.match(clean, /The address cannot be shown again here/);
+  for (const name of ["Create another link", "Renew address", "Preview as recipient", "Turn off link"])
+    requireButton(clean, name);
+  assert.match(clean, /No changes/);
+  assert.equal(requireButton(clean, "Save changes").has("disabled"), true);
+  const draft = { ...DRAFT, downloads: true };
+  const dirty = render(
+    screen(linkScreen, { view }, { edit: { linkId: "link-1", baseline: DRAFT, draft }, editDirty: true }),
+    { shares: none, links },
+  );
+  assert.match(dirty, /Unsaved changes/);
+  assert.equal(requireButton(dirty, "Save changes").has("disabled"), false);
+});
+
+test("each confirmation names its result and a safe way out", () => {
+  const data = { shares: none, links: { ok: true, value: [link({ name: "Board" })] } };
+  const from = { name: "link", linkId: "link-1" };
+  const confirm = (value: State, change: State = {}) => render(screen(confirmScreen, { confirm: value }, change), data);
+  const off = confirm({ kind: "turn-off", from, linkId: "link-1" });
+  assert.match(off, /Turn off “Board”\?/);
+  requireButton(off, "Keep link");
+  requireButton(off, "Turn off link");
+  const failed = confirm(
+    { kind: "turn-off", from, linkId: "link-1" },
+    { error: "The link is still on. We could not reach the server." },
+  );
+  assert.match(failed, /role="alert"[\s\S]*>The link is still on<[\s\S]*We could not reach the server\./);
+  requireButton(confirm({ kind: "renew", from, linkId: "link-1" }), "Keep address");
+  const edit = { linkId: "link-1", baseline: DRAFT, draft: { ...DRAFT, tabs: ["main", "budget"] } };
+  assert.match(
+    confirm({ kind: "add-tabs", from, linkId: "link-1" }, { edit }),
+    /Everyone who already has this link will also see Budget\./,
+  );
+  const remove = confirm({ kind: "remove", grant: share("s1", "emma@example.com", "reader") });
+  assert.match(remove, /emma@example\.com/);
+  assert.match(remove, /A public link that is on keeps working/);
+  requireButton(confirm({ kind: "discard", from, to: "root", focus: null }), "Keep editing");
+});
+
+test("touch controls are at least 44 px high", () => {
+  const html = render(root, {
+    shares: { ok: true, value: [share("s1", "emma@example.com", "reader")] },
+    links: { ok: true, value: [link({ name: "Board" })] },
+    touch: true,
   });
-  const checkbox = /<input[^>]*type="checkbox"[^>]*>/.exec(html)?.[0] ?? "";
-  assert.match(checkbox, /class="m-0 mr-\[9px\] size-\[18px\][^"]*"/);
-  assert.equal(checkbox.includes("size-11"), false);
-  assert.equal(source.includes("size-11"), false, "no control grows to 44 px by itself");
-  assert.equal((source.match(/type="radio"/g) ?? []).length, 2);
-  assert.equal((source.match(/className="size-4 accent-\[var\(--fg\)\]"/g) ?? []).length, 2);
+  for (const name of ["Invite", "Role for emma@example.com", "Create link", "Open Board"])
+    assert.match(requireButton(html, name).get("class") ?? "", /(?:^|\s)(?:h-11|size-11)(?:\s|$)/, name);
 });
 
-test("the library window takes its compact sizes from the viewport, not the dialog container", () => {
-  assert.match(modal, /frame="viewport"/);
-  assert.equal(source.includes("@container"), false, "the dialog no longer makes itself the size container");
-  assert.match(frameFile, /max-\[681px\]:h-11/);
-  assert.match(frameFile, /max-\[681px\]:min-h-11/);
-  assert.match(frameFile, /max-\[681px\]:w-11/);
-  const compact = render({
-    frame: "viewport",
-    shares: { ok: true, value: [share("share-1", "someone@example.com", "reader")] },
-    links: { ok: true, value: [] },
+test("the email field opts out of password managers and long emails truncate", () => {
+  const html = render(root, {
+    shares: { ok: true, value: [share("s1", "commenter@example.test", "commenter")] },
+    links: none,
   });
-  assert.match(compact, /max-\[681px\]:min-h-11/, "the library rows use the viewport compact height");
-  assert.match(compact, /max-\[681px\]:w-11/, "the library buttons use the viewport compact size");
-  assert.match(compact, /max-\[681px\]:h-11/, "the library selects use the viewport compact height");
-  assert.equal(compact.includes("@max-[681px]:min-h-11"), false, "the library rows never use the container query");
-  assert.equal(compact.includes("@max-[681px]:w-11"), false, "the library buttons never use the container query");
-  assert.match(compact, /min-h-\[34px\]/);
-  assert.match(compact, /class="[^"]*h-8 w-8[^"]*"/, "the link button keeps its 32 px size");
-  assert.match(compact, /class="[^"]*h-9 w-9[^"]*max-\[681px\]:h-11/, "the invite button keeps its 36 px size");
-  const frame = render({ shares: { ok: true, value: [] }, links: { ok: true, value: [] } });
-  assert.match(frame, /@max-\[681px\]:h-11/, "the views keep the frame container query");
-});
-
-test("focus moves to the matching control after each link action and confirmation", () => {
-  const turnOn = between(newDelivery, "const turnOn = () => {", "const previewNewDelivery");
-  const turnOff = between(confirmations, "const turnOff = () => {", "const renew = () => {");
-  const renew = between(confirmations, "const renew = () => {", "return { turnOffOpen");
-  const closeTurnOff = between(confirmations, "const closeTurnOff = () => {", "const closeRenew = () => {");
-  const closeRenew = between(confirmations, "const closeRenew = () => {", "useDismissLayer(");
-  assert.match(turnOn, /setFocusAfter\("copy-link"\)/);
-  assert.match(turnOff, /setFocusAfter\("create-link"\)/);
-  assert.match(renew, /setFocusAfter\("copy-link"\)/);
-  assert.match(closeTurnOff, /setFocusAfter\("turn-off-link"\)/);
-  assert.match(closeRenew, /setFocusAfter\("renew-link"\)/);
-  assert.match(content, /setFocusAfter\("keep-it"\)/);
-  assert.match(content, /setFocusAfter\("cancel-renew"\)/);
-  for (const ref of ["copyLinkRef", "createLinkRef", "turnOffLinkRef", "renewLinkRef", "keepItRef", "cancelRenewRef"]) {
-    assert.match(content, new RegExp(`ref=\\{${ref}\\}`), `${ref} is bound to its control`);
-  }
-});
-
-test("the email field opts out of password managers", () => {
-  const html = render({ shares: { ok: true, value: [] }, links: { ok: true, value: [] } });
   const field = /<input[^>]*aria-label="Email"[^>]*>/.exec(html)?.[0] ?? "";
-  assert.ok(field.length > 0);
   assert.match(field, /data-1p-ignore/);
   assert.match(field, /data-lpignore="true"/);
   assert.match(field, /data-form-type="other"/);
-});
-
-test("the version selector spans the row and searches only past eight versions", () => {
-  assert.match(content, /label="Version the link stays on"/);
-  assert.match(content, /className=\{cn\("w-full", sizes\.h\)\}/);
-  assert.match(content, /search=\{revisions\.length > 8 \? "Search versions" : undefined\}/);
-  assert.match(content, /Version \$\{revision\.number\} · \$\{dayOf\(revision\.createdAt\)\}/);
+  assert.match(html, /min-w-0 flex-1 truncate[^>]*title="commenter@example\.test"/);
 });

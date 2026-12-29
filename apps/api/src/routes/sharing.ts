@@ -1135,6 +1135,44 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     return { tabs, label, createdAt: first?.createdAt ?? null };
   };
 
+  const requestedPreviewTabs = (c: Context): string[] => [
+    ...new Set(
+      (c.req.query("tabs") ?? "")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+    ),
+  ];
+
+  const previewTabsOf = async (artifactId: string) => {
+    try {
+      return (await documents.readTabs?.(artifactId)) ?? [];
+    } catch {
+      return [];
+    }
+  };
+
+  const withPreviewTabs = async (
+    link: NormalizedLink,
+    tabs: string[],
+  ): Promise<{ ok: true; link: NormalizedLink } | { ok: false; error: "invalid_tabs" | "revision_not_found" }> => {
+    const rows = await previewTabsOf(link.artifactId);
+    const known = new Set(rows.map((tab) => tab.tabId));
+    if (!rendersDoc(link.kind) || tabs.some((tabId) => tabId !== MAIN_TAB_ID && !known.has(tabId)))
+      return { ok: false, error: "invalid_tabs" };
+    if (!link.pinned) return { ok: true, link: { ...link, tabs, allowedTabs: tabs } };
+    const added = tabs.filter((tabId) => !link.allowedTabs.includes(tabId));
+    const previewDoc = added.length === 0 ? null : await previewDocOf(link.artifactId, added, "current");
+    if (added.length > 0 && previewDoc === null) return { ok: false, error: "revision_not_found" };
+    const pinnedRevisions = Object.fromEntries(
+      tabs.flatMap((tabId) => {
+        const pin = added.includes(tabId) ? "preview" : link.pinnedRevisions?.[tabId];
+        return pin === undefined ? [] : [[tabId, pin] as const];
+      }),
+    );
+    return { ok: true, link: { ...link, tabs, allowedTabs: tabs, pinnedRevisions, previewDoc } };
+  };
+
   app.get("/api/artifacts/:id/delivery-preview", async (c) => {
     const auth = options.auth;
     if (auth === undefined) return c.json({ error: "not_found" }, 404, publicHeaders);
@@ -1157,24 +1195,19 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       const resolved = row === undefined ? null : normalizedLinkOf(row);
       if (resolved === null || resolved.artifactId !== artifactId || resolved.state !== "live") return missing();
       link = resolved;
+      const wantedTabs = requestedPreviewTabs(c);
+      if (wantedTabs.length > 0) {
+        const changed = await withPreviewTabs(link, wantedTabs);
+        if (!changed.ok)
+          return c.json({ error: changed.error }, changed.error === "invalid_tabs" ? 400 : 404, publicHeaders);
+        link = changed.link;
+      }
     } else {
       if (!(await ownedArtifactOf(db, artifactId, ownerId))) return missing();
       const artifact = await previewArtifact(db, artifactId);
       if (artifact === undefined) return missing();
-      let tabRows: { tabId: string; name: string; currentRevisionId: string | null }[] = [];
-      try {
-        tabRows = (await documents.readTabs?.(artifactId)) ?? [];
-      } catch {
-        tabRows = [];
-      }
-      const requested = [
-        ...new Set(
-          (c.req.query("tabs") ?? "")
-            .split(",")
-            .map((entry) => entry.trim())
-            .filter((entry) => entry.length > 0),
-        ),
-      ];
+      const tabRows = await previewTabsOf(artifactId);
+      const requested = requestedPreviewTabs(c);
       let allowedTabs = requested.length === 0 ? [MAIN_TAB_ID] : requested;
       if (rendersDoc(artifact.kind)) {
         const known = new Set(tabRows.map((tab) => tab.tabId));
@@ -1276,7 +1309,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     }
     const commentsShown = !link.pinned && link.showComments && !rendersScene(link.kind);
     const banner =
-      link.previewDoc !== undefined && link.previewDoc !== null
+      link.previewDoc?.tabs[tabId] !== undefined
         ? {
             tone: "info" as const,
             text:

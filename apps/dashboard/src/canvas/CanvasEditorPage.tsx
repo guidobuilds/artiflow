@@ -321,6 +321,7 @@ export function CanvasLoading({
     ...base,
     comments: narrowEnabled(base.comments, true, CANVAS_STILL_LOADING_REASON),
     history: narrowEnabled(base.history, true, CANVAS_STILL_LOADING_REASON),
+    share: narrowEnabled(base.share, true, CANVAS_STILL_LOADING_REASON),
   };
   const status = designStatus({
     role,

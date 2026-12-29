@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 import { ACCESS_REASONS, accessScreenOf } from "../packages/domain/src/access/artifact-access.ts";
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
 const server = await createServer({
@@ -188,6 +190,27 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   assert.doesNotMatch(sharing, /function publicLinkState\(/);
   assert.match(source("../apps/api/src/application/public-links/link.ts"), /export function publicLinkState\(/);
   assert.doesNotMatch(sharing, /async function sharePageRow/);
+});
+
+test("every surface offers Share to the owner only, as the server does", () => {
+  const header = source("../apps/dashboard/src/doc/doc-header.tsx");
+  assert.match(header, /const canShare = canEdit && !embed && role === "owner";/);
+  const share = (access: ArtifactAccess, artifact: "canvas" | "deck" | "html") =>
+    artifactControlsOf({
+      access,
+      artifact,
+      entry: "app",
+      phase: "ready",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }).share.kind;
+  for (const artifact of ["canvas", "deck", "html"] as const) {
+    assert.equal(share("owner", artifact), "enabled", artifact);
+    for (const access of ["editor", "commenter", "reader"] as const)
+      assert.equal(share(access, artifact), "absent", `${artifact} ${access}`);
+  }
 });
 
 test("the access files use tokens rather than loose colors", () => {

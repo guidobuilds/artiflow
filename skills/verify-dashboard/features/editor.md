@@ -15,7 +15,7 @@ the comment rail.
 - `editor-version-menu` shows the published version, or `Unpublished`, from the title menu.
 - `editor-pages` switches between the document's pages through the page switcher.
 - `editor-markdown-handoff` sends a Markdown artifact opened in the viewer to the editor.
-- `editor-share` reaches the share dialog from the title menu.
+- `editor-share` reaches the Share window from the `Share` button or the title menu; only the owner has it.
 - `editor-agent-announcement` shows the blinking Agent cursor on the block an agent announced it is about to write.
 - `editor-doc-presence` shows the people in the current tab as header avatars and the MCP generation session as a floating bottom pill with Follow, without a presence row pushing the document.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
