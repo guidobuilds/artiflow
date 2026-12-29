@@ -1,137 +1,95 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import type { RefObject } from "react";
 
+import type { ControlState } from "@artiflow/domain/artifact-controls";
 import type { InteriorInsertKind, InteriorStructureOp } from "@artiflow/domain/interior-insert";
 
-import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
-import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
-
-import { INTERIOR_INSERT_ACTIONS } from "../interior-selection.ts";
 import type { CanvasControls } from "../canvas-access.ts";
+import type { SurfaceArea } from "../canvas-zoom.ts";
+import type { PropertiesTarget } from "../properties-target.ts";
+import { selectionBarOf } from "../selection-actions.ts";
+import { SelectionBar } from "./SelectionBar.tsx";
+
+const ENABLED: ControlState = { kind: "enabled" };
+const noop = (): void => {};
 
 export function ElementBar({
   controls,
-  tag,
-  left,
-  top,
-  anchor,
-  inverse,
+  target,
+  propertiesControl,
+  propertiesVisible,
+  tool,
+  selection,
+  header = 0,
+  hidden = false,
+  stage,
   busy,
   writeReason,
   canSelectParent,
   canEditText,
+  textEditing = false,
   onSelectParent,
   onEditText,
   onInsert,
   onStructure,
+  onToggleProperties,
+  onFocusStage,
 }: {
   controls: CanvasControls;
-  tag: string;
-  left: number;
-  top: number;
-  anchor: "above" | "below";
-  inverse: number;
+  target: PropertiesTarget;
+  propertiesControl: ControlState;
+  propertiesVisible: boolean;
+  tool: "select" | "hand" | "artboard" | "note" | "pencil";
+  selection: SurfaceArea | null;
+  header?: number;
+  hidden?: boolean;
+  stage: RefObject<HTMLElement | null>;
   busy: boolean;
   writeReason: string | null;
   canSelectParent: boolean;
   canEditText: boolean;
+  textEditing?: boolean;
   onSelectParent: () => void;
   onEditText: () => void;
   onInsert: (kind: InteriorInsertKind) => void;
   onStructure: (op: InteriorStructureOp) => void;
+  onToggleProperties: () => void;
+  onFocusStage: () => void;
 }) {
-  const blocked = writeReason ?? (busy ? "Working…" : undefined);
-  const label = `Element actions for ${tag}`;
-  const identity = `${tag}|${left}|${top}`;
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(identity);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  if (shown !== identity) {
-    setShown(identity);
-    setOpen(false);
-  }
-  useEffect(() => {
-    if (open) panelRef.current?.focus({ preventScroll: true });
-  }, [open]);
-  if (!controls.elementBar) return null;
+  const model = selectionBarOf({
+    target,
+    propertiesControl,
+    propertiesVisible,
+    tool,
+    canEdit: controls.elementBar,
+    arrange: ENABLED,
+    writeReason,
+    busy,
+    hasText: canEditText,
+    hasParent: canSelectParent,
+    textEditing,
+    artboard: null,
+  });
+  if (model === null) return null;
   return (
-    <Toolbar
-      label={label}
-      floating
-      className="canvas-element-bar"
-      data-anchor={anchor}
-      aria-busy={busy}
-      style={{ left, top, "--canvas-interior-inverse": String(inverse) } as CSSProperties}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <Popover
-        label={label}
-        open={open}
-        onOpenChange={setOpen}
-        side={anchor === "above" ? "top" : "bottom"}
-        className="p-[3px]"
-        trigger={<ToolbarButton label={label} icon="more" pressed={open} size="sm" />}
-      >
-        <div ref={panelRef} tabIndex={-1} className="outline-none" onPointerDown={(event) => event.stopPropagation()}>
-          <Toolbar label={label}>
-            {canSelectParent ? (
-              <ToolbarButton label="Select parent" icon="parent" onClick={onSelectParent} size="sm" />
-            ) : null}
-            {canEditText ? (
-              <ToolbarButton
-                label="Edit text"
-                icon="pencil"
-                shortcut="Enter"
-                disabledReason={blocked}
-                onClick={onEditText}
-                size="sm"
-              />
-            ) : null}
-            <DropdownMenu
-              label="Insert"
-              trigger={
-                <ToolbarButton
-                  label="Insert"
-                  icon="plus"
-                  disabledReason={blocked}
-                  trailing={<Icon name="chev" className="size-3" />}
-                  size="sm"
-                />
-              }
-            >
-              {INTERIOR_INSERT_ACTIONS.map((action) => (
-                <DropdownMenuItem
-                  key={action.id}
-                  icon={action.icon}
-                  disabledReason={blocked}
-                  onSelect={() => onInsert(action.id)}
-                >
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenu>
-            <ToolbarSeparator />
-            <ToolbarButton
-              label="Duplicate"
-              icon="copy"
-              shortcut="⌘D"
-              disabledReason={blocked}
-              onClick={() => onStructure("duplicate")}
-              size="sm"
-            />
-            <ToolbarButton
-              label="Delete"
-              icon="trash"
-              tone="danger"
-              shortcut="Del"
-              disabledReason={blocked}
-              onClick={() => onStructure("remove")}
-              size="sm"
-            />
-          </Toolbar>
-        </div>
-      </Popover>
-    </Toolbar>
+    <SelectionBar
+      model={model}
+      stage={stage}
+      selection={selection}
+      header={header}
+      hidden={hidden}
+      busy={busy}
+      commands={null}
+      handlers={{
+        onEditText,
+        onInsert,
+        onStructure,
+        onSelectParent,
+        onToggleProperties,
+        onBringToFront: noop,
+        onSendToBack: noop,
+        onDelete: () => onStructure("remove"),
+        onFocusStage,
+      }}
+    />
   );
 }

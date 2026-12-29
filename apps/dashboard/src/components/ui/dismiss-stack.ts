@@ -8,6 +8,7 @@ export const DISMISS_LEVEL = {
   interaction: 20,
   panel: 40,
   rename: 50,
+  selectionBar: 55,
   popover: 60,
   dialog: 70,
   confirmation: 75,

@@ -256,6 +256,7 @@ export function EditingCanvas({
     requestInteriorSnapshot: interior.requestInteriorSnapshot,
     setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
     setSelected,
+    beginTextEdit: interior.beginTextEdit,
   });
   const selectArtboard = useArtboardSelection({
     showFrame: navigation.showFrame,

@@ -40,6 +40,8 @@ import {
 import { navigationShortcutOf } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
 import { zoomBarItems, zoomMenuItems } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashboard/src/canvas/scene-api.ts";
+import { selectionBarOf } from "../apps/dashboard/src/canvas/selection-actions.ts";
+import type { ArtboardCommands } from "../apps/dashboard/src/canvas/hooks/useArtboardCommands.ts";
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
@@ -80,6 +82,7 @@ let stageModule: Record<string, unknown>;
 let overlayModule: Record<string, unknown>;
 let headerModule: Record<string, unknown>;
 let elementModule: Record<string, unknown>;
+let selectionBarModule: Record<string, unknown>;
 let shimPagesModule: Record<string, unknown>;
 let shimTooltipModule: Record<string, unknown>;
 let pageModule: Record<string, unknown>;
@@ -105,6 +108,7 @@ try {
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   headerModule = await shimServer.ssrLoadModule("/src/canvas/stage/ArtboardHeader.tsx");
   elementModule = await shimServer.ssrLoadModule("/src/canvas/stage/ElementBar.tsx");
+  selectionBarModule = await shimServer.ssrLoadModule("/src/canvas/stage/SelectionBar.tsx");
   artboardInspectorModule = await shimServer.ssrLoadModule("/src/canvas/inspector/ArtboardInspector.tsx");
   shimPagesModule = await shimServer.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
   shimTooltipModule = await shimServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
@@ -138,6 +142,7 @@ const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<st
 const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
 const ElementBar = elementModule.ElementBar as ComponentType<Record<string, unknown>>;
+const SelectionBar = selectionBarModule.SelectionBar as ComponentType<Record<string, unknown>>;
 const ArtboardInspector = artboardInspectorModule.ArtboardInspector as ComponentType<Record<string, unknown>>;
 const InteriorCommentLayer = interiorModule.InteriorCommentLayer as ComponentType<Record<string, unknown>>;
 const StagePill = stagePillModule.StagePill as ComponentType<Record<string, unknown>>;
@@ -988,45 +993,76 @@ const headerOf = (interact: ControlState, play: ControlState, ready: boolean, li
     }),
   );
 
+const commandsOf = (
+  arrange: ControlState,
+  download: ControlState,
+  pending = false,
+  patch: Record<string, unknown> = {},
+) => ({
+  frameId: "frame-1",
+  lock: { control: arrange, pressed: false, run: () => {} },
+  move: {
+    control: arrange,
+    pageId: "page-1",
+    pages: [
+      { id: "page-1", name: "Web" },
+      { id: "page-2", name: "Mobile" },
+    ],
+    run: () => {},
+  },
+  copyLink: { control: ENABLED, notice: null, run: async () => {} },
+  download: { control: download, pending, notice: null, error: null, run: () => {} },
+  ...patch,
+});
+
 const inspectorOf = (arrange: ControlState, download: ControlState, pending = false) =>
   withShim(
     createElement(ArtboardInspector, {
-      frameId: "frame-1",
-      name: "Board",
       width: 1280,
       height: 800,
-      locked: false,
-      pageId: "page-1",
-      pages: [
-        { id: "page-1", name: "Web" },
-        { id: "page-2", name: "Mobile" },
-      ],
-      arrange,
-      download,
-      exportPending: pending,
-      exportNotice: null,
-      exportError: null,
-      revisionId: null,
       onPlay: () => {},
-      onToggleLock: () => {},
-      onMoveToPage: () => {},
-      onExport: () => {},
-      onClose: () => {},
+      commands: commandsOf(arrange, download, pending),
     }),
   );
 
 const ENABLED: ControlState = { kind: "enabled" };
 const BLOCKED_OLD: ControlState = { kind: "blocked", reason: OLD_VERSION_REASON };
 
+const elementTarget = {
+  kind: "element",
+  key: "element:frame-1:0/1",
+  name: "<div>",
+  frameId: "frame-1",
+  nodeId: "0/1",
+  state: "ready",
+} as const;
+
+const barSelection = { x: 10, y: 20, w: 100, h: 40 };
+
+const barHandlers = {
+  onEditText: () => {},
+  onInsert: () => {},
+  onStructure: () => {},
+  onSelectParent: () => {},
+  onToggleProperties: () => {},
+  onBringToFront: () => {},
+  onSendToBack: () => {},
+  onDelete: () => {},
+  onFocusStage: () => {},
+};
+
 const elementBarMarkup = (writeReason: string | null, busy = false) =>
   withShim(
     createElement(ElementBar, {
       controls: canvasControlsOf({ access: "edit", readOnly: false }),
-      tag: "div",
-      left: 10,
-      top: 20,
-      anchor: "above",
-      inverse: 1,
+      target: elementTarget,
+      propertiesControl: ENABLED,
+      propertiesVisible: false,
+      tool: "select",
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      stage: { current: null },
       busy,
       writeReason,
       canSelectParent: false,
@@ -1035,8 +1071,86 @@ const elementBarMarkup = (writeReason: string | null, busy = false) =>
       onEditText: () => {},
       onInsert: () => {},
       onStructure: () => {},
+      onToggleProperties: () => {},
+      onFocusStage: () => {},
     }),
   );
+
+const readerCommands = (patch: Partial<ArtboardCommands> = {}): ArtboardCommands => ({
+  frameId: "frame-1",
+  lock: { control: { kind: "absent" }, pressed: false, run: () => {} },
+  move: {
+    control: { kind: "absent" },
+    pageId: "page-1",
+    pages: [
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ],
+    run: () => {},
+  },
+  copyLink: { control: ENABLED, notice: null, run: async () => {} },
+  download: { control: ENABLED, pending: false, notice: null, error: null, run: () => {} },
+  ...patch,
+});
+
+const selectionBarMarkup = (model: unknown, patch: Record<string, unknown> = {}) =>
+  withShim(
+    createElement(SelectionBar, {
+      model,
+      stage: { current: null },
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      busy: false,
+      commands: null,
+      handlers: barHandlers,
+      ...patch,
+    }),
+  );
+
+const artboardBoard = {
+  id: "frame-1",
+  name: "Board",
+  x: 0,
+  y: 0,
+  w: 400,
+  h: 300,
+  nodes: [],
+} as unknown as SceneFrame;
+
+const artboardBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: { kind: "artboard", key: "artboard:frame-1", name: "Board", frame: artboardBoard },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: false,
+    arrange: { kind: "absent" },
+    writeReason: null,
+    busy: false,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: readerCommands(),
+    ...patch,
+  });
+
+const itemBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: { kind: "selection", key: "selection:a,b,c", name: "Orders", count: 3 },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: false,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: null,
+    ...patch,
+  });
 
 const oldVersionPages = () =>
   withShim(
@@ -1186,6 +1300,101 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
 });
 
+test("SelectionBar renders blocked and busy element states with their reasons", () => {
+  const target = {
+    kind: "element",
+    key: "element:frame-1:0/1",
+    name: "<div>",
+    frameId: "frame-1",
+    nodeId: "0/1",
+    state: "ready",
+  } as const;
+  const model = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: CANVAS_LOCKED_REASON,
+    busy: false,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const blocked = selectionBarMarkup(model);
+  for (const label of ["Edit text", "Insert", "Duplicate", "Delete"]) {
+    const tag = buttonTag(blocked, label);
+    assert.match(tag, /aria-disabled="true"/, `${label} is announced blocked`);
+    assert.equal(hasNativeDisabled(tag), false);
+  }
+  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
+  for (const label of ["Select parent", "Properties"]) {
+    assert.equal(buttonTag(blocked, label).includes("aria-disabled"), false, `${label} stays free`);
+  }
+  const busyModel = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: true,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const busy = selectionBarMarkup(busyModel);
+  assert.equal(busy.includes("Working…"), true);
+  assert.match(buttonTag(busy, "Duplicate"), /aria-disabled="true"/);
+  assert.match(buttonTag(busy, "Properties"), /aria-controls="canvas-properties"/);
+});
+
+test("SelectionBar renders several items with the visible count first", () => {
+  const html = selectionBarMarkup(itemBarModel());
+  assert.match(html, /aria-label="Actions for 3 selected items"/);
+  const countAt = html.indexOf("3 selected");
+  assert.notEqual(countAt, -1);
+  assert.ok(countAt < html.indexOf('aria-label="Bring to front"'), "the count comes before the actions");
+  const labels = buttonLabels(html);
+  for (const label of ["Bring to front", "Send to back", "Delete", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Edit text"), false);
+  assert.equal(labels.includes("Insert"), false);
+});
+
+test("SelectionBar renders a reader artboard with copy link, download and properties only", () => {
+  const model = artboardBarModel();
+  assert.notEqual(model, null);
+  const html = selectionBarMarkup(model, { commands: readerCommands() });
+  assert.match(html, /aria-label="Actions for Board"/);
+  const labels = buttonLabels(html);
+  for (const label of ["Copy link to this artboard", "Download PNG", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Lock artboard"), false);
+  assert.equal(labels.includes("Move to page"), false);
+  const properties = buttonTag(html, "Properties");
+  assert.match(properties, /aria-controls="canvas-properties"/);
+  assert.match(properties, /aria-pressed="false"/);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), {
+    commands: readerCommands(),
+  });
+  assert.match(buttonTag(open, "Properties"), /aria-pressed="true"/);
+});
+
+test("SelectionBar shows copy link and PNG notices beside the bar only while Properties is closed", () => {
+  const commands = readerCommands({ copyLink: { control: ENABLED, notice: "Link copied", run: async () => {} } });
+  const closed = selectionBarMarkup(artboardBarModel(), { commands });
+  assert.match(closed, /role="status"[^>]*>Link copied</);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands });
+  assert.equal(open.includes(">Link copied<"), false);
+});
+
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
   const pill = renderToStaticMarkup(createElement(StagePill, { label: "You’re using this screen" }));
   assert.match(pill, /role="status"/);
@@ -1277,11 +1486,14 @@ test("the rendered editor components narrow editing controls by access", () => {
   );
   assert.equal(pages.includes("Actions for"), false, "a viewer pages dock keeps no editing actions");
   const elementBarBase = {
-    tag: "div",
-    left: 10,
-    top: 20,
-    anchor: "above" as const,
-    inverse: 1,
+    target: elementTarget,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select" as const,
+    selection: barSelection,
+    header: 0,
+    hidden: false,
+    stage: { current: null },
     busy: false,
     writeReason: null,
     canSelectParent: false,
@@ -1290,11 +1502,13 @@ test("the rendered editor components narrow editing controls by access", () => {
     onEditText: () => {},
     onInsert: () => {},
     onStructure: () => {},
+    onToggleProperties: () => {},
+    onFocusStage: () => {},
   };
   assert.equal(withShim(createElement(ElementBar, { ...elementBarBase, controls: view })), "");
   assert.match(
     withShim(createElement(ElementBar, { ...elementBarBase, controls: edit })),
-    /aria-label="Element actions for div"/,
+    /aria-label="Actions for &lt;div&gt;"/,
   );
   const box = { x: 0, y: 0, width: 100, height: 60 };
   const hit = { id: "node-1", tag: "div", role: "box", box, styles: {}, inline: "", children: [] };
@@ -1704,11 +1918,14 @@ function App() {
       ),
       createElement("div", { id: "card-inspector" },
         createElement(ArtboardInspector, {
-          frameId: frame.id, name: frame.name, width: frame.w, height: frame.h, locked: false,
-          pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], arrange: enabled, download,
-          exportPending: false, exportNotice: null, exportError: null, revisionId: null,
-          onPlay: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
-          onExport: () => { calls.export += 1; }, onClose: () => {},
+          width: frame.w, height: frame.h, onPlay: () => {},
+          commands: {
+            frameId: frame.id,
+            lock: { control: enabled, pressed: false, run: () => {} },
+            move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+            copyLink: { control: enabled, notice: null, run: async () => {} },
+            download: { control: download, pending: false, notice: null, error: null, run: () => { calls.export += 1; } },
+          },
         }),
       ),
     ),
@@ -1985,6 +2202,7 @@ type HarnessLocator = {
   readonly click: () => Promise<void>;
   readonly inputValue: () => Promise<string>;
   readonly getAttribute: (name: string) => Promise<string | null>;
+  readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
   readonly focus: () => Promise<void>;
   readonly first: () => HarnessLocator;
   readonly count: () => Promise<number>;
@@ -3656,7 +3874,10 @@ testBrowser(
           .querySelector(".canvas-frame [aria-label^='Select ']")
           ?.click(),
       );
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       const ready = await until(
         () =>
           page.evaluate(() => {
@@ -3666,7 +3887,7 @@ testBrowser(
                   querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
                 };
               }
-            ).document.querySelector('button[aria-label="Download PNG"]');
+            ).document.querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]');
             return button !== null && button.getAttribute("aria-disabled") !== "true";
           }),
         (state) => state,
@@ -3679,7 +3900,7 @@ testBrowser(
             document: { querySelector: (selector: string) => { click: () => void } | null };
           }
         ).document
-          .querySelector('button[aria-label="Download PNG"]')
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
           ?.click(),
       );
       const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -3718,8 +3939,11 @@ testBrowser(
     await openReadingHarness(async (page) => {
       await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
       await page.getByRole("button", { name: "Select Live board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
-      const download = page.locator('button[aria-label="Download PNG"]');
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      const download = page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]');
       await until(
         () =>
           page.evaluate(() => {
@@ -3728,7 +3952,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the live-only frame preview and snapshot become ready",
@@ -3887,7 +4115,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the published preview and snapshot become ready again",
@@ -3917,8 +4149,13 @@ testBrowser(
   async () => {
     await openReadingHarness(async (page) => {
       await page.getByRole("button", { name: "Select Board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
-      await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      await page
+        .locator('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+        .waitFor({ timeout: 10_000 });
       const eventsWhileLoading = await until(
         () =>
           page.evaluate(
@@ -3940,7 +4177,14 @@ testBrowser(
           }
         ).document;
         const attributes = (label: string) =>
-          doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+          doc
+            .querySelector(
+              (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                'button[aria-label="' +
+                label +
+                '"]',
+            )
+            ?.getAttribute("aria-disabled") ?? null;
         return {
           interact: attributes("Interact here"),
           play: attributes("Play from here"),
@@ -3971,7 +4215,14 @@ testBrowser(
               }
             ).document;
             const attributes = (label: string) =>
-              doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+              doc
+                .querySelector(
+                  (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                    'button[aria-label="' +
+                    label +
+                    '"]',
+                )
+                ?.getAttribute("aria-disabled") ?? null;
             return {
               interact: attributes("Interact here"),
               play: attributes("Play from here"),
@@ -4003,7 +4254,10 @@ testBrowser(
         "an inactive loaded card requests no snapshot",
       );
       await page.getByRole("button", { name: "Select Mixed board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       await until(
         eventsOf,
         (events) => events.includes("snapshot:complete"),
@@ -4017,7 +4271,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "Download enables for the already loaded mixed card",
@@ -4032,7 +4290,10 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
       page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
     await until(eventsOf, (events) => events.includes("loaded:frame-2"), "the mixed HTML card loads");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await until(
       () =>
         page.evaluate(() => {
@@ -4041,7 +4302,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
               document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
             }
           ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          return (
+            doc
+              .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+              ?.getAttribute("aria-disabled") !== "true"
+          );
         }),
       (ready) => ready,
       "Download becomes ready",
@@ -4052,7 +4317,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
     await page.evaluate(() =>
       (globalThis as unknown as { __readingApi: { holdNextPick: () => void } }).__readingApi.holdNextPick(),
     );
-    await page.locator('button[aria-label="Download PNG"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]').click();
     await until(
       () =>
         page.evaluate(() =>
@@ -4092,7 +4357,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
           document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
         }
       ).document;
-      return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+      return (
+        doc
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+          ?.getAttribute("aria-disabled") !== "true"
+      );
     });
     assert.equal(ready, true, "Download stays enabled after the unrelated load");
   }, "?mixed=1");
@@ -4149,7 +4418,10 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       );
 
     await page.getByRole("button", { name: "Select Mixed board" }).click();
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
     await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
@@ -4384,7 +4656,10 @@ testBrowser("the reading viewport stays still while Properties opens and closes"
     const inspector = page.locator("section[aria-label='Properties']");
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.equal(await inspector.count(), 0, "selecting an artboard leaves Properties closed");
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.equal(await readTransform(), before, "opening Properties keeps the viewport transform");

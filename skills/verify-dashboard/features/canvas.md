@@ -56,7 +56,7 @@ Preconditions:
 - **Properties.** Open the canvas and run
   `node scripts/verify-dashboard.mjs click --role button --name "Select Artboard 1"`. The artboard is
   selected and `eval --expr "document.querySelectorAll('#canvas-properties').length"` answers `0`. Run
-  `node scripts/verify-dashboard.mjs click --role button --name "Properties"`: the `Properties` region
+  `node scripts/verify-dashboard.mjs click --selector '[role="toolbar"][aria-label="Properties"] button[aria-label="Properties"]'`: the `Properties` region
   appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
   before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
   goes away and the artboard stays selected.

@@ -820,7 +820,10 @@ test.describe("share", () => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
       const properties = page.locator('section[aria-label="Properties"]');
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       await expect(properties).toBeVisible();
       await page.getByRole("button", { name: "Share", exact: true }).click();
       const dialog = share(page);
@@ -850,7 +853,10 @@ test.describe("share", () => {
     await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
     await expect(page.locator("[data-artboard-preview='ready']").first()).toBeVisible();
     const properties = page.getByRole("region", { name: "Properties", exact: true });
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await expect(properties).toBeVisible();
     await page.getByRole("button", { name: "Share", exact: true }).click();
     const dialog = share(page);

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { interiorElementHasTextOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -28,7 +27,6 @@ import { FrameScenePins } from "../scene-frame-pins.tsx";
 import { SceneCommentChrome } from "../scene-comment-chrome.tsx";
 import { useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
-import { ElementBar } from "./ElementBar.tsx";
 import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";
 import {
   CANVAS_COMMENT_DRAFT_REASON,
@@ -79,7 +77,6 @@ export function CanvasStage({
   artboardSelected,
   interaction,
   readOnly,
-  writeReason,
   onPresent,
   toggleInteraction,
   selectArtboard,
@@ -99,6 +96,7 @@ export function CanvasStage({
   liveFrameDigests,
   agent = null,
   onPreviewStatusChange,
+  selectionBar = null,
 }: {
   stageRef?: React.RefObject<HTMLDivElement | null>;
   controls: CanvasControls;
@@ -117,7 +115,6 @@ export function CanvasStage({
   artboardSelected: string | null;
   interaction: ArtboardInteraction | null;
   readOnly: boolean;
-  writeReason?: string | null;
   onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
   selectArtboard: (id: string) => void;
@@ -141,6 +138,7 @@ export function CanvasStage({
     key: string | null,
     html: string | null,
   ) => void;
+  selectionBar?: React.ReactNode;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
@@ -151,10 +149,6 @@ export function CanvasStage({
     interiorSelectedBox = null,
     interiorFocusBox = null,
     textEditingHere = false,
-    interiorParent = null,
-    selectInteriorParent = noop,
-    applyInteriorInsert = noop,
-    applyInteriorStructure = noop,
   } = editSource;
   const {
     startStageGesture,
@@ -179,9 +173,7 @@ export function CanvasStage({
     pendingTextStopFrames,
     onInteriorReply,
     interiorMoveOffset,
-    interiorInsertPending,
     interiorSnapshot,
-    beginTextEdit,
   } = interior;
   const held = usePointerHold();
   const scenePins = useScenePins();
@@ -318,6 +310,7 @@ export function CanvasStage({
       onPointerUp={onStagePointerUp}
       onPointerCancel={onStagePointerCancel}
     >
+      {selectionBar}
       {hasSurface ? (
         <div
           className="canvas-surface"
@@ -483,28 +476,7 @@ export function CanvasStage({
               focusBox={interiorFocusBox}
               moveOffset={interiorMoveOffset}
               showHandles={interiorSelectedBox !== null && !textEditingHere}
-            >
-              {interiorSelectedBox === null || textEditingHere ? null : (
-                <ElementBar
-                  controls={controls}
-                  tag={interiorSelectedBox.hit.tag}
-                  left={interiorGeometry.quickBar.left}
-                  top={interiorGeometry.quickBar.top}
-                  anchor={interiorGeometry.quickBar.anchor}
-                  inverse={1 / interiorUnit}
-                  busy={interiorInsertPending}
-                  writeReason={writeReason ?? null}
-                  canSelectParent={interiorParent !== null}
-                  canEditText={interiorElementHasTextOf(
-                    interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
-                  )}
-                  onSelectParent={selectInteriorParent}
-                  onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
-                  onInsert={applyInteriorInsert}
-                  onStructure={applyInteriorStructure}
-                />
-              )}
-            </SelectionOverlay>
+            />
           )}
         </div>
       ) : (

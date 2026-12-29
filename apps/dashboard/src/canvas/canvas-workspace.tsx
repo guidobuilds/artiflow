@@ -40,7 +40,7 @@ import {
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 import { interactionHeldOn } from "./artboard-interaction.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
-import { layerRows, locateNode } from "./scene-api.ts";
+import { frameCarriesInlineArtboard, layerRows, locateNode } from "./scene-api.ts";
 import { unionArea, type SurfaceArea } from "./canvas-zoom.ts";
 import {
   CANVAS_COMMENT_DRAFT_REASON,
@@ -69,6 +69,11 @@ import { PropertiesPanel } from "./inspector/PropertiesPanel.tsx";
 import { PropertiesToggle } from "./chrome/PropertiesToggle.tsx";
 import { propertiesTargetExists, propertiesTargetOf, propertiesVisibilityOf } from "./properties-target.ts";
 import { interiorReadNoticeOf } from "./interior-properties.ts";
+import { interiorElementHasTextOf, interiorParentSelectionOf, interiorSnapshotNodeAt } from "./interior-selection.ts";
+import { useArtboardCommands } from "./hooks/useArtboardCommands.ts";
+import { ARTBOARD_HEADER_SCREEN_PX, selectionBarRectOf } from "./selection-rect.ts";
+import { CanvasSelectionBar } from "./stage/CanvasSelectionBar.tsx";
+import type { SelectionBarHandlers } from "./stage/SelectionBar.tsx";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
@@ -721,6 +726,54 @@ export function CanvasWorkspace({
     snapshotReady,
   });
   const arrangeControl = canvasArrangeOf(topControls.arrange, controls.editLocked);
+  const artboardCommands = useArtboardCommands({
+    target: propertiesTarget,
+    pages,
+    pageId: page?.id ?? "",
+    revisionId,
+    arrange: arrangeControl,
+    download: downloadControl,
+    copyLink: topControls.copyLink,
+    interiorFrameId: interior.artboardFrame?.id ?? null,
+    exportState: interior.interiorExport,
+    onToggleLock: toggleFrameLock,
+    onMoveToPage: assignSelectionToPage,
+    onExport: runInteriorExport.runInteriorExport,
+  });
+  const barSelection = selectionBarRectOf({
+    target: propertiesTarget,
+    scene,
+    selected,
+    placementOf,
+    origin: layout.origin,
+    interiorSelection: interior.interiorSelection,
+  });
+  const barHeader =
+    propertiesTarget.kind === "artboard" && frameCarriesInlineArtboard(propertiesTarget.frame)
+      ? ARTBOARD_HEADER_SCREEN_PX
+      : 0;
+  const barElementNode =
+    propertiesTarget.kind === "element"
+      ? interiorSnapshotNodeAt(interior.interiorSnapshot, propertiesTarget.nodeId)
+      : null;
+  const barHasText = interiorElementHasTextOf(barElementNode);
+  const barHasParent =
+    propertiesTarget.kind === "element" &&
+    interior.interiorSelection !== null &&
+    interiorParentSelectionOf(interior.interiorSnapshot, interior.interiorSelection) !== null;
+  const selectionHandlers: SelectionBarHandlers = {
+    onEditText: () => {
+      if (interior.interiorSelection !== null) interior.beginTextEdit(interior.interiorSelection.hit);
+    },
+    onInsert: (kind) => edits?.applyInteriorInsert(kind),
+    onStructure: (op) => edits?.applyInteriorStructure(op),
+    onSelectParent: () => edits?.selectInteriorParent(),
+    onToggleProperties: toggleProperties,
+    onBringToFront: navigation.bringSelectedToFront,
+    onSendToBack: navigation.sendSelectedToBack,
+    onDelete: removeFromProperties,
+    onFocusStage: focusCanvas,
+  };
   const statusReservations = (agent?.reservations ?? []).filter(
     (reservation) => reservation.announcement === undefined,
   );
@@ -822,19 +875,14 @@ export function CanvasWorkspace({
         session={session}
         scene={scene}
         removeSelected={removeFromProperties}
-        pageId={page?.id ?? ""}
-        pages={pages}
-        toggleFrameLock={toggleFrameLock}
-        assignSelectionToPage={assignSelectionToPage}
         bringToFront={bringSelectedToFront}
         sendToBack={sendSelectedToBack}
         interior={interior}
         edits={edits}
         arrange={arrangeControl}
-        download={downloadControl}
         runInteriorExport={runInteriorExport.runInteriorExport}
         onPlay={enterPlay}
-        revisionId={route.revision}
+        artboardCommands={artboardCommands}
       />
     </PropertiesPanel>
   ) : null;
@@ -856,6 +904,28 @@ export function CanvasWorkspace({
         setInteriorSelection={interior.setInteriorSelection}
       />
     );
+  const selectionBar = designChrome ? (
+    <CanvasSelectionBar
+      target={propertiesTarget}
+      propertiesControl={properties.control}
+      propertiesVisible={properties.visible}
+      tool={shownTool}
+      canEdit={controls.elementBar}
+      arrange={arrangeControl}
+      writeReason={writeReason}
+      busy={interior.interiorInsertPending}
+      hasText={barHasText}
+      hasParent={barHasParent}
+      textEditing={interior.interiorText !== null}
+      artboardCommands={artboardCommands}
+      stage={stage}
+      selection={barSelection}
+      header={barHeader}
+      hidden={gestures.dragging || interior.interiorMoveOffset !== null}
+      controls={controls}
+      handlers={selectionHandlers}
+    />
+  ) : null;
   return (
     <SceneComments value={sceneComments}>
       <ArtifactFrame
@@ -1013,7 +1083,6 @@ export function CanvasWorkspace({
               artboardSelected={artboardSelected}
               interaction={interaction}
               readOnly={controls.editLocked}
-              writeReason={writeReason}
               onPresent={enterPlay}
               toggleInteraction={toggleInteraction}
               selectArtboard={selectArtboard}
@@ -1033,6 +1102,7 @@ export function CanvasWorkspace({
               liveFrameDigests={liveFrameDigests}
               agent={agent ?? null}
               onPreviewStatusChange={reportPreviewStatus}
+              selectionBar={selectionBar}
             />
             {barOverlayOpen && designChrome ? (
               <div

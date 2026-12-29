@@ -71,7 +71,7 @@ export function SelectionOverlay({
   focusBox: InteriorSelection | null;
   moveOffset: InteriorPoint | null;
   showHandles: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div

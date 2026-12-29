@@ -271,7 +271,8 @@ const canvasPlace = (page: Page) =>
 
 const propertiesOf = (page: Page) => page.getByRole("region", { name: "Properties", exact: true });
 
-const propertiesToggle = (page: Page) => page.getByRole("button", { name: "Properties", exact: true });
+const propertiesToggle = (page: Page) =>
+  page.getByRole("toolbar", { name: "Properties" }).getByRole("button", { name: "Properties", exact: true });
 
 const elementSpot = async (page: Page, frameId: string, x: number, y: number) => {
   const box = await page.locator(`.canvas-frame[data-frame-id='${frameId}']`).boundingBox();
