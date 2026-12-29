@@ -11,7 +11,12 @@
     "test/document-links.test.ts",
     "test/doc-f2a-fixes.test.ts",
     "test/doc-f2c-fixes.test.ts",
-    "test/doc-f2c-review-fixes.test.ts"
+    "test/doc-f2c-review-fixes.test.ts",
+    "test/doc-link-target.test.ts",
+    "test/doc-link-destination.test.ts",
+    "test/doc-link-panel-layout.test.ts",
+    "test/doc-link-target-marks.test.ts",
+    "test/doc-link-editor-browser.integration.test.ts"
   ],
   "exclude": []
 }
