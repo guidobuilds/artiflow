@@ -159,7 +159,7 @@ export function LinkFields({
         <FieldRow label="Allow downloads" touch={touch}>
           <Switch
             aria-label="Allow downloads"
-            className={touch ? "after:absolute after:-inset-x-1 after:-inset-y-[11px]" : undefined}
+            className={touch ? "after:absolute after:-inset-x-1.5 after:-inset-y-3" : undefined}
             checked={draft.downloads}
             disabled={working}
             onCheckedChange={(downloads) => onChange({ ...draft, downloads })}
@@ -171,7 +171,7 @@ export function LinkFields({
           <Switch
             aria-label="Show comments"
             aria-description={pinned ? "Not available on a pinned link" : undefined}
-            className={touch ? "after:absolute after:-inset-x-1 after:-inset-y-[11px]" : undefined}
+            className={touch ? "after:absolute after:-inset-x-1.5 after:-inset-y-3" : undefined}
             checked={draft.comments}
             disabled={pinned || working}
             onCheckedChange={(comments) => onChange({ ...draft, comments })}

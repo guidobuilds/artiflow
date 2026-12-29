@@ -507,6 +507,14 @@ test.describe("share", () => {
       expect(target?.height, name).toBeGreaterThanOrEqual(44);
     }
     await dialog.getByRole("button", { name: "Open Board" }).click();
+    const reach = await page.getByRole("switch", { name: "Allow downloads" }).evaluate((control) => {
+      control.scrollIntoView({ block: "center" });
+      const box = control.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const middle = box.top + box.height / 2;
+      return [middle - 21, middle + 21].map((y) => control.contains(document.elementFromPoint(x, y)));
+    });
+    expect(reach).toEqual([true, true]);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
