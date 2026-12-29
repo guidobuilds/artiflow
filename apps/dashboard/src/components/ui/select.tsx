@@ -521,13 +521,15 @@ function SelectControl<V extends string>({
     const selected = multiple ? selectedSet.has(option.value) : option.value === value;
     const optionDisabled = option.disabled === true || locked(option);
     const active = resolvedActive === option.value;
+    const rowId = rowIds.get(option.value);
+    const descriptionId = option.description === undefined ? undefined : `${rowId}-description`;
     return (
       <div
         key={option.value}
-        id={rowIds.get(option.value)}
+        id={rowId}
         role="option"
         aria-label={option.description === undefined ? undefined : option.label}
-        aria-description={option.description}
+        aria-describedby={descriptionId}
         aria-selected={selected}
         aria-disabled={optionDisabled ? true : undefined}
         data-row-active={active ? "true" : undefined}
@@ -565,7 +567,9 @@ function SelectControl<V extends string>({
         ) : (
           <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
             <span className="truncate">{option.label}</span>
-            <span className="text-[12px] font-normal text-fg-muted">{option.description}</span>
+            <span id={descriptionId} className="text-[12px] font-normal text-fg-muted">
+              {option.description}
+            </span>
           </span>
         )}
         {option.meta === undefined ? null : (

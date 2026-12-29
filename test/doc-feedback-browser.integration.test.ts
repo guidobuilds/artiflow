@@ -1892,7 +1892,9 @@ test(
         await shareDialog.waitFor({ state: "visible", timeout: 5_000 });
         await shareDialog.getByLabel("Email").fill(invitee.email);
         await shareDialog.getByRole("button", { name: "Invite" }).click();
-        const plainSuccess = page.locator('[data-toast-tone="success"]', { hasText: "Invitation sent" });
+        const plainSuccess = page.locator('[data-toast-tone="success"]', {
+          hasText: `${invitee.email} now has access`,
+        });
         await plainSuccess.waitFor({ state: "visible", timeout: 8_000 });
         assert.equal(await plainSuccess.getAttribute("data-toast-key"), null, "the share toast is a plain toast");
         assert.equal(await publishError.count(), 1, "the plain share toast preserves the keyed publish error");

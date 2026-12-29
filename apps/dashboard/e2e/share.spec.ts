@@ -163,11 +163,48 @@ test.describe("share", () => {
     await page.getByRole("option", { name: "Can edit" }).click();
     await expect(role).toHaveText("Can edit");
     await role.click();
+    await expect(page.getByRole("listbox").getByRole("option", { name: "Can edit", exact: true })).toHaveAttribute(
+      "aria-describedby",
+      /\S/,
+    );
+    await expect(page.getByRole("option", { name: "Remove access", exact: true })).not.toHaveAttribute(
+      "aria-describedby",
+    );
     await page.getByRole("option", { name: "Remove access" }).click();
     await expect(dialog.getByRole("button", { name: "Keep access" })).toBeFocused();
     await dialog.getByRole("button", { name: "Remove access" }).click();
     await expect(dialog.getByText("Only you can open this")).toBeVisible();
   });
+
+  for (const [surface, width] of [
+    ["list", 1280],
+    ["sheet", 390],
+  ] as const) {
+    test(`each role in the ${surface} is described by the explanation it shows`, async ({ ownerPage: page }) => {
+      const id = await createDoc(page, `Share role descriptions ${surface}`);
+      const dialog = await openShare(page, id);
+      await page.setViewportSize({ width, height: 844 });
+      const role = dialog.getByRole("combobox", { name: "Role for the invitation" });
+      await role.click();
+      for (const [name, description] of [
+        ["Can view", "Open and read"],
+        ["Can comment", "Also comment and suggest changes"],
+        ["Can edit", "Also edit the content"],
+      ] as const) {
+        const option = page.getByRole("option", { name, exact: true });
+        await expect(option).toHaveAccessibleDescription(description);
+        const describedBy = await option.getAttribute("aria-describedby");
+        expect(describedBy, `${name} points at its explanation`).toMatch(/^\S+$/);
+        const explanation = option.locator(`[id="${describedBy}"]`);
+        await expect(explanation).toHaveText(description);
+        await expect(explanation).toBeVisible();
+      }
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect(role).toHaveText("Can comment");
+      await expect(role).toBeFocused();
+    });
+  }
 
   test("a link that could not be turned off is still shown as on", async ({ ownerPage: page, browser }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);

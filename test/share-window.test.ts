@@ -116,10 +116,43 @@ const render = (view: View, { kind = "doc", shares, links, touch = false }: Data
   );
 };
 const none = { ok: true, value: [] };
-const button = (html: string, name: string): string =>
-  [...html.matchAll(/<button[^>]*>.*?<\/button>/g)]
-    .map(([markup]) => markup)
-    .find((markup) => markup.includes(`aria-label="${name}"`) || markup.replace(/<[^>]*>/g, "").trim() === name) ?? "";
+type MarkupElement = {
+  attributes: Iterable<[string, string]>;
+  onEndTag: (handler: () => void) => void;
+};
+type MarkupReader = {
+  on: (
+    selector: string,
+    handlers: { element: (element: MarkupElement) => void; text: (chunk: { text: string }) => void },
+  ) => MarkupReader;
+  transform: (html: string) => string;
+};
+declare const HTMLRewriter: new () => MarkupReader;
+
+type ButtonMarkup = { name: string; attributes: ReadonlyMap<string, string> };
+const buttonsOf = (html: string): ButtonMarkup[] => {
+  const found: ButtonMarkup[] = [];
+  let text = "";
+  new HTMLRewriter()
+    .on("button", {
+      element: (element) => {
+        const attributes = new Map(element.attributes);
+        text = "";
+        element.onEndTag(() => found.push({ name: attributes.get("aria-label") ?? text.trim(), attributes }));
+      },
+      text: (chunk) => {
+        text += chunk.text;
+      },
+    })
+    .transform(html);
+  return found;
+};
+const requireButton = (html: string, name: string): ReadonlyMap<string, string> => {
+  const buttons = buttonsOf(html);
+  const match = buttons.find((candidate) => candidate.name === name);
+  assert.ok(match, `no button is named "${name}"; found ${buttons.map((candidate) => candidate.name).join(", ")}`);
+  return match.attributes;
+};
 
 test("an artifact nobody else can open says so and offers both next steps", () => {
   const html = render(root, { shares: none, links: none });
@@ -128,10 +161,10 @@ test("an artifact nobody else can open says so and offers both next steps", () =
   assert.match(html, />Owner</);
   assert.match(html, /aria-label="Email"/);
   assert.match(html, /role="combobox"[^>]*aria-label="Role for the invitation"/);
-  assert.match(button(html, "Invite"), /type="submit"/);
-  assert.equal(button(html, "Invite").includes('disabled=""'), false, "Invite explains what is missing when used");
+  assert.equal(requireButton(html, "Invite").get("type"), "submit");
+  assert.equal(requireButton(html, "Invite").has("disabled"), false, "Invite explains what is missing when used");
   assert.match(html, /No public link/);
-  assert.notEqual(button(html, "Create link"), "");
+  requireButton(html, "Create link");
   assert.equal(html.includes("<select"), false);
 });
 
@@ -164,7 +197,7 @@ test("people and links are listed with their own controls", () => {
   assert.match(html, /Overview, Budget/, "a link without a name is named after its tabs");
   assert.match(html, /Pinned, version 4 · 2 tabs/);
   assert.equal((html.match(/Address hidden/g) ?? []).length, 2);
-  assert.notEqual(button(html, "Open Board"), "");
+  requireButton(html, "Open Board");
   assert.equal(html.includes("Old one"), false, "a link that was turned off is not listed");
 });
 
@@ -191,8 +224,7 @@ test("creating a link shows what people will see before it exists", () => {
   assert.match(html, /Anyone with this link can view, without an account\./);
   assert.match(html, /Tabs shown<\/dt><dd[^>]*>Overview</);
   assert.match(html, /Live, including unpublished edits/);
-  for (const name of ["Customize", "Preview as recipient", "Cancel", "Create link"])
-    assert.notEqual(button(html, name), "", name);
+  for (const name of ["Customize", "Preview as recipient", "Cancel", "Create link"]) requireButton(html, name);
 });
 
 test("a design, a deck and a page only show the settings they have", () => {
@@ -256,16 +288,16 @@ test("a link whose address is gone explains the two ways forward and saves only 
   );
   assert.match(clean, /The address cannot be shown again here/);
   for (const name of ["Create another link", "Renew address", "Preview as recipient", "Turn off link"])
-    assert.notEqual(button(clean, name), "", name);
+    requireButton(clean, name);
   assert.match(clean, /No changes/);
-  assert.match(button(clean, "Save changes"), /disabled=""/);
+  assert.equal(requireButton(clean, "Save changes").has("disabled"), true);
   const draft = { ...DRAFT, downloads: true };
   const dirty = render(
     screen(linkScreen, { view }, { edit: { linkId: "link-1", baseline: DRAFT, draft }, editDirty: true }),
     { shares: none, links },
   );
   assert.match(dirty, /Unsaved changes/);
-  assert.equal(button(dirty, "Save changes").includes('disabled=""'), false);
+  assert.equal(requireButton(dirty, "Save changes").has("disabled"), false);
 });
 
 test("each confirmation names its result and a safe way out", () => {
@@ -274,14 +306,14 @@ test("each confirmation names its result and a safe way out", () => {
   const confirm = (value: State, change: State = {}) => render(screen(confirmScreen, { confirm: value }, change), data);
   const off = confirm({ kind: "turn-off", from, linkId: "link-1" });
   assert.match(off, /Turn off “Board”\?/);
-  assert.notEqual(button(off, "Keep link"), "");
-  assert.notEqual(button(off, "Turn off link"), "");
+  requireButton(off, "Keep link");
+  requireButton(off, "Turn off link");
   const failed = confirm(
     { kind: "turn-off", from, linkId: "link-1" },
     { error: "The link is still on. We could not reach the server." },
   );
   assert.match(failed, /role="alert"[\s\S]*>The link is still on<[\s\S]*We could not reach the server\./);
-  assert.notEqual(button(confirm({ kind: "renew", from, linkId: "link-1" }), "Keep address"), "");
+  requireButton(confirm({ kind: "renew", from, linkId: "link-1" }), "Keep address");
   const edit = { linkId: "link-1", baseline: DRAFT, draft: { ...DRAFT, tabs: ["main", "budget"] } };
   assert.match(
     confirm({ kind: "add-tabs", from, linkId: "link-1" }, { edit }),
@@ -290,7 +322,7 @@ test("each confirmation names its result and a safe way out", () => {
   const remove = confirm({ kind: "remove", grant: share("s1", "emma@example.com", "reader") });
   assert.match(remove, /emma@example\.com/);
   assert.match(remove, /A public link that is on keeps working/);
-  assert.notEqual(button(confirm({ kind: "discard", from, to: "root", focus: null }), "Keep editing"), "");
+  requireButton(confirm({ kind: "discard", from, to: "root", focus: null }), "Keep editing");
 });
 
 test("touch controls are at least 44 px high", () => {
@@ -300,7 +332,7 @@ test("touch controls are at least 44 px high", () => {
     touch: true,
   });
   for (const name of ["Invite", "Role for emma@example.com", "Create link", "Open Board"])
-    assert.match(button(html, name), /(?:^|[\s"])(?:h-11|size-11)\b/, name);
+    assert.match(requireButton(html, name).get("class") ?? "", /(?:^|\s)(?:h-11|size-11)(?:\s|$)/, name);
 });
 
 test("the email field opts out of password managers and long emails truncate", () => {
