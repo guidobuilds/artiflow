@@ -1,8 +1,9 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { Scene, SceneCanvasNode, SceneFrame, ScenePage } from "@artiflow/domain/scene";
 
 import type { ArtboardInteraction } from "../artboard-interaction.ts";
+import { NO_SELECTION, selectionWithArtboard, selectionWithNodes, type CanvasSelection } from "../canvas-selection.ts";
 import { scenePageContent, scenePageOf, scenePages } from "../scene-api.ts";
 import type { SelectionBox } from "../stage/canvas-model.ts";
 
@@ -15,8 +16,6 @@ export type CanvasView = {
   readonly setSelected: Dispatch<SetStateAction<string[]>>;
   readonly artboardSelected: string | null;
   readonly setArtboardSelected: Dispatch<SetStateAction<string | null>>;
-  readonly inspectorClosedFor: string | null;
-  readonly setInspectorClosedFor: Dispatch<SetStateAction<string | null>>;
   readonly marquee: SelectionBox | null;
   readonly setMarquee: Dispatch<SetStateAction<SelectionBox | null>>;
   readonly interaction: ArtboardInteraction | null;
@@ -53,9 +52,16 @@ export const canvasSceneViewOf = (
 export function useCanvasView({ firstFrame }: { firstFrame: string | null }): CanvasView {
   const [activePage, setActivePage] = useState<string | null>(null);
   const [activeFrame, setActiveFrame] = useState<string | null>(firstFrame);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [artboardSelected, setArtboardSelected] = useState<string | null>(null);
-  const [inspectorClosedFor, setInspectorClosedFor] = useState<string | null>(null);
+  const [selection, setSelection] = useState<CanvasSelection>(NO_SELECTION);
+  const { selected, artboardSelected } = selection;
+  const setSelected = useCallback<CanvasView["setSelected"]>(
+    (action) => setSelection((current) => selectionWithNodes(current, action)),
+    [],
+  );
+  const setArtboardSelected = useCallback<CanvasView["setArtboardSelected"]>(
+    (action) => setSelection((current) => selectionWithArtboard(current, action)),
+    [],
+  );
   const [marquee, setMarquee] = useState<SelectionBox | null>(null);
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
@@ -69,8 +75,6 @@ export function useCanvasView({ firstFrame }: { firstFrame: string | null }): Ca
     setSelected,
     artboardSelected,
     setArtboardSelected,
-    inspectorClosedFor,
-    setInspectorClosedFor,
     marquee,
     setMarquee,
     interaction,

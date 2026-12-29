@@ -14,6 +14,14 @@ Open the Doc from your library and check that the mode at the right says **Editi
 
 ![A Doc open in the editor, with the outline on the left, the formatting bar at the top and the Publish button.](../../../../assets/docs/doc-editor.png)
 
+## Add a person or a date
+
+1. Type `@` at the start of a line or after a space. You can also choose **Insert** and then **Mention** or **Date**, or type `/mention` or `/date`.
+2. Keep typing to filter the list.
+3. Choose a person, or choose **Today**, **Tomorrow** or **Choose a date**.
+
+The list shows the owner and everyone the Doc is shared with. Adding a person's name to the text does not notify them or give them access. To ask someone for something, [mention them in a comment](/docs/use/comment/). Press `Esc` to close the list and keep what you typed.
+
 ## Saved and published
 
 Your typing is saved as you go. Look next to the title: it shows **Saving** and then **Saved**. If your connection drops, it shows **Offline** and a **Reconnect** button appears. Wait for **Saved** before you close the tab.

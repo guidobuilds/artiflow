@@ -159,7 +159,7 @@ test("the field frees Send and shows the message after a failure, also when moun
     new URL("../apps/dashboard/src/components/comments/comment-field.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(panelSource, /<CommentQuote text=\{draft\.quotedText\} flush \/>/);
+  assert.match(panelSource, /<CommentQuote text=\{draft\.quotedText\} flush onSelect=\{draft\.onQuote\} \/>/);
   assert.match(fieldSource, /useEffect\(\(\) => mountCommentField\(gate\.current\), \[\]\);/);
   assert.match(fieldSource, /role="alert"/);
   assert.match(fieldSource, /bare && "mx-\[10px\] mb-2"/, "bare field messages clear the box border");

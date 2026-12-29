@@ -23,7 +23,6 @@ const UI_PARTS = [
   TOOLBAR,
   docFile("doc-selection-bar.tsx"),
   docFile("doc-slash-menu.tsx"),
-  docFile("doc-mention-menu.tsx"),
   docFile("doc-table-menu.tsx"),
   docFile("doc-viewport-hooks.ts"),
 ];
@@ -422,7 +421,8 @@ test("comments and suggestions use icon buttons with counters and keep their acc
   assert.match(comments, /icon="chat"/);
   assert.match(comments, /text=\{openCount > 0 \? String\(openCount\) : undefined\}/);
   assert.match(comments, /label="New comment"/);
-  assert.match(comments, /aria-controls="doc-comments-panel"/);
+  assert.match(comments, /const PANEL_ID = "doc-comments-panel";/);
+  assert.match(comments, /aria-controls=\{PANEL_ID\}/);
   assert.match(suggestions, /label=\{open \? "Hide suggestions" : "Show suggestions"\}/);
   assert.match(suggestions, /icon="suggest"/);
   assert.match(suggestions, /text=\{openCount > 0 \? String\(openCount\) : undefined\}/);
@@ -501,8 +501,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(PAGE, /placeholder="Paste or type a URL"/);
   assert.match(PAGE, /Enter a full URL, such as https:\/\/example\.com\./);
   const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
-  assert.match(comments, /placeholder="Reply or @mention"/);
-  assert.match(comments, /Select text and choose Comment to start a thread\./);
+  assert.match(comments, /<CommentsPanel/);
   assert.match(comments, /Select something to comment on\./);
 });
 

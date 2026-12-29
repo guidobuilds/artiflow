@@ -15,6 +15,9 @@ new one from the composer or by picking an element in the viewer.
 - `comments-reply` adds a reply to an open thread.
 - `comments-composer` starts a new comment from the composer.
 - `comments-element-pick` starts a comment on a page element from the HTML viewer.
+- `comments-doc-panel` opens the comments panel of a Doc, with **Resolved N**, **Unread** and
+  **More actions**.
+- `comments-doc-people` mentions and assigns people in a Doc from `@`, **Mention** and **Unassigned**.
 
 ## How to get to it (user POV)
 
@@ -68,6 +71,19 @@ Preconditions:
   before `como` and type `caffa `, including the space. Before reloading, check that `como` still has
   the marker, the marker lacks `comment-marker-stale`, and clicking it opens the original thread in
   the margin. Reload and verify the same placement.
+- **Doc panel.** On a disposable Doc shared with one more account, choose `Show comments`. A panel
+  headed `Comments` says `No open comments`. Select text and choose `New comment`: the composer says
+  `On this text`, repeats the quote and has the focus.
+- **Doc mention and assign.** Type `Please check @`. A list named `People` opens at the cursor. Type
+  part of a name and press Enter: the text shows `@Name`, never a code. Open the combobox
+  `Mention someone`, search in `Find a person` and choose: the focus returns to the text. Open
+  `Assign comment` and choose a person. On a phone the sheet opens with `Find a person` focused and
+  stays above the keyboard. `Ctrl+Enter` or `Cmd+Enter` sends; Enter adds a line.
+- **Doc discard.** Type in the composer and press Escape: `Discard comment?` appears with
+  `Keep writing` focused. Escape again keeps the text.
+- **Doc resolve and delete.** Choose `Resolve thread by <author>`: the thread leaves the list, the
+  focus moves to the next thread and `Resolved 1` appears. `More actions for the comment by <author>`
+  holds `Edit`, `Copy link` and `Delete`, and Delete asks inside the card.
 - **Element pick.** From the HTML viewer (see [viewer.md](./viewer.md)) choose
   `Comment on an element (C)` and pick an element inside the page. The composer opens anchored to the
   picked element.

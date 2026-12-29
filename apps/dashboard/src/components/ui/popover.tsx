@@ -2,7 +2,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { useCallback, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
-import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { useDismissLayer, useFloatingDismissLevel } from "@/components/ui/use-dismiss-layer.ts";
 import { cn } from "@/lib/utils.ts";
 
 export const floatingSurfaceClass =
@@ -17,6 +17,8 @@ type PopoverBaseProps = {
   sideOffset?: number;
   alignOffset?: number;
   avoidCollisions?: boolean;
+  collisionPadding?: number;
+  hideWhenDetached?: boolean;
   portalContainer?: HTMLElement | null;
   outsideIgnoreRef?: RefObject<HTMLElement | null>;
   returnFocus?: RefObject<HTMLElement | null>;
@@ -32,7 +34,7 @@ type PopoverBaseProps = {
   children: ReactNode;
 };
 
-type PopoverAnchorRef = RefObject<{ getBoundingClientRect(): DOMRect } | null>;
+export type PopoverAnchorRef = RefObject<{ getBoundingClientRect(): DOMRect } | null>;
 
 type PopoverTargetProps =
   | { trigger: ReactElement; anchor?: never; anchorRef?: PopoverAnchorRef }
@@ -51,6 +53,8 @@ export function Popover({
   sideOffset = 6,
   alignOffset = 0,
   avoidCollisions = true,
+  collisionPadding = 8,
+  hideWhenDetached = false,
   portalContainer,
   outsideIgnoreRef,
   returnFocus,
@@ -74,7 +78,7 @@ export function Popover({
     },
     [controlledOpen, onOpenChange],
   );
-  useDismissLayer(open, () => setOpen(false), DISMISS_LEVEL.popover);
+  useDismissLayer(open, () => setOpen(false), useFloatingDismissLevel(DISMISS_LEVEL.popover));
   const isIgnoredOutside = (target: EventTarget | null): boolean => {
     const ignored = outsideIgnoreRef?.current;
     return ignored !== null && ignored !== undefined && target instanceof Node && ignored.contains(target);
@@ -94,7 +98,8 @@ export function Popover({
           sideOffset={sideOffset}
           alignOffset={alignOffset}
           avoidCollisions={avoidCollisions}
-          collisionPadding={8}
+          collisionPadding={collisionPadding}
+          hideWhenDetached={hideWhenDetached}
           style={style}
           className={cn(floatingSurfaceClass, "p-2.5", className)}
           onEscapeKeyDown={(event) => event.preventDefault()}

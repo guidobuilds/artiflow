@@ -14,6 +14,7 @@ export function ArtifactPopover({
   shouldReturnFocus,
   autoFocus = true,
   outsideIgnoreRef,
+  onFocusOutside,
   contentId,
   bodyClassName,
   align = "start",
@@ -32,6 +33,7 @@ export function ArtifactPopover({
   shouldReturnFocus?: () => boolean;
   autoFocus?: boolean;
   outsideIgnoreRef?: RefObject<HTMLElement | null>;
+  onFocusOutside?: (event: Event) => void;
   contentId?: string;
   bodyClassName?: string;
   align?: "start" | "end";
@@ -61,6 +63,7 @@ export function ArtifactPopover({
       avoidCollisions={false}
       portalContainer={portalContainer}
       outsideIgnoreRef={outsideIgnoreRef}
+      onFocusOutside={onFocusOutside}
       returnFocus={returnFocus}
       shouldReturnFocus={shouldReturnFocus}
       contentId={contentId}

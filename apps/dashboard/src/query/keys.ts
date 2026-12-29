@@ -37,6 +37,7 @@ export const queryKeys = {
         ? ([...base, revisionId] as const)
         : ([...base, revisionId, tabId] as const);
     },
+    people: (artifactId: string) => [...artifact, artifactId, "people"] as const,
     document: (artifactId: string, tabId?: string) =>
       tabId === undefined || tabId === DEFAULT_TAB_ID
         ? ([...artifact, artifactId, "document"] as const)
@@ -53,6 +54,8 @@ export const queryKeys = {
       return groupBy === undefined ? ([...base, tabId] as const) : ([...base, tabId, groupBy] as const);
     },
     scene: (artifactId: string) => [...artifact, artifactId, "scene"] as const,
+    refusedEdit: (artifactId: string, editId: string | null, seq: number | null) =>
+      ["artifact", artifactId, "refused-edit", editId, seq] as const,
     artboardPick: (artifactId: string, frameId: string | null, seq: number) =>
       [...artifact, artifactId, "artboard-pick", frameId, seq] as const,
     published: (artifactId: string, revisionId?: string | null) =>

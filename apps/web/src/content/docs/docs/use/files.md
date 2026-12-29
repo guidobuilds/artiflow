@@ -22,7 +22,7 @@ Open the Doc, switch to the tab you want, open the menu on its title and choose 
 
 The download holds the current tab only, as it looks now. You do not need to publish first. Comments, suggestions and sections your agent has not finished are left out.
 
-Pages, Designs and Decks have no **Export**. In a Design, you can select a screen and choose **Download PNG** to save it as a picture.
+Pages, Designs and Decks have no **Export**. In a Design, you can select a screen, open **Properties** and choose **Download PNG** to save it as a picture.
 
 ## Import a file
 

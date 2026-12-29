@@ -10,6 +10,8 @@ export type InteriorChannel = {
   notice: string | null;
   paused: boolean;
   running: boolean;
+  dropped: Set<string>;
+  sources: Map<string, string>;
 };
 
 const channels = new Map<string, InteriorChannel>();
@@ -23,6 +25,8 @@ const freshChannel = (): InteriorChannel => ({
   notice: null,
   paused: false,
   running: false,
+  dropped: new Set(),
+  sources: new Map(),
 });
 
 export const interiorChannel = (artifactId: string): InteriorChannel => {

@@ -1,6 +1,8 @@
 ---
 import "../styles/site.css";
 import "../styles/landing.css";
+import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
+import { sharedHead } from "../head-tags";
 import AgentLogos from "../components/AgentLogos.astro";
 import FlowDiagram from "../components/FlowDiagram.astro";
 import ProductTabs from "../components/ProductTabs.astro";
@@ -9,6 +11,23 @@ import Wordmark from "../components/Wordmark.astro";
 const REPO = "https://github.com/guidobuilds/artiflow";
 const title = "Artiflow, artifacts for an open world";
 const description = "Build with any agent, any model. Keep everything portable, open, and yours.";
+const url = "https://artiflow.dev/";
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", "@id": `${url}#website`, url, name: "Artiflow", description, inLanguage: "en" },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": `${url}#software`,
+      name: "Artiflow",
+      description,
+      url,
+      codeRepository: REPO,
+      license: `${REPO}/blob/main/LICENSE`,
+      image: `${url}og.png`,
+    },
+  ],
+};
 
 const agentPrompt =
   "Connect artiflow for me. Add the MCP server at https://artifacts.example.com/mcp (replace the host with my artiflow server), open the sign-in page when it asks, then publish a short page called “Hello from my agent”.";
@@ -81,7 +100,19 @@ const footer = [
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="canonical" href="https://artiflow.dev/" />
+    <link rel="canonical" href={url} />
+    <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Artiflow" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    {sharedHead.map(({ tag: Tag, attrs }) => <Tag {...attrs} />)}
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />
     <style is:global>
       html,
       body {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
@@ -27,7 +27,10 @@ import { useViewport } from "./hooks/useViewport.ts";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
-import { interiorWriteNoticeOf } from "./interior-write.ts";
+import { elementFateIn } from "./element-fate-dom.ts";
+import { elementKeyOf } from "./properties-target.ts";
+import { interiorNamedNoticeOf, interiorWriteNoticeOf } from "./interior-write.ts";
+import { interiorLeftIssueNoticeOf } from "./interior-properties.ts";
 import { isPhaseLive } from "../lib/generation-presence.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
@@ -39,6 +42,7 @@ import type { ArtifactPanelController } from "@/components/chrome/use-artifact-p
 
 const AGENT_ABSORB_RETRY_MS = 300;
 const AGENT_ABSORB_TRIES = 200;
+const CATCH_UP_MS = 500;
 
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
@@ -63,7 +67,7 @@ export function EditingCanvas({
 }) {
   const { session, state } = useSceneSession({ initial });
   const canvas = useCanvasView({ firstFrame: initial.scene.frames[0]?.id ?? null });
-  const { setActiveFrame, setSelected } = canvas;
+  const { setActiveFrame, setArtboardSelected, setSelected } = canvas;
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(initial.artifactId),
     queryFn: () => getArtifactDetail(initial.artifactId),
@@ -90,7 +94,15 @@ export function EditingCanvas({
     session,
     frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
   });
-  const bindPick = writes.bindPick;
+  const { bindPick, bindRun, bound } = writes;
+  const removalDraft = useRef<SceneDraft | null>(null);
+  const removedElement = useRef<string | null>(null);
+  const [editLost, setEditLost] = useState(false);
+  const [catchingUp, setCatchingUp] = useState(false);
+  const enqueueEdit = (...edit: Parameters<typeof writes.enqueue>) => {
+    setEditLost(false);
+    writes.enqueue(...edit);
+  };
   const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
   const pick = useQuery({
     queryKey: queryKeys.artifact.artboardPick(initial.artifactId, pickFrameId, state.seq),
@@ -101,8 +113,9 @@ export function EditingCanvas({
   });
   useEffect(() => {
     if (pickFrameId === null || pick.data === undefined) return;
-    bindPick(pickFrameId, pick.data?.htmlSha256 ?? null);
-  }, [bindPick, pick.data, pickFrameId]);
+    if (removalDraft.current !== null && bound(pickFrameId)) return;
+    bindPick(pickFrameId, pick.data?.htmlSha256 ?? null, pick.data?.html ?? null);
+  }, [bindPick, bindRun, bound, pick.data, pickFrameId]);
   const writesSettled =
     !writes.holdsEdits && writes.status !== "saving" && writes.status !== "conflict" && writes.status !== "error";
   const interior = useInteriorSession({
@@ -111,7 +124,7 @@ export function EditingCanvas({
     artboardView,
     interaction: canvas.interaction,
     writesSettled,
-    onInteriorOp: writes.enqueue,
+    onInteriorOp: enqueueEdit,
   });
   const stageBusy = useStageBusy(stage);
   const beforeArrival = useRef<() => void>(() => {});
@@ -178,6 +191,7 @@ export function EditingCanvas({
   const busy = state.status === "saving" || state.status === "restoring";
 
   const update = useCallback((next: Scene) => {
+    setEditLost(false);
     session.current?.change(next);
   }, []);
 
@@ -195,9 +209,19 @@ export function EditingCanvas({
     canRedo,
   } = useSceneHistory({ session, scene, sceneWrites, selectedNode, update });
 
+  const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
+  const { interiorEditIssue, interiorSelection } = interior;
+  const leaveTarget = useCallback(() => {
+    if (sceneWrites) propertyEdits.flush();
+    else propertyEdits.discard();
+  }, [propertyEdits, sceneWrites]);
+  useLayoutEffect(() => {
+    if (!sceneWrites) forgetInteriorEdits();
+  }, [forgetInteriorEdits, sceneWrites]);
   const navigation = useSceneActions({
     setActivePage: canvas.setActivePage,
     setSelected,
+    setArtboardSelected: canvas.setArtboardSelected,
     scene,
     pages,
     setActiveFrame,
@@ -211,6 +235,7 @@ export function EditingCanvas({
     endTextEdit,
     frames,
     activeFrame: canvas.activeFrame,
+    leaveTarget,
   });
   useCanvasShortcuts({
     enabled: route.view === "canvas" && !compareActive(route.revision, route.compare) && canvas.interaction === null,
@@ -233,15 +258,11 @@ export function EditingCanvas({
     setSelected,
   });
   const selectArtboard = useArtboardSelection({
-    scene,
     showFrame: navigation.showFrame,
     clearInteriorSelection: interior.clearInteriorSelection,
     stopInteriorText: interior.stopInteriorText,
     setArtboardSelected: canvas.setArtboardSelected,
-    setInspectorClosedFor: canvas.setInspectorClosedFor,
     setInteraction: canvas.setInteraction,
-    freezeView: viewport.freezeView,
-    openInspector: () => panel.open("inspector"),
   });
   const gestures = useStageGestures({
     stage,
@@ -276,24 +297,69 @@ export function EditingCanvas({
     freezeView: viewport.freezeView,
     interior,
   });
+  const reconcileRun = useRef(0);
   const [remote, setRemote] = useState<RemoteDecision | null>(null);
   const remoteRef = useRef<RemoteDecision | null>(null);
   const notice = useCallback((next: RemoteDecision | null) => {
     remoteRef.current = next;
     setRemote(next);
   }, []);
+  const selectionRef = useRef(interiorSelection);
+  selectionRef.current = interiorSelection;
+  const { hasWritten, sourceOf } = writes;
+  const selectionRemovedIn = useCallback(
+    (document: SceneDraft): boolean => {
+      const selection = selectionRef.current;
+      if (selection === null) return false;
+      const { frameId, hit } = selection;
+      const htmlIn = (from: Scene | undefined) => {
+        const owner = from?.frames.find((entry) => entry.id === frameId);
+        return owner === undefined ? null : frameHtmlOf(owner);
+      };
+      const now = htmlIn(document.scene);
+      const before = sourceOf(frameId) ?? (hasWritten(frameId) ? null : htmlIn(session.current?.state.scene));
+      if (now === null) return true;
+      return before !== null && elementFateIn(before, now, hit.id) === "removed";
+    },
+    [hasWritten, session, sourceOf],
+  );
+  const markRemoved = useCallback(
+    (document: SceneDraft): boolean => {
+      const selection = selectionRef.current;
+      if (selection === null || !selectionRemovedIn(document)) return false;
+      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
+      return true;
+    },
+    [selectionRemovedIn],
+  );
   const adoptRemote = useCallback(
     (document: SceneDraft) => {
       const controller = session.current;
       if (controller === null) return;
+      markRemoved(document);
+      removalDraft.current = null;
+      setCatchingUp(false);
+      forgetInteriorEdits();
       controller.replace(document);
+      controller.resumeWriting();
       writes.reset();
       setActiveFrame(document.scene.frames[0]?.id ?? null);
       setSelected([]);
+      setArtboardSelected(null);
       notice(null);
       forgetHistory();
     },
-    [forgetHistory, notice, session, setActiveFrame, setSelected, writes],
+    [
+      forgetHistory,
+      forgetInteriorEdits,
+      markRemoved,
+      notice,
+      session,
+      setActiveFrame,
+      setArtboardSelected,
+      setSelected,
+      writes,
+    ],
   );
   const discardToServer = useCallback(
     async (confirmText: string | null) => {
@@ -313,6 +379,7 @@ export function EditingCanvas({
         else controller.reject(result.code);
         return;
       }
+      setEditLost(false);
       adoptRemote(result.value);
     },
     [adoptRemote, busy, initial.artifactId, notice, session],
@@ -349,6 +416,87 @@ export function EditingCanvas({
     }
     session.current?.retry();
   };
+  const clearRemovedSelection = useCallback(
+    (document: SceneDraft) => {
+      const selection = selectionRef.current;
+      if (selection === null || !markRemoved(document)) return;
+      forgetInteriorElement(selection.frameId, selection.hit.id);
+      setArtboardSelected(null);
+    },
+    [forgetInteriorElement, markRemoved, setArtboardSelected],
+  );
+  const settledForServer = (): boolean => {
+    const controller = session.current;
+    return (
+      controller !== null &&
+      controller.settledBase !== null &&
+      !controller.state.dirty &&
+      !writes.holdsNow() &&
+      !holdsInteriorEdits() &&
+      !stageBusy()
+    );
+  };
+  const catchUp = useRef<(document: SceneDraft) => void>(() => {});
+  catchUp.current = (document) => {
+    const seq = session.current?.state.seq ?? 0;
+    if (document.seq >= seq && settledForServer()) adoptRemote(document);
+  };
+  const fetchCatchUp = useRef<() => Promise<void>>(async () => {});
+  fetchCatchUp.current = async () => {
+    if (!settledForServer()) return;
+    const controller = session.current;
+    const result = await getScene(initial.artifactId);
+    if (result.ok && session.current === controller && removalDraft.current !== null) catchUp.current(result.value);
+  };
+  useEffect(() => {
+    if (!catchingUp) return;
+    let asking = false;
+    const timer = window.setInterval(() => {
+      if (asking) return;
+      asking = true;
+      void fetchCatchUp.current().finally(() => {
+        asking = false;
+      });
+    }, CATCH_UP_MS);
+    return () => window.clearInterval(timer);
+  }, [catchingUp]);
+  const settleRemoval = useRef<(document: SceneDraft) => void>(() => {});
+  settleRemoval.current = (document) => {
+    const controller = session.current;
+    if (controller === null || !writes.failedNow()) return;
+    const selectionRemoved = selectionRemovedIn(document);
+    const dropped = writes.dropRemoved((frameId) => {
+      const owner = document.scene.frames.find((entry) => entry.id === frameId);
+      return owner === undefined ? null : frameHtmlOf(owner);
+    });
+    if (!dropped && !selectionRemoved) return;
+    removalDraft.current = document;
+    clearRemovedSelection(document);
+    if (dropped) setEditLost(true);
+    setCatchingUp(true);
+    if (writes.failedNow()) return;
+    reconcileRun.current += 1;
+    controller.resumeWriting();
+    writes.resume();
+    notice(null);
+    catchUp.current(document);
+  };
+  const { failedEdit } = writes;
+  const answeredSeq = answer.kind === "scene" ? answer.draft.seq : null;
+  const refusal = useQuery({
+    queryKey: queryKeys.artifact.refusedEdit(initial.artifactId, failedEdit, answeredSeq),
+    queryFn: () => getScene(initial.artifactId),
+    enabled: failedEdit !== null,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+  useEffect(() => {
+    if (failedEdit !== null && refusal.data?.ok === true) settleRemoval.current(refusal.data.value);
+  }, [failedEdit, refusal.data]);
+  useEffect(() => {
+    if (interiorSelection !== null && removalDraft.current !== null) clearRemovedSelection(removalDraft.current);
+  }, [clearRemovedSelection, interiorSelection]);
   const client = useQueryClient();
   const agentDraft = useRef<{ draft: SceneDraft; tries: number } | null>(null);
   const agentTimer = useRef<number | undefined>(undefined);
@@ -381,7 +529,6 @@ export function EditingCanvas({
     rebaseHistory((snapshot) => withAddedFrames(snapshot, verdict.added));
     return true;
   };
-  const reconcileRun = useRef(0);
   const missingAgentFrames = agent.missing;
   const settleReconnect = useRef<(next: SceneRefetchAnswer) => void>(() => {});
   settleReconnect.current = (next) => {
@@ -411,7 +558,8 @@ export function EditingCanvas({
         return;
       }
       if (decision.kind === "adopt") {
-        adoptRemote(decision.draft);
+        if (removalDraft.current === null) adoptRemote(decision.draft);
+        else catchUp.current(decision.draft);
         return;
       }
       controller.suspend();
@@ -462,13 +610,22 @@ export function EditingCanvas({
   const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior });
   const interiorError =
     writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
+  const leftIssue =
+    interiorEditIssue === null ||
+    (interiorSelection !== null &&
+      interiorSelection.frameId === interiorEditIssue.target.frameId &&
+      interiorSelection.hit.id === interiorEditIssue.target.nodeId)
+      ? null
+      : interiorLeftIssueNoticeOf(interiorEditIssue.target.name, interiorEditIssue.reason);
   const status = designStatus({
     role,
     loading: state.status === "restoring",
     withdrawn: state.status === "readonly" || remote?.kind === "readonly",
     unsavedEdits: state.dirty,
     conflict: state.status === "conflict" || state.status === "stale",
-    artboardConflict: writes.status === "conflict",
+    artboardConflict:
+      writes.status === "conflict" ||
+      (editLost && state.status !== "error" && !interiorError && leftIssue === null && remote === null),
     failure:
       state.status === "error"
         ? state.code === "too_large"
@@ -478,8 +635,13 @@ export function EditingCanvas({
             : "default"
         : null,
     artboardFailure: interiorError
-      ? { notice: writes.notice ?? interiorWriteNoticeOf(writes.code), retry: !writes.paused }
-      : null,
+      ? {
+          notice: interiorNamedNoticeOf(writes.failedName, writes.notice ?? interiorWriteNoticeOf(writes.code)),
+          retry: !writes.paused,
+        }
+      : leftIssue !== null
+        ? { notice: leftIssue, retry: false }
+        : null,
     offline: remote?.kind === "offline",
     offlineRetry: true,
     liveEditingOff: null,
@@ -550,7 +712,7 @@ export function EditingCanvas({
         withdraw: actions.delete && !controls.editLocked ? withdraw : null,
         notice: withdrawNotice,
       }}
-      editing={{ suppressedReload: writes.suppressed }}
+      editing={{ suppressedReload: writes.suppressed, savedVersion: writes.savedVersion, removedElement }}
     />
   );
 }

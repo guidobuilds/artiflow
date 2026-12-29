@@ -192,10 +192,35 @@ export function docAnchorAtSelection(input: {
   return blockAnchor(state, tabId, deepest.nodeId, "block");
 }
 
-export const docAnchorTargetLabel = (anchor: DocCommentAnchor): string => {
-  if (anchor.targetKind === "text") return "Text";
-  if (anchor.targetKind === "line") return anchor.line === undefined ? "Code line" : `Line ${anchor.line}`;
-  if (anchor.targetKind === "cell") return "Table cell";
-  if (anchor.targetKind === "image") return anchor.region === undefined ? "Image" : "Image region";
-  return "Block";
+const BLOCK_NAMES: Record<string, string> = {
+  paragraph: "paragraph",
+  heading: "heading",
+  image: "image",
+  table: "table",
+  tableCell: "table",
+  tableHeader: "table",
+  codeBlock: "code",
+  mermaidBlock: "diagram",
+  mathBlock: "formula",
+  callout: "callout",
+};
+
+export const docAnchorTargetName = (state: DocState, anchor: DocCommentAnchor): string => {
+  if (anchor.targetKind === "text") return "text";
+  if (anchor.targetKind === "image") return "image";
+  if (anchor.targetKind === "cell") return "table";
+  if (anchor.targetKind === "line") return "code";
+  const type = findStateNode(state, anchor.nodeId)?.type;
+  return (typeof type === "string" ? BLOCK_NAMES[type] : undefined) ?? "block";
+};
+
+export const docAnchorQuote = (state: DocState, anchor: DocCommentAnchor): string => {
+  if (anchor.targetKind === "image") {
+    const alt = docImageAssetOf(state, anchor.nodeId)?.alt.trim() ?? "";
+    return alt !== "" ? alt : anchor.quotedText.trim() !== "" ? anchor.quotedText : "Image without a description";
+  }
+  const quote = anchor.quotedText.replaceAll("\uFFFC", "").trim();
+  if (quote !== "") return quote;
+  const name = docAnchorTargetName(state, anchor);
+  return `Empty ${name === "table" ? "cell" : name}`;
 };

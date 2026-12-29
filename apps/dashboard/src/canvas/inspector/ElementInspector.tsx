@@ -6,7 +6,6 @@ import { MultiSelect, Select } from "@/components/ui/select.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { cn } from "@/lib/utils.ts";
 
-import { InspectorPanel } from "./InspectorPanel.tsx";
 import { ColorField } from "./ColorField.tsx";
 import {
   interiorAppearancePanelMarkup,
@@ -85,40 +84,30 @@ export function ElementInspector({
   disabled,
   interiorAppearance,
   onInteriorAppearance,
-  onClose,
   children,
 }: {
-  node: { readonly id: string; readonly tag: string; readonly text?: string };
+  node: { readonly id: string; readonly tag: string };
   disabled: boolean;
   interiorAppearance: InteriorAppearance | null;
   onInteriorAppearance: (next: InteriorAppearance) => void;
-  onClose: () => void;
   children?: ReactNode;
 }) {
-  const text = node.text?.trim() ?? "";
   return (
-    <InspectorPanel
-      label="Element inspector"
-      title={`<${node.tag}>`}
-      detail={text === "" ? undefined : text.slice(0, 48)}
-      onClose={onClose}
-    >
-      <div className="flex flex-col gap-4">
-        {interiorAppearance === null
-          ? null
-          : interiorAppearancePanelMarkup({
-              appearance: interiorAppearance,
-              node,
-              focus: null,
-              disabled,
-              onChange: onInteriorAppearance,
-              renderColor: (input) => <ColorField {...input} />,
-              renderSelect: renderAppearanceSelect,
-              renderMultiSelect: renderAppearanceMultiSelect,
-              renderSegmented: renderAppearanceSegmented,
-            })}
-        {children}
-      </div>
-    </InspectorPanel>
+    <div className="flex flex-col gap-4 py-4">
+      {interiorAppearance === null
+        ? null
+        : interiorAppearancePanelMarkup({
+            appearance: interiorAppearance,
+            node,
+            focus: null,
+            disabled,
+            onChange: onInteriorAppearance,
+            renderColor: (input) => <ColorField {...input} />,
+            renderSelect: renderAppearanceSelect,
+            renderMultiSelect: renderAppearanceMultiSelect,
+            renderSegmented: renderAppearanceSegmented,
+          })}
+      {children}
+    </div>
   );
 }

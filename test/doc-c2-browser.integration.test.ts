@@ -672,7 +672,7 @@ test(
           page.locator(".doc-editor-content span[data-comment-id]", { hasText: "External" }).click(),
         );
         await page.getByRole("button", { name: "Show comments", exact: true }).click();
-        const panel = page.getByRole("complementary", { name: "Comments panel" });
+        const panel = page.locator("#doc-comments-panel");
         await panel.waitFor({ state: "visible", timeout: 5000 });
         const panelText = await panel.innerText();
         assert.equal(panelText.includes("Seed thread for link marker"), true);

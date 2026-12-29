@@ -1434,12 +1434,12 @@ test(
         const comment = page.getByRole("button", { name: "Comment on image", exact: true });
         assert.equal(await comment.getAttribute("aria-disabled"), null);
         await comment.click();
-        const panel = page.locator("[data-doc-comments]");
+        const panel = page.locator("#doc-comments-panel");
         await panel.waitFor({ state: "visible", timeout: 5_000 });
         const draft = panel.getByRole("textbox", { name: "New comment" });
         await draft.waitFor({ state: "visible", timeout: 5_000 });
         assert.equal(await draft.evaluate((element) => document.activeElement === element), true);
-        assert.match(await panel.innerText(), /Image/);
+        assert.match(await panel.innerText(), /On this image/);
       } finally {
         await commenterView.context.close();
       }

@@ -1,5 +1,6 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { sharedHead } from "./src/head-tags.ts";
 import { redirects } from "./src/redirects.mjs";
 
 export const sidebar = [
@@ -178,6 +179,7 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: "/favicon.svg",
+      head: sharedHead,
       customCss: ["./src/styles/docs.css"],
       components: { PageTitle: "./src/components/PageTitle.astro" },
       sidebar,

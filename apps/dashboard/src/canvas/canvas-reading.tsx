@@ -164,6 +164,7 @@ export function ReadingCanvas({
   const navigation = useSceneActions({
     setActivePage: canvas.setActivePage,
     setSelected: canvas.setSelected,
+    setArtboardSelected: canvas.setArtboardSelected,
     scene,
     pages,
     setActiveFrame: canvas.setActiveFrame,
@@ -183,15 +184,11 @@ export function ReadingCanvas({
     stepFrame: navigation.stepFrame,
   });
   const selectArtboard = useArtboardSelection({
-    scene,
     showFrame: navigation.showFrame,
     clearInteriorSelection: interior.clearInteriorSelection,
     stopInteriorText: interior.stopInteriorText,
     setArtboardSelected: canvas.setArtboardSelected,
-    setInspectorClosedFor: canvas.setInspectorClosedFor,
     setInteraction: canvas.setInteraction,
-    freezeView: viewport.freezeView,
-    openInspector: () => panel.open("inspector"),
   });
   const gestures = useStageGestures({
     stage,

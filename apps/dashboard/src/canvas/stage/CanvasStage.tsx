@@ -92,6 +92,7 @@ export function CanvasStage({
   edits,
   systemSignature,
   suppressedReload,
+  savedVersion,
   publishedArtboards = false,
   publishedRevision = null,
   liveShareable = false,
@@ -128,6 +129,7 @@ export function CanvasStage({
   edits?: InteriorEdits;
   systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
+  savedVersion?: (frameId: string) => string | null;
   publishedArtboards?: boolean;
   publishedRevision?: string | null;
   liveShareable?: boolean;
@@ -422,6 +424,7 @@ export function CanvasStage({
                     interiorPicking={entry.id === artboardFrame?.id && commentPicking}
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
+                    savedVersion={savedVersion?.(entry.id) ?? null}
                     published={publishedArtboards}
                     publishedRevision={publishedRevision}
                     replaceWhileLoading

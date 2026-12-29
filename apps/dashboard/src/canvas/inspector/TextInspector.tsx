@@ -3,25 +3,19 @@ import type { TextNode } from "@artiflow/domain/scene";
 import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 
-import { InspectorPanel } from "./InspectorPanel.tsx";
-
 export function TextInspector({
   node,
   disabled,
   onChange,
-  onEndEdit,
   onRemove,
-  onClose,
 }: {
   node: TextNode;
   disabled: boolean;
   onChange: (patch: { text?: string; style?: { fontSize?: number; fontWeight?: number; color?: string } }) => void;
-  onEndEdit: () => void;
   onRemove: () => void;
-  onClose: () => void;
 }) {
   return (
-    <InspectorPanel label="Text properties" title="Text" onClose={onClose} onBlurOutside={onEndEdit}>
+    <div className="flex flex-col gap-4 py-4">
       <label className="canvas-field">
         <span>Content</span>
         <textarea
@@ -72,6 +66,6 @@ export function TextInspector({
         <Icon name="trash" className="size-3.5" />
         Delete text
       </Button>
-    </InspectorPanel>
+    </div>
   );
 }

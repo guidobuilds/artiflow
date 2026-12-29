@@ -8,7 +8,7 @@ const EDITOR_MODULES = ["canvas-editing.tsx", "canvas-workspace.tsx", "canvas-re
 const WORKSPACE_HOOKS = [
   "useAddressCentering.ts",
   "usePlayMode.ts",
-  "useInspectorFocus.ts",
+  "usePropertiesFocus.ts",
   "useInteractionFocus.ts",
   "useCompareEntry.ts",
   "usePickingEntry.ts",
