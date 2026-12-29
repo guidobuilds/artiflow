@@ -15,15 +15,15 @@ As the owner, you can change who reaches your artifact at any time. Open it and 
 Find the person in the list and open the role menu next to their address.
 
 - To change what they can do, pick **Can view**, **Can comment** or **Can edit**. The [roles table](/docs/use/share-with-someone/) explains each one.
-- To take their access away, choose **Remove**. The artifact leaves their **Shared with me** list.
+- To take their access away, choose **Remove access** and confirm. The artifact leaves their **Shared with me** list.
 
 The change applies at once, even if they have the artifact open.
 
 ## Stop a public link
 
-Find the link in the same window, choose **Turn off this link** and then **Turn off**. Anyone who opens the old address sees **This link was turned off**.
+Open the link in the same window, choose **Turn off link** and confirm. Anyone who opens the old address sees **This link was turned off**.
 
-If you only want to cut off people who have the current address and keep sharing with others, choose **Renew link** and send the new address to those who should keep it.
+If you only want to cut off people who have the current address and keep sharing with others, open the link, choose **Renew address** and send the new address to those who should keep it.
 
 ## What you cannot take back
 

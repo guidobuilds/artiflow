@@ -3125,6 +3125,11 @@ test("the loading frame uses the same bar and frame with a title, role and three
   assert.match(owner, /style="width:70px"/);
   assert.match(owner, /style="width:80px"/);
   assert.match(owner, /style="width:90px"/);
+  assert.match(
+    owner,
+    /<button[^>]*aria-label="Share"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Share"/,
+    "Share waits for the design, because its window would close when the design replaces this frame",
+  );
   assert.match(owner, /aria-label="Back to library"/);
   assert.match(owner, />Design</);
   assert.deepEqual(

@@ -39,7 +39,7 @@ export function InviteRow({
           className={cn(
             "flex min-w-0 flex-1 items-center rounded-[9px] border border-line-strong bg-bg pl-2.5 focus-within:border-accent",
             "max-[359px]:contents",
-            touch ? "h-11" : "h-10",
+            touch ? "h-[46px]" : "h-10",
             error !== null && "border-danger",
           )}
         >
@@ -68,7 +68,7 @@ export function InviteRow({
             className={cn(
               "w-[124px] shrink-0 border-0 bg-transparent ring-0 focus:bg-surface-3 focus-visible:bg-surface-3 focus-visible:ring-0 enabled:hover:bg-surface-3 aria-expanded:bg-surface-3",
               "max-[359px]:w-auto max-[359px]:flex-1 max-[359px]:border max-[359px]:border-line-strong",
-              touch ? "h-[42px]" : "h-[38px]",
+              touch ? "h-11" : "h-[38px]",
             )}
             value={role}
             options={roleOptionsOf(kind)}

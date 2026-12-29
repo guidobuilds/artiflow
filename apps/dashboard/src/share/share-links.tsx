@@ -157,6 +157,7 @@ export function createdScreen({ share, touch, view }: ShareViewProps & { view: V
   const { can, content } = share;
   const verb = view.renewed ? "Address renewed" : "Link created";
   const name = view.draft.name.trim();
+  const shown = can.tabs ? view.draft.tabs.map(content.tabNameOf).join(", ") : "Public link";
   const rows = linkSummaryRows({
     draft: view.draft,
     link: null,
@@ -172,7 +173,7 @@ export function createdScreen({ share, touch, view }: ShareViewProps & { view: V
     title: view.copied ? `${verb} and copied` : verb,
     body: (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <ShareNotice icon="check" title={name === "" ? "The link is on" : `“${name}” is on`}>
+        <ShareNotice icon="check" title={`“${name === "" ? shown : name}” is on`}>
           <p className="m-0 text-fg-muted">
             {view.renewed
               ? "The old address no longer works. Send this one to the people who should keep access."

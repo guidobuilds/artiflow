@@ -10,11 +10,12 @@ export function useShareFocus(root: RefObject<HTMLElement | null>, title: RefObj
 
   const focusNow = useCallback(
     (keys: readonly string[]) => {
+      const surface = root.current?.closest('[role="dialog"]') ?? root.current;
       for (const key of keys) {
         const marked =
           key === SHARE_TITLE_FOCUS
             ? title.current
-            : root.current?.querySelector<HTMLElement>(`[data-share-focus="${CSS.escape(key)}"]`);
+            : surface?.querySelector<HTMLElement>(`[data-share-focus="${CSS.escape(key)}"]`);
         const target = marked?.matches("button, input, [tabindex]")
           ? marked
           : marked?.querySelector<HTMLElement>("button");
