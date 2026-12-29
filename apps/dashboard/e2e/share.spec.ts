@@ -196,6 +196,120 @@ test.describe("share", () => {
     await visitor.context().close();
   });
 
+  test("closing Share while a link is being turned off still reports the failure", async ({ ownerPage: page }) => {
+    const id = await createDoc(page, "Share closed early");
+    await createLink(page, id, { name: "Board" });
+    const dialog = await openShare(page, id);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/links/*`, async (route) => {
+      await held;
+      await route.abort();
+    });
+    await dialog.getByRole("button", { name: "Open Board" }).click();
+    await dialog.getByRole("button", { name: "Turn off link" }).click();
+    await dialog.getByRole("button", { name: "Turn off link" }).click();
+    await expect(dialog.getByRole("button", { name: "Turning off…" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    release();
+    await expect(page.getByText("The link is still on.")).toBeVisible();
+  });
+
+  test("closing Share while a customized link is being created does not ask to discard it", async ({
+    ownerPage: page,
+  }) => {
+    const id = await createDoc(page, "Share closed create");
+    const dialog = await openShare(page, id);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/links`, async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await dialog.getByRole("button", { name: "Customize" }).click();
+    await dialog.getByRole("textbox", { name: "Link name" }).fill("Board");
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    release();
+    await expect(page.getByText(/^Link created/)).toBeVisible();
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Copy Board" })).toBeVisible();
+  });
+
+  test("a new tab on a pinned link keeps the old tab on its version", async ({ ownerPage: page, browser }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const id = await createDoc(page, "Share pinned tabs", ["Budget"]);
+    const dialog = await openShare(page, id);
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await dialog.getByRole("button", { name: "Customize" }).click();
+    await dialog.getByRole("button", { name: "Pinned", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    const address = await dialog.getByRole("textbox", { name: "Link address" }).inputValue();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.locator(".markdown-editor").getByText("Public paragraph.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Written later.");
+    await expect
+      .poll(async () => JSON.stringify(await (await page.request.get(`/api/artifacts/${id}/document`)).json()))
+      .toContain("Written later.");
+
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await dialog.getByRole("button", { name: /^Open / }).click();
+    await dialog.getByRole("combobox", { name: "Tabs shown" }).click();
+    await page.getByRole("option", { name: "Budget" }).click();
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Add and save" }).click();
+    await expect(dialog.getByText("No changes")).toBeVisible();
+
+    const visitor = await (await browser.newContext()).newPage();
+    await visitor.goto(address);
+    await expect(visitor.getByText("Public paragraph.")).toBeVisible();
+    await expect(visitor.getByText("Written later.")).toHaveCount(0);
+    expect((await visitor.goto(`${address}?tab=budget`))?.status()).toBe(200);
+
+    await dialog.getByRole("combobox", { name: "Tabs shown" }).click();
+    await page.getByRole("option", { name: "Budget" }).click();
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByText("No changes")).toBeVisible();
+    expect((await visitor.goto(`${address}?tab=budget`))?.status()).toBe(404);
+    await visitor.goto(address);
+    await expect(visitor.getByText("Written later.")).toHaveCount(0);
+    await visitor.context().close();
+  });
+
+  test("a pinned link that goes live keeps its comments hidden", async ({ ownerPage: page }) => {
+    const id = await createDoc(page, "Share live again");
+    const { revisions } = await (await page.request.get(`/api/artifacts/${id}/revisions`)).json();
+    const link = await createLink(page, id, {
+      name: "Board",
+      showComments: true,
+      pinnedRevisions: { main: revisions[0].id },
+    });
+    const dialog = await openShare(page, id);
+    await dialog.getByRole("button", { name: "Open Board" }).click();
+    await dialog.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(dialog.getByRole("switch", { name: "Show comments" })).not.toBeChecked();
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByText("No changes")).toBeVisible();
+    const { links } = await (await page.request.get(`/api/artifacts/${id}/links`)).json();
+    expect(links.find((row: { id: string }) => row.id === link)).toMatchObject({
+      showComments: false,
+      pinnedRevisionId: null,
+    });
+  });
+
   test("renewing gives a new address and stops the old one", async ({ ownerPage: page, browser }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const id = await createDoc(page, "Share renew");
@@ -409,6 +523,33 @@ test.describe("share", () => {
     await expect(dialog.getByRole("textbox", { name: "Link name" })).toHaveValue("Board");
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(dialog.getByRole("textbox", { name: "Link name" })).toHaveValue("Board");
+  });
+
+  test("a design keeps Share open while its preview or an artboard takes the focus", async ({ ownerPage: page }) => {
+    await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+    await page.getByRole("button", { name: "Preview as recipient" }).click();
+    const preview = page.getByRole("dialog", { name: "Preview as recipient" });
+    await preview.locator("iframe").click({ position: { x: 200, y: 200 } });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+    await expect(preview).toBeVisible();
+    await preview.getByRole("button", { name: "Back to link settings" }).click();
+    const create = page.getByRole("dialog", { name: "Create public link" });
+    await expect(create).toBeVisible();
+    await create.getByRole("button", { name: "Customize" }).click();
+    await create.getByRole("textbox", { name: "Link name" }).fill("Board");
+    const discard = page.getByRole("dialog", { name: "Discard changes?" });
+    const artboard = page.locator(".canvas-frame[data-frame-id] iframe").first();
+    for (const leave of [
+      () => page.mouse.click(420, 620),
+      () => artboard.evaluate((frame: HTMLIFrameElement) => frame.focus()),
+    ]) {
+      await leave();
+      await expect(discard).toBeVisible();
+      await discard.getByRole("button", { name: "Keep editing" }).click();
+      await expect(create.getByRole("textbox", { name: "Link name" })).toHaveValue("Board");
+    }
   });
 
   test("a design only offers the settings it has", async ({ ownerPage: page }) => {

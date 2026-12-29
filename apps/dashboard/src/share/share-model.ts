@@ -304,6 +304,7 @@ export const previewSrcOf = ({
     }
     if (can.downloads && draft.downloads) params.set("downloads", "1");
     if (can.comments && draft.content.mode === "live" && draft.comments) params.set("showComments", "1");
+    if (link !== null && !link.showGeneration) params.set("showGeneration", "0");
   }
   return `/api/artifacts/${encodeURIComponent(artifactId)}/delivery-preview?${params.toString()}`;
 };

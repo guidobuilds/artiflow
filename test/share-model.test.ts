@@ -180,6 +180,8 @@ test("the preview shows the settings on screen, saved or not", () => {
     tabs: "main,notes",
   });
 
+  assert.equal(src(defaultLinkDraft("main"), link({ showGeneration: false })).searchParams.get("showGeneration"), "0");
+
   const version = withContent(defaultLinkDraft("main"), { mode: "version", versionId: "v1" });
   assert.equal(src(version, null).searchParams.get("docVersion"), "v1");
   assert.equal(src(version, null, false, HTML).searchParams.get("revision"), "v1");

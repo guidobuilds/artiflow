@@ -27,6 +27,7 @@ export function useSharePeople({
   begin,
   finish,
   focusOn,
+  tellIfClosed,
   onLost,
 }: {
   artifactId: string;
@@ -35,6 +36,7 @@ export function useSharePeople({
   begin: (work: string) => boolean;
   finish: () => void;
   focusOn: ShareFocus;
+  tellIfClosed: (message: string) => boolean;
   onLost: () => void;
 }) {
   const queryKey = queryKeys.artifact.shares(artifactId);
@@ -84,7 +86,9 @@ export function useSharePeople({
     finish();
     if (settled.kind === "lost") return onLost();
     if (settled.kind !== "done") {
-      setInviteError(settled.kind === "failed" ? settled.message : SHARE_TEXT.inviteFailed);
+      const message = settled.kind === "failed" ? settled.message : SHARE_TEXT.inviteFailed;
+      if (tellIfClosed(message)) return;
+      setInviteError(message);
       focusOn("email");
       return;
     }
@@ -106,7 +110,10 @@ export function useSharePeople({
     });
     finish();
     if (settled.kind === "lost") return onLost();
-    if (settled.kind === "failed") return setRoleError({ grantId: grant.id, message: settled.message });
+    if (settled.kind === "failed") {
+      if (!tellIfClosed(settled.message)) setRoleError({ grantId: grant.id, message: settled.message });
+      return;
+    }
     if (settled.kind === "gone") {
       updateRows((rows) => rows.filter((row) => row.id !== grant.id));
       focusOn("people-title");

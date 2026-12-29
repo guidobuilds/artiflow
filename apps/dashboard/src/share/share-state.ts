@@ -133,14 +133,29 @@ export function useShare({
     setView(next);
     focusOn(...(focus.length === 0 ? [SHARE_TITLE_FOCUS] : focus));
   };
+  const tellIfClosed = (message: string): boolean => {
+    if (mounted.current) return false;
+    toast(message, { tone: "error" });
+    return true;
+  };
   const loseAccess = () => {
+    if (tellIfClosed(SHARE_TEXT.accessLost)) return;
     setLost(true);
     setView(ROOT);
     setPreview(null);
     focusOn(SHARE_TITLE_FOCUS);
   };
 
-  const people = useSharePeople({ artifactId, client, toast, begin, finish, focusOn, onLost: loseAccess });
+  const people = useSharePeople({
+    artifactId,
+    client,
+    toast,
+    begin,
+    finish,
+    focusOn,
+    tellIfClosed,
+    onLost: loseAccess,
+  });
 
   const linksKey = queryKeys.artifact.links(artifactId);
   const linkQuery = useQuery({
@@ -224,7 +239,10 @@ export function useShare({
   };
 
   const leave = (to: LeaveTo): boolean => {
-    if (working.current && to !== "close") return false;
+    if (working.current) {
+      if (to === "close") onClose();
+      return to === "close";
+    }
     if (editing === null || !dirty) {
       if (editing === null) {
         if (to === "close") onClose();
@@ -295,7 +313,7 @@ export function useShare({
   }, [guard]);
 
   const fail = (message: string) => {
-    setError(message);
+    if (!tellIfClosed(message)) setError(message);
   };
 
   const pins = async (
