@@ -25,7 +25,6 @@ test("Doc header edits the artifact title, shares and focuses new documents", ()
   for (const file of [
     "doc-header.tsx",
     "doc-insert-dialogs.tsx",
-    "doc-mention-menu.tsx",
     "doc-mode-selector.tsx",
     "doc-selection-bar.tsx",
     "doc-slash-menu.tsx",

@@ -37,6 +37,7 @@ export const queryKeys = {
         ? ([...base, revisionId] as const)
         : ([...base, revisionId, tabId] as const);
     },
+    people: (artifactId: string) => [...artifact, artifactId, "people"] as const,
     document: (artifactId: string, tabId?: string) =>
       tabId === undefined || tabId === DEFAULT_TAB_ID
         ? ([...artifact, artifactId, "document"] as const)

@@ -52,7 +52,6 @@ import {
 import { DocImageBar } from "./doc-image-bar.tsx";
 import { DocImageDialog } from "./doc-image-ui.tsx";
 import { DocInsertTableDialog } from "./doc-insert-dialogs.tsx";
-import { DocMentionMenu } from "./doc-mention-menu.tsx";
 import { DocModeSelector, type DocModeValue } from "./doc-mode-selector.tsx";
 import { DocPresenceBar } from "./doc-presence-ui.tsx";
 import { DOC_RESERVATION_REFRESH_META } from "./doc-reservations.ts";
@@ -82,6 +81,7 @@ import { useDocInsertions } from "./use-doc-insertions.ts";
 import { useDocLinkEditor } from "./use-doc-link-editor.ts";
 import { useDocLocalEdits } from "./use-doc-local-edits.ts";
 import { useDocActiveHeading, useDocOutlinePanel } from "./use-doc-outline.ts";
+import { useDocPeopleMenu } from "./use-doc-people-menu.tsx";
 import { useDocPresenceSession } from "./use-doc-presence-session.ts";
 import { useDocProtection } from "./use-doc-protection.ts";
 import { useDocPublish } from "./use-doc-publish.ts";
@@ -225,15 +225,7 @@ export function DocEditorPage({
   const lastAnnouncementRef = useRef<string | null>(null);
   const editableNowRef = useRef(false);
 
-  const {
-    slashStateRef,
-    slashState,
-    setSlashState,
-    mentionStateRef,
-    mentionState,
-    setMentionStateState,
-    setMentionState,
-  } = useDocInsertMenuState();
+  const { slashStateRef, slashState, setSlashState } = useDocInsertMenuState();
 
   const [localState, setLocalState] = useState<DocState>(initialDocument.doc);
   const [syncTick, setSyncTick] = useState(0);
@@ -711,7 +703,6 @@ export function DocEditorPage({
     if (!readOnlyView) return;
     setLinkOpen(false);
     setSlashState(null);
-    setMentionState(null);
     setTableMenu(null);
     setTableDialog(null);
     setImageDialog(null);
@@ -792,20 +783,26 @@ export function DocEditorPage({
     syncLocalPresence,
   });
 
-  const { insertSlashItem, filteredPeople, insertMentionPerson, slashItems, slashActiveIndex } = useDocInsertMenus({
-    artifactId,
-    editorRef,
+  const { insertSlashItem, slashItems, slashActiveIndex } = useDocInsertMenus({
     slashStateRef,
     callbacksRef,
     activeBlockId,
     slashState,
     setSlashState,
-    mentionStateRef,
-    setMentionStateState,
-    mentionState,
-    setMentionState,
     editableNow,
     requestInsert,
+  });
+
+  const peopleMenu = useDocPeopleMenu({
+    artifactId,
+    editor,
+    editorRef,
+    scrollerRef,
+    callbacksRef,
+    historyRef,
+    editableNow,
+    viewerId: sessionUser?.id ?? null,
+    isOwner: role === "owner",
   });
 
   const {
@@ -1832,19 +1829,7 @@ export function DocEditorPage({
                   }}
                 />
               ) : null}
-              {mentionState !== null && !readOnlyView ? (
-                <DocMentionMenu
-                  people={filteredPeople}
-                  activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
-                  top={mentionState.top}
-                  left={mentionState.left}
-                  query={mentionState.query}
-                  onSelect={insertMentionPerson}
-                  onHover={(index) => {
-                    if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
-                  }}
-                />
-              ) : null}
+              {peopleMenu}
             </div>
           </div>
           {!readOnlyView && outlineOpen ? (

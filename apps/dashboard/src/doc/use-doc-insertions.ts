@@ -5,6 +5,7 @@ import type { DocState } from "@artiflow/domain/doc";
 
 import { type BlockActionResult, insertBlockAfter } from "./doc-actions.ts";
 import { type InsertItemId, isInlineInsertId, isRichInsertId } from "./doc-controls.ts";
+import { openDocPeopleMenu } from "./doc-people-trigger.ts";
 import type { RichInsertPayload } from "./doc-rich.tsx";
 import { insertTableBlockAfter } from "./doc-table-actions.ts";
 
@@ -38,7 +39,7 @@ export function useDocInsertions({
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
   const [richDialog, setRichDialog] = useState<
     | { mode: "block"; afterId: string | null; kind: "callout" | "toggle" }
-    | { mode: "inline"; kind: "date" | "mention" | "localSelect" }
+    | { mode: "inline"; kind: "localSelect" }
     | null
   >(null);
 
@@ -67,6 +68,12 @@ export function useDocInsertions({
       }
       if (kind === "table") {
         setTableDialog({ afterId });
+        return;
+      }
+      if (kind === "mention" || kind === "date") {
+        const current = editorRef.current;
+        if (current !== null && !current.isDestroyed)
+          openDocPeopleMenu(current.view, kind === "date" ? "date" : "list");
         return;
       }
       if (isInlineInsertId(kind)) {
@@ -124,22 +131,6 @@ export function useDocInsertions({
     }
     const current = editorRef.current;
     if (current === null || current.isDestroyed) return;
-    if (payload.kind === "date") {
-      current
-        .chain()
-        .focus()
-        .insertContent({ type: "date", attrs: { nodeId: null, start: payload.start, end: payload.end } })
-        .run();
-      return;
-    }
-    if (payload.kind === "mention") {
-      current
-        .chain()
-        .focus()
-        .insertContent({ type: "mention", attrs: { nodeId: null, label: payload.label, userId: payload.userId } })
-        .run();
-      return;
-    }
     if (payload.kind !== "localSelect") return;
     current
       .chain()

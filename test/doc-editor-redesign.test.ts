@@ -23,7 +23,6 @@ const UI_PARTS = [
   TOOLBAR,
   docFile("doc-selection-bar.tsx"),
   docFile("doc-slash-menu.tsx"),
-  docFile("doc-mention-menu.tsx"),
   docFile("doc-table-menu.tsx"),
   docFile("doc-viewport-hooks.ts"),
 ];

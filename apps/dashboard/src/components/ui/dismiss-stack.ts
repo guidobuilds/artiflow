@@ -14,6 +14,8 @@ export const DISMISS_LEVEL = {
   commentPick: 80,
   textEdit: 85,
   commentField: 90,
+  commentConfirm: 92,
+  commentMenu: 95,
 } as const;
 
 export type DismissLevel = (typeof DISMISS_LEVEL)[keyof typeof DISMISS_LEVEL];
