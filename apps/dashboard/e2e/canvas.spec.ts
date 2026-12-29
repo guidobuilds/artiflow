@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Download, Page } from "@playwright/test";
+import type { Browser, Download, Page } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
@@ -2123,6 +2123,420 @@ test.describe("canvas editor", () => {
     await page.getByRole("button", { name: "Add comment" }).click();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
+  });
+
+  const openSecondEditor = async (page: Page, browser: Browser, id: string) => {
+    const session = await readSession(page);
+    if (session === null) throw new Error("the owner has no session");
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const other = await context.newPage();
+    await writeSession(other, session);
+    await other.goto(`${ORIGIN}/canvas/${id}`);
+    await expect(other.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    return { other, context };
+  };
+
+  const pickElement = async (page: Page, frame: string, name: string, y: number, tag: string) => {
+    await selectFrame(page, name);
+    const at = await elementSpot(page, frame, 60, y);
+    await page.mouse.click(at.x, at.y);
+    await expect(page.getByRole("button", { name: `Element actions for ${tag}`, exact: true })).toBeVisible();
+  };
+
+  const deleteElement = async (page: Page, frame: string, name: string, y: number, tag: string) => {
+    await pickElement(page, frame, name, y, tag);
+    await page.getByRole("button", { name: `Element actions for ${tag}`, exact: true }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+  };
+
+  const artboardHtmlOf = async (page: Page, id: string, frame: string) =>
+    String((await sceneOf(page, id)).scene.frames.find((entry) => entry.id === frame)?.html ?? "");
+
+  const holdWrites = async (page: Page, id: string) => {
+    let release = () => {};
+    const open = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = 0;
+    await page.route(`**/api/artifacts/${id}/frames/*/html**`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      sent += 1;
+      await open;
+      await route.continue().catch(() => {});
+    });
+    return { release, sent: () => sent };
+  };
+
+  const conflictTitle = (page: Page) => page.locator("#artifact-status-window");
+  const closeConflict = async (page: Page) => {
+    await conflictTitle(page).getByRole("button", { name: "Close" }).click();
+    await expect(conflictTitle(page)).toHaveCount(0);
+  };
+
+  for (const hold of [0, 3500])
+    test(`a save refused because someone deleted the element empties Properties and the canvas, held ${hold} ms`, async ({
+      page,
+      browser,
+    }) => {
+      test.slow();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const scene = propertiesScene();
+      scene.frames[1]!.html = String(scene.frames[1]!.html).replace(/<button.*<\/button>/, "");
+      const id = await newCanvas(page, "Properties remote deletion", scene);
+      await page.goto(`/canvas/${id}`);
+      await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+      const { other, context } = await openSecondEditor(page, browser, id);
+      try {
+        await pickElement(page, "checkout", "Checkout", 90, "p");
+        await propertiesToggle(page).click();
+        const panel = propertiesOf(page);
+        const width = panel.getByRole("textbox", { name: "Width", exact: true });
+        await expect(width).toHaveValue("300");
+        const writes = await holdWrites(page, id);
+        await width.fill("499");
+        await width.press("Enter");
+        await expect.poll(writes.sent).toBe(1);
+        await deleteElement(other, "checkout", "Checkout", 90, "p");
+        await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+        const before = { checkout: await artboardHtmlOf(page, id, "checkout"), orders: scene.frames[0]!.html };
+        await page.waitForTimeout(hold);
+        writes.release();
+        await expect(panel).toContainText("Nothing selected", { timeout: 20_000 });
+        await expect(width).toHaveCount(0);
+        await expect(page.locator(".canvas-stage")).toBeFocused();
+        await expect(conflictTitle(page)).toContainText("Someone changed the same part");
+        await expect(conflictTitle(page)).toContainText("Your edit was not saved and nothing was overwritten.");
+        const shown = page.frameLocator("iframe[title='Artboard Checkout']");
+        await expect(shown.locator("h1")).toHaveText("Checkout title");
+        await expect(shown.locator("p")).toHaveCount(0);
+        expect(await artboardHtmlOf(page, id, "checkout")).toBe(before.checkout);
+        expect(await artboardHtmlOf(page, id, "orders")).toBe(before.orders);
+
+        await page.unroute(`**/api/artifacts/${id}/frames/*/html**`);
+        await closeConflict(page);
+        await pickElement(page, "checkout", "Checkout", 45, "h1");
+        await expect(width).toHaveValue("320");
+        await width.fill("333");
+        await width.press("Enter");
+        await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toMatch(/<h1 [^>]*width: ?333px/);
+        await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+        await page.locator("[data-node-id='note-1']").click();
+        await page.locator(".canvas-stage").focus();
+        await page.keyboard.press("Delete");
+        await expect.poll(async () => (await sceneOf(page, id)).scene.nodes.length).toBe(0);
+        expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      } finally {
+        await context.close().catch(() => {});
+      }
+    });
+
+  test("a deleted element never hands its unsaved width to the sibling that takes its place", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const scene = propertiesScene();
+    scene.frames[1]!.html = String(scene.frames[1]!.html).replace(
+      "<button",
+      '<p style="margin:16px 0;width:280px">Second text</p><button',
+    );
+    const id = await newCanvas(page, "Properties replaced sibling", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      await expect(width).toHaveValue("300");
+      const writes = await holdWrites(page, id);
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(writes.sent).toBe(1);
+      await deleteElement(other, "checkout", "Checkout", 90, "p");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      writes.release();
+      await expect(panel).toContainText("Nothing selected", { timeout: 20_000 });
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(["Second text"]);
+      expect(await artboardHtmlOf(page, id, "checkout")).toMatch(/<p style="margin:16px 0;width:280px">Second text/);
+      await closeConflict(page);
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await expect(width).toHaveValue("280");
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("a refused save on an element that still exists keeps its selection, its value and the conflict", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties plain conflict", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const writes = await holdWrites(page, id);
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(writes.sent).toBe(1);
+      await pickElement(other, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(other).click();
+      const text = propertiesOf(other).getByRole("textbox", { name: "Height", exact: true });
+      await text.fill("61");
+      await text.press("Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toContain("61px");
+      writes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      await page.waitForTimeout(3000);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<p>");
+      await expect(width).toHaveValue("499");
+      expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("499px");
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("edits waiting on other elements survive the deletion of the one being saved", async ({ page, browser }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties other edits", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const writes = await holdWrites(page, id);
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(writes.sent).toBe(1);
+      await pickElement(page, "orders", "Orders", 90, "p");
+      await expect(width).toHaveValue("300");
+      await width.fill("288");
+      await width.press("Enter");
+      await pickElement(page, "orders", "Orders", 45, "h1");
+      await expect(width).toHaveValue("320");
+      await width.fill("277");
+      await deleteElement(other, "checkout", "Checkout", 90, "p");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      writes.release();
+      await expect.poll(() => artboardHtmlOf(page, id, "orders"), { timeout: 20_000 }).toMatch(/<p [^>]*width: ?288px/);
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part");
+      await expect(width).toHaveValue("277");
+      await width.press("Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toMatch(/<h1 [^>]*width: ?277px/);
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveCount(0, {
+        timeout: 15_000,
+      });
+      expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("499px");
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("an edit to a sibling of the deleted element stays under the conflict instead of being dropped", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties sibling edits", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const writes = await holdWrites(page, id);
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(writes.sent).toBe(1);
+      await pickElement(page, "checkout", "Checkout", 45, "h1");
+      await expect(width).toHaveValue("320");
+      await width.fill("355");
+      await width.press("Enter");
+      await deleteElement(other, "checkout", "Checkout", 90, "p");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      const kept = await artboardHtmlOf(page, id, "checkout");
+      writes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      await page.waitForTimeout(3000);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<h1>");
+      await expect(width).toHaveValue("355");
+      await closeConflict(page);
+      const at = await elementSpot(page, "checkout", 220, 90);
+      await page.mouse.click(at.x, at.y);
+      await expect(panel).toContainText("Nothing selected");
+      expect(await artboardHtmlOf(page, id, "checkout")).toBe(kept);
+      const asked: string[] = [];
+      page.on("dialog", (dialog) => {
+        asked.push(dialog.message());
+        void dialog.accept();
+      });
+      await page.getByRole("button", { name: "Someone changed the same part", exact: true }).click();
+      await conflictTitle(page).getByRole("button", { name: "Reload" }).click();
+      await expect.poll(() => asked).toEqual(["Load the server version and discard the changes kept in this tab?"]);
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveCount(0);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("a canvas change after an element edit keeps that edit", async ({ page }) => {
+    const id = await newCanvas(page, "Properties then canvas", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const width = propertiesOf(page).getByRole("textbox", { name: "Width", exact: true });
+    await width.fill("333");
+    await width.press("Enter");
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).toMatch(/<h1 [^>]*width: ?333px/);
+    await page.locator("[data-node-id='note-1']").click();
+    await page.locator(".canvas-stage").focus();
+    await page.keyboard.press("Delete");
+    await expect.poll(async () => (await sceneOf(page, id)).scene.nodes.length).toBe(0);
+    expect(await artboardHtmlOf(page, id, "orders")).toMatch(/<h1 [^>]*width: ?333px/);
+  });
+
+  test("a canvas change made while the server version is still loading never brings the deleted element back", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties canvas change", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await propertiesToggle(page).click();
+      const width = propertiesOf(page).getByRole("textbox", { name: "Width", exact: true });
+      const writes = await holdWrites(page, id);
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(writes.sent).toBe(1);
+      await pickElement(page, "orders", "Orders", 90, "p");
+      await expect(width).toHaveValue("300");
+      await width.fill("288");
+      await width.press("Enter");
+      await page.locator("[data-node-id='note-1']").click();
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Delete");
+      await expect(page.locator("[data-node-id='note-1']")).toHaveCount(0);
+      await deleteElement(other, "checkout", "Checkout", 90, "p");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      writes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      await expect.poll(async () => (await sceneOf(page, id)).scene.nodes.length, { timeout: 20_000 }).toBe(0);
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveCount(0, {
+        timeout: 15_000,
+      });
+      expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+      expect(await artboardHtmlOf(page, id, "orders")).toMatch(/<p [^>]*width: ?288px/);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties remote focus", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      let sent = 0;
+      page.on("request", (request) => {
+        if (request.method() === "PUT" && request.url().includes("/frames/")) sent += 1;
+      });
+      await pickElement(page, "orders", "Orders", 45, "h1");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      await width.fill("622");
+      await expect(width).toBeFocused();
+      await deleteElement(other, "orders", "Orders", 45, "h1");
+      await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
+      await expect(page.locator(".canvas-stage")).toBeFocused();
+      expect(sent).toBe(0);
+      expect(await artboardHtmlOf(page, id, "orders")).not.toContain("622px");
+
+      await pickElement(page, "checkout", "Checkout", 45, "h1");
+      await width.focus();
+      await page
+        .getByRole("button", { name: "Select Orders", exact: true })
+        .evaluate((node: HTMLButtonElement) => node.click());
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders");
+      await expect(panel).toBeFocused();
+
+      await pickElement(page, "checkout", "Checkout", 45, "h1");
+      await width.focus();
+      await pickElement(other, "checkout", "Checkout", 45, "h1");
+      await propertiesToggle(other).click();
+      const theirs = propertiesOf(other).getByRole("textbox", { name: "Height", exact: true });
+      await theirs.fill("61");
+      await theirs.press("Enter");
+      await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
+      await expect(panel).toBeFocused();
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("I only works from the canvas, not from the header or another panel", async ({ page }) => {
+    const id = await newCanvas(page, "Properties key scope", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const panel = propertiesOf(page);
+    const back = page.locator("[data-artifact-bar]").getByRole("link", { name: "Back to library" });
+    await back.focus();
+    await page.keyboard.press("i");
+    await expect(back).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("button", { name: "Comments" }).click();
+    const comments = page.locator("aside").getByRole("button").first();
+    await comments.focus();
+    await page.keyboard.press("i");
+    await expect(page.locator("aside")).toHaveCount(1);
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("button", { name: "Comments" }).click();
+    await expect(page.locator("aside")).toHaveCount(0);
+    await selectFrame(page, "Orders");
+    for (const shortcut of ["ControlOrMeta+i", "Alt+i"]) {
+      await page.keyboard.press(shortcut);
+      await expect(panel).toHaveCount(0);
+    }
+    for (const place of [
+      page.locator(".canvas-stage"),
+      page.getByRole("button", { name: "Select Orders", exact: true }),
+      propertiesToggle(page),
+    ]) {
+      await place.focus();
+      await page.keyboard.press("i");
+      await expect(panel).toBeVisible();
+      await page.keyboard.press("i");
+      await expect(panel).toHaveCount(0);
+    }
   });
 
   test("a short window scrolls Properties inside and leaves the zoom controls free", async ({ page }) => {

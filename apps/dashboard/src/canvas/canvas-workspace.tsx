@@ -102,6 +102,7 @@ const noopHistory = (): void => {};
 
 export type CanvasWorkspaceEditing = {
   readonly suppressedReload: (frame: SceneFrame) => boolean;
+  readonly removedElement: { current: string | null };
   readonly savedVersion: (frameId: string) => string | null;
 };
 
@@ -492,7 +493,9 @@ export function CanvasWorkspace({
   const propertiesPanelRef = useRef<HTMLElement | null>(null);
   const propertiesToggleRef = useRef<HTMLButtonElement | null>(null);
   const lastTarget = useRef(propertiesTarget);
-  const targetGone = !propertiesTargetExists(scene, lastTarget.current);
+  const removedElement = editing?.removedElement;
+  const targetGone =
+    !propertiesTargetExists(scene, lastTarget.current) || removedElement?.current === lastTarget.current.key;
   const { closeProperties, focusCanvas } = usePropertiesFocus({
     contentKey: `${propertiesTarget.key}:${propertiesTarget.kind === "element" ? propertiesTarget.state : ""}:${sceneWrites}`,
     targetGone,
@@ -504,6 +507,7 @@ export function CanvasWorkspace({
   const { propertyEdits } = interior;
   useLayoutEffect(() => {
     lastTarget.current = propertiesTarget;
+    if (removedElement !== undefined && removedElement.current !== propertiesTarget.key) removedElement.current = null;
   });
   useLayoutEffect(
     () => () => {

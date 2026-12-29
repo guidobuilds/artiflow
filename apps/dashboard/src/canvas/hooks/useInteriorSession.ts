@@ -818,6 +818,38 @@ export function useInteriorSession({
     setInteriorSelection(null);
   }, []);
 
+  const forgetInteriorElement = useCallback(
+    (frameId: string, nodeId: string) => {
+      const here = (target: InteriorEditTarget | null) => target?.frameId === frameId && target.nodeId === nodeId;
+      propertyEdits.discard();
+      queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => !here(entry.target));
+      for (const [requestId, entry] of pendingOpRef.current) {
+        if (!here(entry.target)) continue;
+        take(requestId);
+        if (interiorPatchPendingRef.current !== requestId) continue;
+        interiorPatchPendingRef.current = null;
+        setInteriorPatchPending(null);
+        sendQueuedRef.current();
+      }
+      if (interiorTextRef.current !== null) {
+        interiorTextRef.current = null;
+        setInteriorText(null);
+      }
+      setInteriorEditIssue(null);
+      clearInteriorSelection();
+    },
+    [clearInteriorSelection, propertyEdits, take],
+  );
+  const holdsInteriorEdits = useCallback(
+    (): boolean =>
+      propertyEdits.holding() ||
+      queuedPatchesRef.current.length > 0 ||
+      pendingOpRef.current.size > 0 ||
+      pendingTextStopsRef.current.size > 0 ||
+      interiorTextRef.current !== null,
+    [propertyEdits],
+  );
+
   return {
     stopInteriorText,
     pendingTextStopFrames,
@@ -837,6 +869,8 @@ export function useInteriorSession({
     interiorReadFailure,
     interiorReading,
     forgetInteriorEdits,
+    forgetInteriorElement,
+    holdsInteriorEdits,
     propertyEdits,
     beforeInteriorStructure,
     interiorSelection,

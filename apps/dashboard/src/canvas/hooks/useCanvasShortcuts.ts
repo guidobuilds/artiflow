@@ -12,7 +12,7 @@ import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canva
 import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { nudgeSelection, removeNode } from "../scene-api.ts";
-import { chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
+import { canvasFocused, chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
@@ -48,6 +48,7 @@ export function useCanvasToolShortcuts({
       if (shortcutBlocked(event.target)) return;
       const action = canvasKeyActionOf(event, items, playEnabled);
       if (action === null) return;
+      if (action.kind === "properties" && !canvasFocused(event.target)) return;
       event.preventDefault();
       if (action.kind === "tool") onTool(action.tool);
       else if (action.kind === "add") add(action.node);
