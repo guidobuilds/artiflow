@@ -31,6 +31,7 @@ export const CANVAS_NOTHING_TO_REDO_REASON = "Nothing to redo";
 export const CANVAS_NOT_READY_REASON = "Not ready yet";
 export const CANVAS_COMPARE_PLAY_REASON = "Exit comparison first";
 export const CANVAS_COMMENT_DRAFT_REASON = "Finish the comment first";
+export const CANVAS_INTERACTING_REASON = "Stop interacting first";
 export const CANVAS_PREVIEW_FAILED_REASON = "This artboard could not be rendered here; open it with Play.";
 
 export type CanvasPreviewStatus = "loading" | "ready" | "unavailable";

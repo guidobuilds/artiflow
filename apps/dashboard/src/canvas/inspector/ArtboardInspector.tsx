@@ -8,7 +8,6 @@ import { Select } from "@/components/ui/select.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
-import { InspectorPanel } from "./InspectorPanel.tsx";
 import { ARTBOARD_EXPORT_SCALES, type ArtboardExportScale } from "../artboard-export.ts";
 import { canvasSearch } from "../../lib/route-search.ts";
 
@@ -17,7 +16,6 @@ const VALUE = "flex h-[34px] items-center gap-2 rounded-[8px] bg-surface px-2.5 
 
 export function ArtboardInspector({
   frameId,
-  name,
   width,
   height,
   locked,
@@ -33,10 +31,8 @@ export function ArtboardInspector({
   onToggleLock,
   onMoveToPage,
   onExport,
-  onClose,
 }: {
   frameId: string;
-  name: string;
   width: number;
   height: number;
   locked: boolean;
@@ -48,11 +44,10 @@ export function ArtboardInspector({
   exportNotice: string | null;
   exportError: string | null;
   revisionId: string | null;
-  onPlay: () => void;
+  onPlay: (() => void) | null;
   onToggleLock: () => void;
   onMoveToPage: (pageId: string) => void;
   onExport: (scale: ArtboardExportScale) => void;
-  onClose: () => void;
 }) {
   const [scale, setScale] = useState<ArtboardExportScale>(2);
   const copyTarget = `${frameId}\u0000${pageId}\u0000${revisionId ?? ""}`;
@@ -88,7 +83,7 @@ export function ArtboardInspector({
     }
   };
   return (
-    <InspectorPanel label="Artboard inspector" title={name} flush onClose={onClose}>
+    <>
       <section aria-label="Size">
         <h3 className={SECTION_TITLE}>Size</h3>
         <div className="grid grid-cols-2 gap-2">
@@ -191,15 +186,17 @@ export function ArtboardInspector({
               {shownLinkNotice}
             </p>
           )}
-          <ToolbarButton
-            label="Play"
-            icon="play"
-            size="sm"
-            className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-            onClick={onPlay}
-          />
+          {onPlay === null ? null : (
+            <ToolbarButton
+              label="Play"
+              icon="play"
+              size="sm"
+              className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+              onClick={onPlay}
+            />
+          )}
         </div>
       </section>
-    </InspectorPanel>
+    </>
   );
 }

@@ -42,7 +42,11 @@ type Session = {
   readonly stopInteriorText: () => void;
   readonly pendingTextStopFrames: readonly string[];
   readonly clearInteriorSelection: () => void;
-  readonly requestInteriorPatch: (nodeId: string, ops: readonly unknown[]) => void;
+  readonly requestInteriorSnapshot: () => void;
+  readonly requestInteriorPatch: (
+    target: { frameId: string; nodeId: string; name: string },
+    ops: readonly unknown[],
+  ) => void;
 };
 
 type TextToolbar = { readonly stopTextEdit: () => void; readonly applyTextFormat: (format: unknown) => void };
@@ -488,8 +492,18 @@ test("a delayed text stop from the first artboard saves while a second artboard 
 
 test("an interior element patch still queues and writes", async () => {
   const run = mounted();
-  run.view().interior.interiorSnapshotRef.current = { digest: "a".repeat(16), root: { id: "0", children: [] } };
-  run.view().interior.requestInteriorPatch(PARAGRAPH, [{ kind: "inline-style", name: "color", value: "#0000ff" }]);
+  run.view().interior.requestInteriorSnapshot();
+  const read = [...run.posts].reverse().find((entry) => entry.type === "snapshot");
+  run.view().interior.onInteriorReply({
+    kind: "snapshot",
+    requestId: read?.requestId,
+    snapshot: { digest: "a".repeat(16), root: { id: "0", children: [] } },
+  });
+  run
+    .view()
+    .interior.requestInteriorPatch({ frameId: "board", nodeId: PARAGRAPH, name: "<p>" }, [
+      { kind: "inline-style", name: "color", value: "#0000ff" },
+    ]);
   const tracked = [...run.posts].reverse().find((entry) => entry.type === "patch");
   assert.ok(tracked !== undefined, "the element patch reached the bridge");
   run.view().interior.onInteriorReply({

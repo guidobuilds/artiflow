@@ -27,6 +27,6 @@ export function usePickingEntry({
     if (!started) return;
     if (interaction !== null) setInteraction(null);
     if (tool !== "select") setTool("select");
-    if (panel.panel !== null) panel.close();
+    if (panel.panel !== null && panel.panel !== "inspector") panel.close();
   }, [picking]);
 }

@@ -9,6 +9,8 @@ export type ArtifactFrameProps = {
   dockLeft?: ReactNode;
   dockRight?: ReactNode;
   panel?: ReactNode;
+  corner?: ReactNode;
+  floating?: ReactNode;
   notice?: ReactNode;
   mode?: "normal" | "play" | "full";
   idle?: boolean;
@@ -48,6 +50,7 @@ const STAGE = cn(
 const NOTICE = cn(
   "absolute top-[66px] left-1/2 z-[13] -translate-x-1/2",
   "@min-[681px]:group-data-[panel=true]/frame:left-[calc(50%-160px)]",
+  "@max-[681px]:group-data-[corner=true]/frame:right-[80px] @max-[681px]:group-data-[corner=true]/frame:left-3 @max-[681px]:group-data-[corner=true]/frame:flex @max-[681px]:group-data-[corner=true]/frame:translate-x-0 @max-[681px]:group-data-[corner=true]/frame:justify-center @max-[681px]:group-data-[corner=true]/frame:[&>*]:whitespace-normal",
 );
 
 export function ArtifactFrame({
@@ -57,6 +60,8 @@ export function ArtifactFrame({
   dockLeft,
   dockRight,
   panel,
+  corner,
+  floating,
   notice,
   mode = "normal",
   idle = false,
@@ -65,12 +70,14 @@ export function ArtifactFrame({
 }: ArtifactFrameProps) {
   const hasPanel = panel !== undefined && panel !== null;
   const showDocks = mode === "normal";
+  const hasCorner = showDocks && corner !== undefined && corner !== null;
   return (
     <section
       aria-labelledby={labelledBy}
       data-artifact-frame=""
       data-mode={mode}
       data-panel={hasPanel ? "true" : "false"}
+      data-corner={hasCorner ? "true" : "false"}
       data-idle={idle ? "true" : "false"}
       data-few={fewTools ? "true" : "false"}
       className="group/frame @container relative h-dvh w-full overflow-hidden bg-bg text-fg"
@@ -81,6 +88,8 @@ export function ArtifactFrame({
       {tools !== undefined && tools !== null ? <div className={TOOLS}>{tools}</div> : null}
       {showDocks && dockRight !== undefined && dockRight !== null ? dockRight : null}
       {notice !== undefined && notice !== null ? <div className={NOTICE}>{notice}</div> : null}
+      {hasCorner ? corner : null}
+      {showDocks && floating !== undefined && floating !== null ? floating : null}
       {hasPanel ? panel : null}
     </section>
   );

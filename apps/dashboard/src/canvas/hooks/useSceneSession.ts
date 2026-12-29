@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { Scene } from "@artiflow/domain/scene";
-import { saveScene, type SceneDraft } from "../scene-api.ts";
+import { getScene, saveScene, type SceneDraft } from "../scene-api.ts";
 import { SceneAutosave, type SceneSaveState } from "../scene-autosave.ts";
 import { installUnloadWarning, retainWriter, retainedWriter } from "../canvas-retention.ts";
+import { createSceneSaver } from "../scene-html-sync.ts";
 import { interiorChannel } from "../interior-retention.ts";
 
-const sceneSaver = (artifactId: string) => (scene: Scene, expectedSeq: number, requestId: string) =>
-  saveScene(artifactId, scene, expectedSeq, requestId);
+const sceneSaver = (initial: SceneDraft) =>
+  createSceneSaver({
+    htmlBehind: () => interiorChannel(initial.artifactId).written.size > 0,
+    savedBase: () => retainedWriter(initial.artifactId)?.savedBase ?? initial.scene,
+    read: () => getScene(initial.artifactId),
+    save: (scene: Scene, expectedSeq: number, requestId: string) =>
+      saveScene(initial.artifactId, scene, expectedSeq, requestId),
+  });
 
 const savedStateOf = (initial: SceneDraft): SceneSaveState => ({
   revisionId: initial.revisionId,
@@ -27,8 +34,7 @@ export function useSceneSession({ initial }: { initial: SceneDraft }) {
   );
   useEffect(() => {
     const writer =
-      retainedWriter(initial.artifactId) ??
-      new SceneAutosave(initial, sceneSaver(initial.artifactId), setState, () => {});
+      retainedWriter(initial.artifactId) ?? new SceneAutosave(initial, sceneSaver(initial), setState, () => {});
     retainWriter(initial.artifactId, writer);
     interiorChannel(initial.artifactId);
     writer.reattach(setState, () => {});

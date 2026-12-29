@@ -92,7 +92,7 @@ try {
   barModule = await server.ssrLoadModule("/src/canvas/chrome/CanvasBar.tsx");
   zoomModule = await server.ssrLoadModule("/src/canvas/chrome/ZoomControl.tsx");
   pagesModule = await server.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
-  inspectorModule = await server.ssrLoadModule("/src/canvas/inspector/SelectionInspector.tsx");
+  inspectorModule = await server.ssrLoadModule("/src/canvas/inspector/ArrangeSection.tsx");
   stageModule = await server.ssrLoadModule("/src/canvas/stage/CanvasStage.tsx");
   overlayModule = await server.ssrLoadModule("/src/canvas/stage/SelectionOverlay.tsx");
   pageModule = await server.ssrLoadModule("/src/canvas/CanvasEditorPage.tsx");
@@ -133,7 +133,7 @@ after(async () => {
 const CanvasBar = barModule.CanvasBar as ComponentType<Record<string, unknown>>;
 const ZoomControl = zoomModule.ZoomControl as ComponentType<Record<string, unknown>>;
 const PagesPanel = pagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
-const SelectionInspector = inspectorModule.SelectionInspector as ComponentType<Record<string, unknown>>;
+const ArrangeSection = inspectorModule.ArrangeSection as ComponentType<Record<string, unknown>>;
 const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<string, unknown>>;
 const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
@@ -731,52 +731,40 @@ test("arrange narrows an enabled control when the canvas is locked", () => {
 
 test("a multi-selection inspector renders the Arrange section with the count, actions and blocked reason", () => {
   const enabled = withProvider(
-    createElement(SelectionInspector, {
-      title: "Selection",
+    createElement(ArrangeSection, {
       count: 2,
       control: { kind: "enabled" },
       onBringToFront: () => {},
       onSendToBack: () => {},
       onDelete: () => {},
-      onClose: () => {},
     }),
   );
   assert.match(enabled, /aria-label="Arrange"/);
   assert.match(enabled, />Arrange</);
   assert.match(enabled, />2 selected</);
-  assert.deepEqual(buttonLabels(enabled), [
-    "Close",
-    "Bring selection to front",
-    "Send selection to back",
-    "Delete selection",
-  ]);
+  assert.deepEqual(buttonLabels(enabled), ["Bring selection to front", "Send selection to back", "Delete selection"]);
   for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
     assert.equal(buttonTag(enabled, label).includes('aria-disabled="true"'), false);
   const blocked = withProvider(
-    createElement(SelectionInspector, {
-      title: "Frame A",
+    createElement(ArrangeSection, {
       count: 3,
       control: { kind: "blocked", reason: CANVAS_LOCKED_REASON },
       onBringToFront: () => {},
       onSendToBack: () => {},
       onDelete: () => {},
-      onClose: () => {},
     }),
   );
   assert.match(blocked, />3 selected</);
-  assert.match(blocked, />Frame A</);
   for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
     assert.equal(buttonTag(blocked, label).includes('aria-disabled="true"'), true);
   assert.equal(/\sdisabled(?:\s|=|>)/.test(blocked), false);
   const absent = withProvider(
-    createElement(SelectionInspector, {
-      title: "Selection",
+    createElement(ArrangeSection, {
       count: 2,
       control: { kind: "absent" },
       onBringToFront: () => {},
       onSendToBack: () => {},
       onDelete: () => {},
-      onClose: () => {},
     }),
   );
   assert.equal(absent.includes('aria-label="Arrange"'), false);
@@ -1999,6 +1987,7 @@ type HarnessLocator = {
   readonly getAttribute: (name: string) => Promise<string | null>;
   readonly focus: () => Promise<void>;
   readonly first: () => HarnessLocator;
+  readonly count: () => Promise<number>;
 };
 type HarnessPage = {
   readonly frames: () => {
@@ -3662,6 +3651,7 @@ testBrowser(
           .querySelector(".canvas-frame [aria-label^='Select ']")
           ?.click(),
       );
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       const ready = await until(
         () =>
           page.evaluate(() => {
@@ -3723,6 +3713,7 @@ testBrowser(
     await openReadingHarness(async (page) => {
       await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
       await page.getByRole("button", { name: "Select Live board" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       const download = page.locator('button[aria-label="Download PNG"]');
       await until(
         () =>
@@ -3921,6 +3912,7 @@ testBrowser(
   async () => {
     await openReadingHarness(async (page) => {
       await page.getByRole("button", { name: "Select Board" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
       const eventsWhileLoading = await until(
         () =>
@@ -4006,6 +3998,7 @@ testBrowser(
         "an inactive loaded card requests no snapshot",
       );
       await page.getByRole("button", { name: "Select Mixed board" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       await until(
         eventsOf,
         (events) => events.includes("snapshot:complete"),
@@ -4034,6 +4027,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
       page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
     await until(eventsOf, (events) => events.includes("loaded:frame-2"), "the mixed HTML card loads");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
     await until(
       () =>
         page.evaluate(() => {
@@ -4117,7 +4111,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
         },
       });
     });
-    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const inspector = page.locator("section[aria-label='Properties']");
     const titleOf = () =>
       page.evaluate(() => {
         const doc = (
@@ -4125,7 +4119,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
             document: { querySelector: (q: string) => { textContent?: string | null } | null };
           }
         ).document;
-        return doc.querySelector("aside[aria-label='Artboard inspector'] h2")?.textContent ?? "";
+        return doc.querySelector("section[aria-label='Properties'] h2")?.textContent ?? "";
       });
     const statuses = () =>
       page.evaluate(() => {
@@ -4150,11 +4144,10 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       );
 
     await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 1, "the first link copy is requested");
     await resolveCopy(0);
     await until(
@@ -4169,9 +4162,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "switching artboards clears the previous confirmation",
     );
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 2, "the second link copy starts");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
     await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
@@ -4182,9 +4173,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard completion from the other artboard shows nothing",
     );
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
     await page.getByRole("button", { name: "Select Unrelated board" }).click();
     await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
@@ -4361,7 +4350,7 @@ testBrowser("a typed Design draft blocks page navigation with a visible reason",
   }, "?commenter=1");
 });
 
-testBrowser("the reading viewport stays still while the inspector opens and closes", async () => {
+testBrowser("the reading viewport stays still while Properties opens and closes", async () => {
   await openReadingHarness(async (page) => {
     const readTransform = () =>
       page.evaluate(() => {
@@ -4387,26 +4376,19 @@ testBrowser("the reading viewport stays still while the inspector opens and clos
     const stageBefore = await readStageBox();
     assert.notEqual(stageBefore, null);
     await page.getByRole("button", { name: "Select Board" }).click();
-    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const inspector = page.locator("section[aria-label='Properties']");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(await inspector.count(), 0, "selecting an artboard leaves Properties closed");
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
     await inspector.waitFor({ timeout: 10_000 });
-    await until(
-      () => readStageBox(),
-      (box) => box !== null && stageBefore !== null && box.width <= stageBefore.width - 300,
-      "the inspector panel shrinks the production stage",
-    );
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(await readTransform(), before, "opening the inspector keeps the frozen viewport transform");
-    assert.notDeepEqual(await readStageBox(), stageBefore, "the stage bounds actually change while opening");
-    await page.locator("aside[aria-label='Artboard inspector'] button[aria-label='Close']").click();
+    assert.equal(await readTransform(), before, "opening Properties keeps the viewport transform");
+    assert.deepEqual(await readStageBox(), stageBefore, "Properties floats over the stage and never resizes it");
+    await page.locator("section[aria-label='Properties'] button[aria-label='Close']").click();
     await inspector.waitFor({ state: "detached", timeout: 10_000 });
-    await until(
-      () => readStageBox(),
-      (box) => box !== null && stageBefore !== null && Math.abs(box.width - stageBefore.width) <= 1,
-      "closing the panel restores the production stage width",
-    );
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(await readTransform(), before, "closing the inspector keeps the frozen viewport transform");
-    assert.deepEqual(await readStageBox(), stageBefore, "closing the inspector changes the stage bounds back");
+    assert.equal(await readTransform(), before, "closing Properties keeps the viewport transform");
+    assert.deepEqual(await readStageBox(), stageBefore, "closing Properties leaves the stage bounds alone");
   }, "?css=1");
 });
 

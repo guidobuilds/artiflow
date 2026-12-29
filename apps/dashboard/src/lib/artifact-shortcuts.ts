@@ -64,6 +64,7 @@ const canvasShortcuts = (controls: ArtifactControls): readonly ArtifactShortcut[
           { label: "Add to selection", keys: "⇧ Click" },
         ]
       : []),
+    { label: "Properties", keys: "I" },
     ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
     ...(!canEdit && controls.play.kind === "enabled" ? [{ label: "Play", keys: "P" }] : []),
     { label: "Deselect", keys: "Esc" },

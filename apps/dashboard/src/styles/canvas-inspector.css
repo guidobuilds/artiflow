@@ -1,3 +1,9 @@
+@container (width < 681px) {
+  [data-artifact-floating-panel] :is(button, input, select, textarea) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .canvas-interior-hover,
 .canvas-interior-outline {
   position: absolute;
@@ -145,7 +151,7 @@
   justify-content: space-between;
   gap: 8px;
 }
-.canvas-artboard-inspector-head h2 {
+.canvas-artboard-inspector-head h3 {
   margin: 0;
 }
 .canvas-artboard-inspector-close,

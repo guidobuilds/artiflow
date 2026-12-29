@@ -12,6 +12,7 @@ import { interiorExportMarkup } from "./interior-export-markup.ts";
 export const INTERIOR_PROPERTIES_MAX_PIXELS = 10_000;
 export const INTERIOR_PROPERTIES_UNAVAILABLE = "Select an element inside the artboard to edit its properties.";
 export const INTERIOR_PROPERTIES_APPLIED = "Applied to the artboard.";
+export const INTERIOR_EDIT_TIMEOUT = "The artboard stopped answering. The change was not saved; try it again.";
 export const INTERIOR_PROPERTIES_PENDING = "Applying to the artboard…";
 
 export const INTERIOR_PROPERTIES_ALIGNS = ["", "flex-start", "center", "flex-end", "stretch", "baseline"] as const;
@@ -169,6 +170,32 @@ export const interiorPropertiesCommitOf = (
   return { status: "patch", ops };
 };
 
+export const interiorPropertiesLeaveOf = (
+  node: InteriorNode,
+  edited: Partial<InteriorPropertiesDraft>,
+): readonly InteriorPatchOp[] => {
+  const base = interiorPropertiesDraftOf(node);
+  return Object.entries(edited).flatMap(([key, value]) => {
+    const commit = interiorPropertiesCommitOf(node, { ...base, [key]: value });
+    return commit.status === "patch" ? commit.ops : [];
+  });
+};
+
+export const interiorPropertiesUnsentOf = (
+  edited: Partial<InteriorPropertiesDraft>,
+  sent: Partial<InteriorPropertiesDraft>,
+): Partial<InteriorPropertiesDraft> =>
+  Object.fromEntries(
+    Object.entries(edited).filter(([key, value]) => sent[key as keyof InteriorPropertiesDraft] !== value),
+  );
+
+const sameElement = (previous: InteriorNode | null, next: InteriorNode | null): boolean =>
+  previous !== null &&
+  next !== null &&
+  previous.id === next.id &&
+  previous.tag === next.tag &&
+  previous.children.length === next.children.length;
+
 export type InteriorPropertiesView = {
   readonly node: InteriorNode;
   readonly editable: InteriorPropertiesEditable;
@@ -322,7 +349,7 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
     createElement(
       "div",
       { className: "canvas-artboard-inspector-head" },
-      createElement("h2", { className: "caps" }, INTERIOR_ELEMENT_PROPERTIES),
+      createElement("h3", { className: "caps" }, INTERIOR_ELEMENT_PROPERTIES),
     ),
     createElement(
       "p",
@@ -396,26 +423,36 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
   );
 };
 
-export const interiorPropertiesRefusalOf = (reason: InteriorFailure | null): string | null => {
+export const interiorPropertiesRefusalOf = (reason: InteriorFailure | "timeout" | "changed" | null): string | null => {
   if (reason === null) return null;
-  if (reason === "stale") return INTERIOR_PROPERTIES_STALE;
+  if (reason === "timeout") return INTERIOR_EDIT_TIMEOUT;
+  if (reason === "stale" || reason === "changed") return INTERIOR_PROPERTIES_STALE;
   if (reason === "missing-node") return "That element is no longer in the artboard.";
   if (reason === "invalid-edit")
     return "The artboard refused that edit: only text, size, layout and padding change here.";
   return "The artboard could not be changed.";
 };
 
+export const interiorReadNoticeOf = (reason: InteriorFailure | "timeout" | null): string =>
+  reason === null || reason === "missing-node"
+    ? "That element is no longer in the artboard."
+    : "This element could not be read. Select it again to see its properties.";
+
+export const interiorLeftIssueNoticeOf = (name: string, reason: InteriorFailure | "timeout" | "changed"): string =>
+  `${name}: the change was not saved. ${reason === "missing-node" ? "That element is no longer in the artboard." : "Select it and try again."}`;
+
 export type InteriorPropertiesProps = {
   readonly node: InteriorNode | null;
   readonly digest: string | null;
   readonly disabled: boolean;
   readonly pending: boolean;
-  readonly refusal: InteriorFailure | null;
+  readonly refusal: InteriorFailure | "timeout" | "changed" | null;
   readonly notice?: string | null;
   readonly exportPending: boolean;
   readonly exportNotice: string | null;
   readonly exportError: string | null;
   readonly onPatch: (ops: readonly InteriorPatchOp[]) => void;
+  readonly onHold?: (save: (() => void) | null) => void;
   readonly onExport: (request: InteriorExportRequest) => void;
   readonly renderSelect: InteriorPropertiesRenderSelect;
 };
@@ -431,38 +468,58 @@ export function InteriorProperties({
   exportNotice,
   exportError,
   onPatch,
+  onHold,
   onExport,
   renderSelect,
 }: InteriorPropertiesProps): ReactElement | null {
-  const [draft, setDraft] = useState<InteriorPropertiesDraft | null>(() =>
-    node === null ? null : interiorPropertiesDraftOf(node),
-  );
-  const draftRef = useRef<InteriorPropertiesDraft | null>(draft);
-  draftRef.current = draft;
+  const [edited, setEdited] = useState<Partial<InteriorPropertiesDraft>>({});
+  const editedRef = useRef(edited);
+  const sentRef = useRef<Partial<InteriorPropertiesDraft>>({});
   const [exportTarget, setExportTarget] = useState<ArtboardExportTarget>("selection");
   const [exportScale, setExportScale] = useState<ArtboardExportScale>(1);
   const [error, setError] = useState<string | null>(null);
-  const [derivedNodeId, setDerivedNodeId] = useState<string | null>(() => node?.id ?? null);
-  const [derivedDigest, setDerivedDigest] = useState<string | null>(() => digest);
-  if ((node?.id ?? null) !== derivedNodeId || digest !== derivedDigest) {
-    const nextDraft = node === null ? null : interiorPropertiesDraftOf(node);
-    draftRef.current = nextDraft;
-    setDerivedNodeId(node?.id ?? null);
-    setDerivedDigest(digest);
-    setDraft(nextDraft);
-    setError(null);
+  const [derived, setDerived] = useState({ node, digest, disabled, refusal });
+  if (
+    derived.node?.id !== node?.id ||
+    derived.digest !== digest ||
+    derived.disabled !== disabled ||
+    derived.refusal !== refusal
+  ) {
+    const reload = !sameElement(derived.node, node) || disabled || (refusal === "stale" && derived.refusal !== refusal);
+    const kept = reload
+      ? {}
+      : derived.digest === digest
+        ? editedRef.current
+        : interiorPropertiesUnsentOf(editedRef.current, sentRef.current);
+    if (reload || derived.digest !== digest || refusal !== null) sentRef.current = {};
+    editedRef.current = kept;
+    setDerived({ node, digest, disabled, refusal });
+    setEdited(kept);
+    if (Object.keys(kept).length === 0) setError(null);
   }
-  if (node === null || draft === null) return null;
+  if (node === null) return null;
+  const draft = { ...interiorPropertiesDraftOf(node), ...editedRef.current };
+  const save = () => {
+    const ops = interiorPropertiesLeaveOf(node, interiorPropertiesUnsentOf(editedRef.current, sentRef.current));
+    sentRef.current = { ...editedRef.current };
+    if (ops.length > 0) onPatch(ops);
+  };
   const commit = () => {
-    const current = draftRef.current;
-    if (current === null) return;
-    const result = interiorPropertiesCommitOf(node, current);
+    if (disabled) return;
+    const unsent = interiorPropertiesUnsentOf(editedRef.current, sentRef.current);
+    const result = interiorPropertiesCommitOf(node, { ...interiorPropertiesDraftOf(node), ...unsent });
     if (result.status === "invalid") {
       setError(result.message);
       return;
     }
     setError(null);
-    if (result.status === "patch") onPatch(result.ops);
+    if (result.status === "none") {
+      if (Object.keys(sentRef.current).length === 0) onHold?.(null);
+      return;
+    }
+    sentRef.current = { ...editedRef.current };
+    onHold?.(null);
+    onPatch(result.ops);
   };
   const shown = error ?? interiorPropertiesRefusalOf(refusal);
   return interiorPropertiesMarkup({
@@ -476,18 +533,18 @@ export function InteriorProperties({
     },
     onDraft: (patch) => {
       setError(null);
-      const current = draftRef.current;
-      if (current === null) return;
-      const next = { ...current, ...patch };
-      draftRef.current = next;
-      setDraft(next);
+      const next = { ...editedRef.current, ...patch };
+      editedRef.current = next;
+      setEdited(next);
+      onHold?.(save);
     },
     onCommit: commit,
     onDiscard: () => {
       setError(null);
-      const next = interiorPropertiesDraftOf(node);
-      draftRef.current = next;
-      setDraft(next);
+      editedRef.current = {};
+      sentRef.current = {};
+      setEdited({});
+      onHold?.(null);
     },
     onExportTarget: setExportTarget,
     onExportScale: setExportScale,

@@ -24,6 +24,7 @@ import { SceneAutosave } from "../scene-autosave.ts";
 export function useSceneActions({
   setActivePage,
   setSelected,
+  setArtboardSelected,
   scene,
   pages,
   setActiveFrame,
@@ -37,9 +38,11 @@ export function useSceneActions({
   endTextEdit,
   frames,
   activeFrame,
+  leaveTarget,
 }: {
   setActivePage: React.Dispatch<React.SetStateAction<string | null>>;
   setSelected: React.Dispatch<React.SetStateAction<string[]>>;
+  setArtboardSelected: React.Dispatch<React.SetStateAction<string | null>>;
   scene: Scene;
   pages: ScenePage[];
   setActiveFrame: React.Dispatch<React.SetStateAction<string | null>>;
@@ -53,10 +56,16 @@ export function useSceneActions({
   endTextEdit: () => void;
   frames: SceneFrame[];
   activeFrame: string | null;
+  leaveTarget?: () => void;
 }) {
-  const showPage = (id: string) => {
-    setActivePage(id);
+  const leaveSelection = () => {
     setSelected([]);
+    setArtboardSelected(null);
+  };
+  const showPage = (id: string) => {
+    leaveTarget?.();
+    setActivePage(id);
+    leaveSelection();
     const target = scene.frames.find((entry) => (entry.page ?? pages[0]?.id) === id);
     setActiveFrame(target?.id ?? null);
   };
@@ -64,8 +73,10 @@ export function useSceneActions({
     const id = `page-${crypto.randomUUID()}`;
     const next = addScenePage(scene, { id, name: `Page ${pages.length + 1}` });
     if (next === scene) return;
+    leaveTarget?.();
     editScene(next);
     setActivePage(id);
+    leaveSelection();
   };
   const renamePage = (id: string, name: string) => {
     const next = renameScenePage(scene, id, name);
@@ -79,8 +90,11 @@ export function useSceneActions({
   const dropPage = (id: string) => {
     const next = removeScenePage(scene, id);
     if (next === scene) return;
+    leaveTarget?.();
     editScene(next);
-    if (id === page?.id) setActivePage(null);
+    if (id !== page?.id) return;
+    setActivePage(null);
+    leaveSelection();
   };
   const pageRemoveBlocked = (id: string): string | null =>
     canRemoveScenePage(scene, id)
@@ -88,17 +102,18 @@ export function useSceneActions({
       : pages.length <= 1
         ? "A design keeps at least one page."
         : "Move or delete what is on this page first.";
-  const assignSelectionToPage = (id: string) => {
+  const assignSelectionToPage = (id: string, frameId: string | null = frame?.id ?? null) => {
     let next = scene;
     const target = id === "" ? null : id;
-    if (frame !== null) next = assignFramePage(next, frame.id, target);
+    if (frameId !== null) next = assignFramePage(next, frameId, target);
     for (const nodeId of selected)
       if (locateNode(scene, nodeId)?.frame === null) next = assignNotePage(next, nodeId, target);
     if (next !== scene) editScene(next);
   };
-  const toggleFrameLock = () => {
-    if (frame === null) return;
-    editScene(setFrameLocked(scene, frame.id, !frameIsLocked(frame)));
+  const toggleFrameLock = (frameId: string | null = frame?.id ?? null) => {
+    const target = scene.frames.find((entry) => entry.id === frameId);
+    if (target === undefined) return;
+    editScene(setFrameLocked(scene, target.id, !frameIsLocked(target)));
   };
   const chooseGuides = (kind: string) => {
     if (!sceneWrites) return;
@@ -130,6 +145,7 @@ export function useSceneActions({
     editScene(sendToBack(session.current?.state.scene ?? scene, selected));
   };
   const showFrame = (id: string) => {
+    leaveTarget?.();
     endTextEdit();
     setActiveFrame(id);
     setSelected([]);
@@ -143,12 +159,14 @@ export function useSceneActions({
       );
       const next = frames[Math.min(frames.length - 1, Math.max(0, at + delta))];
       if (next !== undefined) {
+        leaveTarget?.();
         endTextEdit();
         setActiveFrame(next.id);
         setSelected([]);
+        setArtboardSelected((current) => (current === null ? null : next.id));
       }
     },
-    [frames, activeFrame, endTextEdit],
+    [frames, activeFrame, endTextEdit, leaveTarget, setActiveFrame, setArtboardSelected, setSelected],
   );
 
   return {

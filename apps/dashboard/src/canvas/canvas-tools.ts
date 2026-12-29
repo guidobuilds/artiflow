@@ -205,6 +205,7 @@ export type CanvasKeyAction =
   | { readonly kind: "tool"; readonly tool: CanvasTool }
   | { readonly kind: "add"; readonly node: "text" | "rect" }
   | { readonly kind: "comment" }
+  | { readonly kind: "properties" }
   | { readonly kind: "play" };
 
 const KEY_TOOL: Readonly<Record<string, { readonly id: string; readonly tool: CanvasTool }>> = {
@@ -236,6 +237,7 @@ export function canvasKeyActionOf(
   if (key === "t") return enabled.has("text") ? { kind: "add", node: "text" } : null;
   if (key === "r") return enabled.has("rect") ? { kind: "add", node: "rect" } : null;
   if (key === "c") return enabled.has("comment") ? { kind: "comment" } : null;
+  if (key === "i") return { kind: "properties" };
   return null;
 }
 

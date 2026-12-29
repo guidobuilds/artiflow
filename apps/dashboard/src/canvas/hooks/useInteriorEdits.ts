@@ -1,4 +1,4 @@
-import type { InteriorSession } from "./useInteriorSession.ts";
+import type { InteriorEditTarget, InteriorSession } from "./useInteriorSession.ts";
 import {
   interiorInsertRequestOf,
   interiorOverlayOf,
@@ -14,7 +14,7 @@ import {
   interiorStylePatchIsValid,
   type InteriorAppearance,
 } from "@artiflow/domain/interior-appearance";
-import { interiorAppearanceRequestIdOf, interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
+import { interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
 import {
   interiorInsertPositionOf,
   type InteriorInsertKind,
@@ -40,7 +40,8 @@ export function useInteriorEdits({
     interiorSnapshot,
     interiorChannel,
     interiorSeq,
-    requestInteriorSnapshot,
+    requestInteriorStyle,
+    beforeInteriorStructure,
     interiorEditing,
     interiorView,
     interiorInsertIdRef,
@@ -58,24 +59,19 @@ export function useInteriorEdits({
   const interiorAppearanceNode =
     interiorSelectedBox === null ? null : interiorSnapshotNodeOf(interiorSnapshot, interiorSelectedBox.hit.id);
   const interiorAppearance = interiorAppearanceNode === null ? null : interiorAppearanceOf(interiorAppearanceNode);
+  const interiorEditTarget: InteriorEditTarget | null =
+    interiorSelectedBox === null || artboardFrame === null
+      ? null
+      : {
+          frameId: interiorSelectedBox.frameId,
+          nodeId: interiorSelectedBox.hit.id,
+          name: `<${interiorSelectedBox.hit.tag}> in ${artboardFrame.name}`,
+        };
   const applyInteriorAppearance = (next: InteriorAppearance) => {
-    if (!sceneWrites) return;
-    const channel = interiorChannel.current;
-    const node = interiorAppearanceNode;
-    if (channel === null || node === null) return;
+    if (!sceneWrites || interiorEditTarget === null) return;
     const patch = interiorAppearancePatchOf(next);
     if (!interiorStylePatchIsValid(patch)) return;
-    interiorSeq.current += 1;
-    const requestId = interiorAppearanceRequestIdOf("patch", interiorSeq.current);
-    interior.track(requestId, [
-      {
-        kind: "patch",
-        nodeId: node.id,
-        ops: Object.entries(patch).map(([name, value]) => ({ kind: "inline-style" as const, name, value })),
-      },
-    ]);
-    channel.patchAppearance(requestId, node.id, patch);
-    requestInteriorSnapshot();
+    requestInteriorStyle(interiorEditTarget, patch);
   };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
@@ -94,6 +90,7 @@ export function useInteriorEdits({
       position: interiorInsertPositionOf(kind, anchorNode?.role ?? null),
     });
     if (request === null) return;
+    beforeInteriorStructure("insert");
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
@@ -108,6 +105,7 @@ export function useInteriorEdits({
     const view = interiorView.current;
     if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
+    beforeInteriorStructure(op);
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
@@ -133,7 +131,7 @@ export function useInteriorEdits({
       : null;
 
   return {
-    interiorEditNotice: interior.interiorEditNotice,
+    interiorEditTarget,
     interiorSelectedBox,
     interiorFocusBox,
     interiorPanelNode,

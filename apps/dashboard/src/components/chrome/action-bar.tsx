@@ -12,7 +12,7 @@ export type BarAction = Omit<ToolbarButtonProps, "disabledReason"> & {
 export type ActionBarProps = {
   label: string;
   items: readonly BarItem<BarAction>[];
-  placement: "float" | "dock-left" | "dock-right";
+  placement: "float" | "dock-left" | "dock-right" | "corner";
 };
 
 const PLACEMENT: Record<ActionBarProps["placement"], string> = {
@@ -35,6 +35,12 @@ const PLACEMENT: Record<ActionBarProps["placement"], string> = {
     "@min-[681px]:group-data-[panel=true]/frame:right-[336px]",
     "@max-[681px]:hidden",
   ),
+  corner: cn(
+    "absolute top-[68px] right-4 z-[17] gap-0 rounded-[13px] border border-line-strong bg-bg-raised p-[5px]",
+    "@min-[681px]:group-data-[panel=true]/frame:right-[336px]",
+    "@max-[681px]:top-16 @max-[681px]:right-3",
+    "@max-[681px]:[&_button]:h-11 @max-[681px]:[&_button]:min-w-11",
+  ),
 };
 
 const LAST_FLOAT_BUTTON = cn(
@@ -51,8 +57,9 @@ export function ActionBar({ label, items, placement }: ActionBarProps) {
   const actions = visible.filter((item) => item.type === "action");
   const firstId = actions[0]?.id;
   const lastId = actions[actions.length - 1]?.id;
+  const side = placement === "corner" ? "bottom" : "top";
   return (
-    <Toolbar label={label} tooltipSide="top" className={PLACEMENT[placement]}>
+    <Toolbar label={label} tooltipSide={side} className={PLACEMENT[placement]}>
       {visible.map((item) => {
         if (item.type === "separator") {
           return <ToolbarSeparator key={item.id} className={cn("mx-[5px]", item.className)} />;
@@ -68,13 +75,14 @@ export function ActionBar({ label, items, placement }: ActionBarProps) {
           );
         }
         const { render, ...action } = item.value;
-        const align = item.id === firstId ? "start" : item.id === lastId ? "end" : "center";
+        const align =
+          placement === "corner" ? "end" : item.id === firstId ? "start" : item.id === lastId ? "end" : "center";
         const button = (
           <ToolbarButton
             {...action}
             label={action.label}
             disabledReason={item.control.kind === "blocked" ? item.control.reason : undefined}
-            tooltipSide="top"
+            tooltipSide={side}
             tooltipAlign={align}
             className={cn(action.className, placement === "float" && item.id === lastId && LAST_FLOAT_BUTTON)}
           />

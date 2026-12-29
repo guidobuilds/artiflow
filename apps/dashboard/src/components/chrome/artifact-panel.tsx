@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
@@ -10,6 +10,131 @@ const PANEL = cn(
   "@max-[681px]:top-[45%] @max-[681px]:right-0 @max-[681px]:bottom-0 @max-[681px]:left-0 @max-[681px]:z-26 @max-[681px]:w-auto",
   "@max-[681px]:border-l-0 @max-[681px]:border-t @max-[681px]:border-line-strong",
 );
+
+const FLOATING = cn(
+  "absolute top-[124px] right-4 z-16 flex max-h-[min(calc(100%-200px),calc(100%-132px-var(--artifact-keyboard,0px)))] w-[320px] touch-pan-y flex-col overflow-hidden overscroll-contain",
+  "rounded-[12px] border border-line-strong bg-bg-raised px-[14px] py-2 shadow-floating outline-none animate-pop-in motion-reduce:animate-none",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+  "@max-[681px]:top-[max(min(45%,calc(100%-var(--artifact-keyboard,0px)-200px)),128px)] @max-[681px]:right-0 @max-[681px]:bottom-[var(--artifact-keyboard,0px)] @max-[681px]:left-0 @max-[681px]:z-26 @max-[681px]:max-h-none @max-[681px]:w-auto",
+  "@max-[681px]:rounded-b-none @max-[681px]:border-x-0 @max-[681px]:border-b-0",
+);
+
+const KEYBOARD_VARIABLE = "--artifact-keyboard";
+
+export const keyboardInsetOf = (layoutHeight: number, visibleHeight: number, offsetTop: number, scale = 1): number =>
+  scale > 1.01 ? 0 : Math.max(0, Math.round(layoutHeight - visibleHeight - offsetTop));
+
+function useFloatingSurface(surface: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const element = surface.current;
+    if (element === null) return;
+    const keepZoom = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) event.preventDefault();
+    };
+    element.addEventListener("wheel", keepZoom, { passive: false });
+    const visible = window.visualViewport;
+    const place = () => {
+      if (visible === null || visible === undefined) return;
+      const inset = keyboardInsetOf(window.innerHeight, visible.height, visible.offsetTop, visible.scale);
+      element.style.setProperty(KEYBOARD_VARIABLE, `${inset}px`);
+      const active = document.activeElement;
+      if (inset > 0 && active instanceof HTMLElement && active !== element && element.contains(active))
+        active.scrollIntoView({ block: "nearest" });
+    };
+    place();
+    visible?.addEventListener("resize", place);
+    visible?.addEventListener("scroll", place);
+    return () => {
+      element.removeEventListener("wheel", keepZoom);
+      visible?.removeEventListener("resize", place);
+      visible?.removeEventListener("scroll", place);
+    };
+  }, [surface]);
+}
+
+export type ArtifactFloatingPanelProps = {
+  id: string;
+  label: string;
+  title: string;
+  detail?: string;
+  busy?: boolean;
+  onClose: () => void;
+  onBlur?: ComponentProps<"section">["onBlur"];
+  panelRef: RefObject<HTMLElement | null>;
+  bodyRef?: Ref<HTMLDivElement>;
+  onBodyScroll?: ComponentProps<"div">["onScroll"];
+  children: ReactNode;
+};
+
+function PanelHeader({
+  title,
+  detail,
+  actions,
+  onClose,
+}: {
+  title: string;
+  detail?: string;
+  actions?: ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <div className="mr-[-6px] flex h-11 shrink-0 items-center gap-0.5">
+      <div className="min-w-0 flex-1">
+        <h2 className="m-0 truncate text-[15px] font-semibold">{title}</h2>
+        {detail === undefined ? null : <p className="m-0 truncate font-mono text-[11px] text-fg-subtle">{detail}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {actions}
+        <ToolbarButton
+          label="Close"
+          icon="x"
+          shortcut="Esc"
+          tooltipAlign="end"
+          onClick={onClose}
+          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ArtifactFloatingPanel({
+  id,
+  label,
+  title,
+  detail,
+  busy = false,
+  onClose,
+  onBlur,
+  panelRef,
+  bodyRef,
+  onBodyScroll,
+  children,
+}: ArtifactFloatingPanelProps) {
+  useDismissLayer(true, onClose, DISMISS_LEVEL.panel);
+  useFloatingSurface(panelRef);
+  return (
+    <section
+      ref={panelRef}
+      id={id}
+      tabIndex={-1}
+      aria-label={label}
+      aria-busy={busy ? true : undefined}
+      data-artifact-floating-panel=""
+      className={FLOATING}
+      onBlur={onBlur}
+    >
+      <PanelHeader title={title} detail={detail} onClose={onClose} />
+      <div
+        ref={bodyRef}
+        className="mr-[-14px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-[14px]"
+        onScroll={onBodyScroll}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
 
 export type ArtifactPanelProps = {
   id: string;
@@ -56,23 +181,7 @@ export function ArtifactPanel({
       className={PANEL}
       onBlur={onBlur}
     >
-      <div className="mr-[-6px] flex h-11 items-center gap-0.5">
-        <div className="min-w-0 flex-1">
-          <h2 className="m-0 truncate text-[15px] font-semibold">{title}</h2>
-          {detail === undefined ? null : <p className="m-0 truncate font-mono text-[11px] text-fg-subtle">{detail}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {actions}
-          <ToolbarButton
-            label="Close"
-            icon="x"
-            shortcut="Esc"
-            tooltipAlign="end"
-            onClick={onClose}
-            className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-          />
-        </div>
-      </div>
+      <PanelHeader title={title} detail={detail} actions={actions} onClose={onClose} />
       {children}
     </aside>
   );

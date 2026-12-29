@@ -29,6 +29,9 @@ export const interiorWriteNoticeOf = (code: string | null): string => {
   return "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version.";
 };
 
+export const interiorNamedNoticeOf = (name: string | null, notice: string): string =>
+  name === null ? notice : `${name}: ${notice}`;
+
 export type InteriorWriteBody = {
   readonly ops: readonly ArtboardOp[];
   readonly htmlDigest: string;
