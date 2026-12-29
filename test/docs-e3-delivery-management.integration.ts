@@ -44,20 +44,8 @@ let other: Account;
 let origin = "";
 let sharingAuth: ReturnType<typeof createAuth>;
 
-const rejectedTabRead = () => {
-  const failure = new Error("document tabs read failed");
-  const chain: {
-    where: () => typeof chain;
-    orderBy: () => typeof chain;
-    limit: () => typeof chain;
-    then: (resolve: (value: never) => void, reject: (error: Error) => void) => void;
-  } = {
-    where: () => chain,
-    orderBy: () => chain,
-    limit: () => chain,
-    then: (_resolve, reject) => reject(failure),
-  };
-  return chain;
+const rejectedTabRead = (): never => {
+  throw new Error("document tabs read failed");
 };
 
 const failingTabsDatabase = (base: Database): Database => ({
