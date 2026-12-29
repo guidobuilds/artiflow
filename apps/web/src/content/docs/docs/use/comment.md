@@ -28,6 +28,8 @@ In a Doc, `Enter` starts a new line and `Ctrl+Enter`, or `Cmd+Enter` on a Mac, s
 2. Type part of the name and choose the person. They get a notification when you send the comment.
 3. To make one person responsible, choose **Unassigned** and pick them. You can change this later in the thread.
 
+![The comments panel of a Doc. The new comment says which text it is about, and typing @no lists Noah Vidal and Nora Ellis.](../../../../assets/docs/doc-comments.png)
+
 You can choose the owner and everyone the Doc is shared with. Anyone who can open the comments can see those names. Mentioning or assigning a person does not give them more access.
 
 ## Reply and close
