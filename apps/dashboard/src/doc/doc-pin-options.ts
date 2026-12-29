@@ -22,5 +22,8 @@ export const docPinOptionsOf = (
       short: `version “${entry.name}”`,
     });
   }
-  return [{ value: DOC_CURRENT_VERSION, label: "Current version · latest saved content", short: "the current version" }, ...named];
+  return [
+    { value: DOC_CURRENT_VERSION, label: "Current version · latest saved content", short: "the current version" },
+    ...named,
+  ];
 };
