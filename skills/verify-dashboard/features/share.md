@@ -64,7 +64,8 @@ Preconditions:
 - **Customize and preview.** Choose `Create link`, then `Customize`. `Tabs shown`, `Content`,
   `Allow downloads`, `Show comments` and `Link name` appear. Choose `Pinned`: `Show comments` turns off
   and says `Not available on a pinned link`. Choose `Preview as recipient`: the dialog says in words what
-  people see and its `Recipient preview` frame shows it. `Back to link settings` returns to the same
+  people see and its `Recipient preview` frame shows it. When the preview includes comments, the sentence
+  adds `Comments load on the public page, not in this preview.` `Back to link settings` returns to the same
   button. `Use defaults` restores the defaults.
 - **Manage a link.** Choose `Open <link name>`. `Save changes` stays disabled until something differs,
   and is disabled again when the change is undone. Adding a tab asks for confirmation. Press Escape with

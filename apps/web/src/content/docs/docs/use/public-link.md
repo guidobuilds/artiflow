@@ -32,7 +32,7 @@ A new link shows the tab you have open, live, with downloads off and comments hi
 - **Show comments** lets people read the comments on a Page or Doc. It is not available on a pinned link.
 - **Link name** helps you tell your links apart.
 
-**Preview as recipient** shows you the result before you create the link.
+**Preview as recipient** shows you the result before you create the link. When the preview includes comments, it says they load on the public page, not in the preview.
 
 To send different people different settings, create one link for each. They are listed under **Public links**.
 

@@ -198,3 +198,23 @@ test("the preview sentence repeats the settings in words", () => {
     "This is what anyone with the link sees: pinned to version 4.",
   );
 });
+
+test("the preview says comments load on the public page only when comments are shown", () => {
+  const draft = { ...defaultLinkDraft("main"), comments: true };
+  assert.equal(
+    previewSentenceOf(draft, null, [], DOC),
+    "This is what anyone with the link sees: 1 tab, live with unpublished edits, downloads off, comments shown. Comments load on the public page, not in this preview.",
+  );
+  assert.equal(
+    previewSentenceOf({ ...draft, comments: false }, null, [], DOC),
+    "This is what anyone with the link sees: 1 tab, live with unpublished edits, downloads off.",
+  );
+  assert.equal(
+    previewSentenceOf({ ...draft, content: { mode: "version", versionId: "rev-1" } }, null, [], DOC),
+    "This is what anyone with the link sees: 1 tab, pinned to one version, downloads off.",
+  );
+  assert.equal(
+    previewSentenceOf(draft, null, [], CANVAS),
+    "This is what anyone with the link sees: the latest version.",
+  );
+});

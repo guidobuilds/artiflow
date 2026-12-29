@@ -446,12 +446,24 @@ test.describe("share", () => {
     await dialog.getByRole("button", { name: "Preview as recipient" }).click();
     const preview = page.getByRole("dialog", { name: "Preview as recipient" });
     await expect(preview.getByText("1 tab, live with unpublished edits, downloads off")).toBeVisible();
+    await expect(preview.getByText("Comments load on the public page, not in this preview.")).toHaveCount(0);
     await expect(preview.frameLocator("iframe").getByText("Public paragraph.")).toBeVisible();
     await expect(preview.frameLocator("iframe").getByText("Budget")).toHaveCount(0);
     await preview.frameLocator("iframe").getByText("Public paragraph.").click();
     await expect(preview).toBeVisible();
     await expect(page.locator("[data-share-view=create]")).toHaveCount(1);
     await preview.getByRole("button", { name: "Back to link settings" }).click();
+    await expect(page.getByRole("button", { name: "Preview as recipient" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Customize" }).click();
+    await dialog.getByRole("switch", { name: "Show comments" }).click();
+    await dialog.getByRole("button", { name: "Preview as recipient" }).click();
+    const commentsPreview = page.getByRole("dialog", { name: "Preview as recipient" });
+    await expect(
+      commentsPreview.getByText(
+        "1 tab, live with unpublished edits, downloads off, comments shown. Comments load on the public page, not in this preview.",
+      ),
+    ).toBeVisible();
+    await commentsPreview.getByRole("button", { name: "Back to link settings" }).click();
     await expect(page.getByRole("button", { name: "Preview as recipient" })).toBeFocused();
     const { links } = await (await page.request.get(`/api/artifacts/${id}/links`)).json();
     expect(links).toHaveLength(0);
@@ -897,6 +909,7 @@ test.describe("share", () => {
     await expect(composer).toHaveValue(/Nora Ellis/);
 
     const assign = panel.getByRole("combobox", { name: "Assign comment" });
+    await page.waitForTimeout(100);
     await assign.focus();
     await expect(assign).toBeFocused();
     await page.keyboard.press("ArrowDown");

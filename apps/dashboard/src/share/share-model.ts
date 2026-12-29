@@ -266,6 +266,7 @@ export const previewSentenceOf = (
   versions: readonly VersionOption[],
   can: LinkCapabilities,
 ): string => {
+  const comments = can.comments && draft.content.mode === "live" && draft.comments;
   const parts = [
     ...(can.tabs ? [tabCount(draft.tabs.length)] : []),
     draft.content.mode === "live"
@@ -274,9 +275,10 @@ export const previewSentenceOf = (
         : "the latest version"
       : `pinned to ${pinnedTarget(draft, link, versions)}`,
     ...(can.downloads ? [draft.downloads ? "downloads on" : "downloads off"] : []),
-    ...(can.comments && draft.content.mode === "live" && draft.comments ? ["comments shown"] : []),
+    ...(comments ? ["comments shown"] : []),
   ];
-  return `This is what anyone with the link sees: ${parts.join(", ")}.`;
+  const sentence = `This is what anyone with the link sees: ${parts.join(", ")}.`;
+  return comments ? `${sentence} Comments load on the public page, not in this preview.` : sentence;
 };
 
 export const previewSrcOf = ({
