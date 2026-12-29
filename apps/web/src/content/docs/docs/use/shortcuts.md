@@ -36,7 +36,7 @@ choose **Shortcuts** in the title menu to see what applies to you.
 | Bold, italic, underline           | Doc         | Ctrl or Cmd + B, I, U           |
 | Strikethrough                     | Doc         | Ctrl or Cmd + Shift + S         |
 | Code                              | Doc         | Ctrl or Cmd + E                 |
-| Add a link                        | Doc         | Ctrl or Cmd + K                 |
+| Add or edit a link                | Doc         | Ctrl or Cmd + K                 |
 | Bulleted, numbered or task list   | Doc         | Ctrl or Cmd + Shift + 8, 7 or 9 |
 | Find and replace                  | Doc         | Ctrl or Cmd + F                 |
 | Open the block menu               | Doc         | / at the start of a line        |

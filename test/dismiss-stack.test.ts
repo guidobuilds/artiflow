@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { createDismissStack, DISMISS_LEVEL } from "../apps/dashboard/src/components/ui/dismiss-stack.ts";
@@ -98,6 +99,14 @@ test("an unregistered layer is never closed again", () => {
   stack.dismissTop();
   assert.deepEqual(closed, ["selection"]);
   assert.equal(stack.size(), 1);
+});
+
+test("the link editor closes before an open comment draft on Escape", () => {
+  const panel = readFileSync(new URL("../apps/dashboard/src/doc/doc-link-panel.tsx", import.meta.url), "utf8");
+  const provider = /<FloatingDismissLevel\.Provider value=\{DISMISS_LEVEL\.(\w+)\}>/.exec(panel);
+  assert.ok(provider, "the link editor provides a floating dismiss level");
+  const level = provider[1] as keyof typeof DISMISS_LEVEL;
+  assert.ok(DISMISS_LEVEL[level] > DISMISS_LEVEL.commentField, `${String(level)} sits above an open comment draft`);
 });
 
 test("with nothing open escape passes through untouched", () => {

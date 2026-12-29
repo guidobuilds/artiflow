@@ -4,6 +4,7 @@ import {
   useState,
   type FocusEvent as ReactFocusEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
   type RefObject,
 } from "react";
 
@@ -61,6 +62,7 @@ export type DocToolbarProps = {
   onToggleTableData?: () => void;
   returnFocus?: RefObject<HTMLElement | null>;
   keepFocusOnPointerOpen?: boolean;
+  linkButtonRef?: Ref<HTMLButtonElement>;
 };
 
 export function DocToolbar({
@@ -81,6 +83,7 @@ export function DocToolbar({
   onInsert,
   returnFocus,
   keepFocusOnPointerOpen = false,
+  linkButtonRef,
   activeAlignment = null,
   alignmentDisabledReason,
   onAlign,
@@ -267,6 +270,7 @@ export function DocToolbar({
           </DropdownMenuItem>
         </DropdownMenu>
         <ToolbarButton
+          ref={linkButtonRef}
           label="Link"
           icon="link"
           shortcut="⌘K"

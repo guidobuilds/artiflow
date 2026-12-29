@@ -498,22 +498,30 @@ test(
         await placeCaretAtParagraphEnd(page, first);
         await page.keyboard.press("Shift+Home");
         await waitRangeSelection(page);
+        const closedLinkTop = await bodyTopOf(page);
         await page.keyboard.press(`${MOD}+k`);
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "visible", timeout: 5_000 });
-        const linkBarTop = await bodyTopOf(page);
+        assert.equal(await bodyTopOf(page), closedLinkTop, "opening the link editor keeps the document still");
         await page.locator("#doc-link-url").fill("not a url");
         await page.getByRole("button", { name: "Apply link" }).click();
         const linkError = page.locator("#doc-link-error");
         await linkError.waitFor({ state: "visible", timeout: 3_000 });
         assert.equal(await linkError.getAttribute("role"), "alert");
-        assert.equal((await linkError.textContent())?.includes("Enter a full URL, such as https://example.com."), true);
+        assert.equal(
+          (await linkError.textContent())?.includes("Enter a valid link or a section such as #getting-started."),
+          true,
+        );
         assert.equal(await page.locator("#doc-link-url").getAttribute("aria-invalid"), "true");
-        assert.equal(await page.locator("#doc-link-url").getAttribute("aria-describedby"), "doc-link-error");
-        assert.equal(await bodyTopOf(page), linkBarTop, "the URL error floats without pushing the document");
-        const errorPosition = await linkError.evaluate((node) => getComputedStyle(node).position);
-        assert.equal(errorPosition, "absolute");
+        assert.match((await page.locator("#doc-link-url").getAttribute("aria-describedby")) ?? "", /doc-link-error/);
+        assert.equal(await bodyTopOf(page), closedLinkTop, "the URL error keeps the document still");
         await page.getByRole("button", { name: "Cancel" }).click();
-        assert.equal(await bodyTopOf(page), baselineTop, "closing the link bar restores the baseline geometry");
+        await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(await bodyTopOf(page), closedLinkTop, "closing the link editor keeps the baseline geometry");
+        assert.equal(
+          await bodyTopOf(page),
+          baselineTop,
+          "closing the link editor restores the original baseline geometry",
+        );
       } finally {
         await context.close();
       }
