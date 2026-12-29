@@ -1,7 +1,7 @@
 import { useRef, type CSSProperties, type RefObject } from "react";
 
 import { ArtifactPopover } from "../components/chrome/artifact-popover.tsx";
-import { useKeyboardInset } from "../components/chrome/use-keyboard-inset.ts";
+import { useKeyboardViewport } from "../components/chrome/use-keyboard-inset.ts";
 import { Dialog, DialogContent, DialogFoot, DialogTitle } from "../components/ui/dialog.tsx";
 import { DISMISS_LEVEL } from "../components/ui/dismiss-stack.ts";
 import { ToolbarButton } from "../components/ui/toolbar.tsx";
@@ -81,10 +81,13 @@ export function ShareSession({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const share = useShare({ artifactId, title, kind, currentTabId, onClose, guard, rootRef, titleRef });
   const nested = share.view.name !== "root" && !share.accessLost;
-  const keyboardInset = useKeyboardInset(sheet);
+  const keyboardViewport = useKeyboardViewport(sheet);
   const keyboard: CSSProperties | undefined =
-    keyboardInset > 0
-      ? { bottom: keyboardInset, maxHeight: `min(92dvh, calc(100dvh - ${keyboardInset}px - 8px))` }
+    keyboardViewport.inset > 0
+      ? {
+          bottom: keyboardViewport.inset,
+          maxHeight: `min(92dvh, ${Math.max(0, keyboardViewport.height - 8)}px)`,
+        }
       : undefined;
   useDismissLayer(popover && nested, share.goBack, DISMISS_LEVEL.share);
 

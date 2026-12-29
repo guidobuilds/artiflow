@@ -612,6 +612,58 @@ test.describe("share", () => {
     await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
   });
 
+  test("on a phone a scrolled keyboard keeps the tall Share sheet inside the visible area", async ({
+    ownerPage: page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    const id = await createDoc(page, "Share keyboard scrolled");
+    await page.goto(`/edit/${id}`);
+    await page.getByRole("button", { name: /^Menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Share “/ });
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    const create = page.getByRole("dialog", { name: "Create public link" });
+    await create.getByRole("button", { name: "Customize" }).click();
+    await expect(create.getByRole("textbox", { name: "Link name" })).toBeVisible();
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => 400 });
+      Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => 120 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    const top = 120;
+    const bottom = top + 400;
+    const title = create.getByRole("heading", { name: "Create public link" });
+    await expect
+      .poll(async () => {
+        const box = await title.boundingBox();
+        return box === null ? Number.NEGATIVE_INFINITY : Math.round(box.y);
+      })
+      .toBeGreaterThanOrEqual(top);
+    const close = create.getByRole("button", { name: "Close" });
+    const footer = create.getByRole("button", { name: "Create link", exact: true });
+    for (const control of [title, close, footer]) {
+      const box = await control.boundingBox();
+      expect(box, "visible control").not.toBeNull();
+      expect(box!.y, "below the scrolled top").toBeGreaterThanOrEqual(top);
+      expect(box!.y + box!.height, "above the keyboard").toBeLessThanOrEqual(bottom);
+    }
+    const middle = await create.evaluate((node) => {
+      const scroller = Array.from(node.querySelectorAll("div")).find((child) => {
+        const style = getComputedStyle(child);
+        return (style.overflowY === "auto" || style.overflowY === "scroll") && child.scrollHeight > child.clientHeight;
+      });
+      if (scroller === undefined) return null;
+      scroller.scrollTop = 40;
+      const box = scroller.getBoundingClientRect();
+      return { scrollTop: scroller.scrollTop, top: box.top, bottom: box.bottom };
+    });
+    expect(middle, "the middle scrolls").not.toBeNull();
+    expect(middle!.scrollTop).toBeGreaterThan(0);
+    expect(middle!.top).toBeGreaterThanOrEqual(top);
+    expect(middle!.bottom).toBeLessThanOrEqual(bottom);
+  });
+
   test("resizing the window keeps the settings of a new link", async ({ ownerPage: page }) => {
     const id = await createDoc(page, "Share resize");
     const dialog = await openShare(page, id);
@@ -710,7 +762,9 @@ test.describe("share", () => {
     await expect(properties).toHaveCount(0);
   });
 
-  test("a comment draft and its panel survive opening and closing Share", async ({ ownerPage: page }) => {
+  test("a comment draft survives Escape through every Share view and still discards on its own", async ({
+    ownerPage: page,
+  }) => {
     const id = await createDoc(page, "Share comments draft");
     await openDoc(page, id);
     await startDocComment(page);
@@ -718,13 +772,51 @@ test.describe("share", () => {
     const panel = docPanel(page);
     await expect(panel).toContainText("On this text");
     await page.getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = share(page);
+    await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    const create = page.getByRole("dialog", { name: "Create public link" });
+    await create.getByRole("button", { name: "Customize" }).click();
+    await expect(create.getByRole("textbox", { name: "Link name" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(create.getByRole("button", { name: "Customize" })).toBeFocused();
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(docComposer(page)).toHaveValue("Keep this draft");
+    await page.keyboard.press("Escape");
+    await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(docComposer(page)).toHaveValue("Keep this draft");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(docComposer(page)).toHaveValue("Keep this draft");
+    await docComposer(page).focus();
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("alertdialog")).toContainText("Discard comment?");
+    await expect(panel.getByRole("button", { name: "Keep writing" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(docComposer(page)).toHaveValue("Keep this draft");
+    await expect(panel).toBeVisible();
+  });
+
+  test("on a phone a comment draft and its panel survive closing Share with Escape", async ({ ownerPage: page }) => {
+    await page.setViewportSize(PHONE);
+    const id = await createDoc(page, "Share phone comment draft");
+    await openDoc(page, id);
+    await startDocComment(page);
+    await page.keyboard.type("Phone draft");
+    const panel = docPanel(page);
+    await expect(panel).toContainText("On this text");
+    await page.getByRole("button", { name: /^Menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Share" }).click();
     const dialog = page.getByRole("dialog", { name: /^Share “/ });
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("alertdialog")).toHaveCount(0);
-    await expect(docComposer(page)).toHaveValue("Keep this draft");
+    await expect(docComposer(page)).toHaveValue("Phone draft");
   });
 
   test("the @ menu still opens after Share was used and closed", async ({ ownerPage: page }) => {
