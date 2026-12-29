@@ -909,9 +909,16 @@ test.describe("share", () => {
     await expect(composer).toHaveValue(/Nora Ellis/);
 
     const assign = panel.getByRole("combobox", { name: "Assign comment" });
-    await page.waitForTimeout(100);
-    await assign.focus();
-    await expect(assign).toBeFocused();
+    await expect(async () => {
+      await assign.focus();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+      await expect(assign).toBeFocused({ timeout: 200 });
+    }).toPass();
     await page.keyboard.press("ArrowDown");
     await expect(assign).toHaveAttribute("aria-expanded", "true");
     await expect(search).toBeFocused();
