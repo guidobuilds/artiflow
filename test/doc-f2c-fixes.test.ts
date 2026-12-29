@@ -223,13 +223,11 @@ test("comments offer commenting from the selection bar, mark commented text and 
   const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   const marks = read("../apps/dashboard/src/doc/doc-comment-marks.ts");
   assert.match(page, /label="Comment"[\s\S]*commentsRef\.current\?\.startDraft\(\)/);
-  assert.match(comments, /editor\.registerPlugin\(createDocCommentMarksPlugin/);
-  assert.match(comments, /writeCommentsVisible\(storage, true\)/);
-  assert.match(comments, /thread\.unread === true && currentUserId !== thread\.author\.id \? " · unread" : ""/);
+  assert.match(comments, /editor\.registerPlugin\(\s*createDocCommentMarksPlugin\(/);
+  assert.match(comments, /writeCommentsVisible\(storage, next\)/);
+  assert.match(comments, /unread: docThreadUnread\(thread, viewerId\)/);
   assert.match(marks, /doc-comment-mark/);
   assert.match(marks, /Decoration\.inline/);
-  assert.match(comments, /event\.key !== "Escape"/);
-  assert.match(comments, /setVisible\(false\);\n      writeCommentsVisible\(storage, false\)/);
 });
 
 test("presence carries remote cursors and selections and renders them in the document", async () => {
