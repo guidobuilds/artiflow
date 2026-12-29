@@ -860,7 +860,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
   app.post("/api/artifacts/:id/comments/:commentId/relink", (c) =>
     mutate<{ anchor: DocCommentAnchor }>(
       c,
-      async (client, { doc }, prepared) => {
+      async (client, { doc, userId }, prepared) => {
         if (!canComment(doc)) return c.json({ error: "forbidden" }, 403);
         const id = c.req.param("commentId");
         const row = await findComment(client, doc.id, id);
@@ -890,6 +890,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         );
         if (!added) return c.json({ error: "invalid_anchor" }, 400);
         await setCommentAnchorAndTab(client, id, validation.value, storedCommentTab(anchor.tabId));
+        await keepOwnRead(client, row, userId);
         return c.json({ id } satisfies CommentMutationResponse);
       },
       async ({ doc }) => {

@@ -789,6 +789,10 @@ test("a thread stays read for the person who reacts or assigns, and for people w
   assert.equal((await call(world, ownerId, "POST", `/${threadId}/read`)).status, 200);
   assert.equal((await call(world, ownerId, "POST", `/${threadId}/resolve`)).status, 200);
   assert.equal(await readFor(ownerId), true, "a person's own resolve is not new to them");
+
+  const attached = await call(world, ownerId, "POST", `/${threadId}/relink`, { anchor: textAnchor(19, 26, "palabra") });
+  assert.equal(attached.status, 200, await attached.clone().text());
+  assert.equal(await readFor(ownerId), true, "attaching a thread again is not new to the person who did it");
 });
 
 test("doc read permissions cannot be widened by mention or assignment", async () => {

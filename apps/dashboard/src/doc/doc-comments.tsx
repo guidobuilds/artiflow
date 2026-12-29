@@ -344,6 +344,26 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
       });
   };
 
+  const followLink = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    followLink.current = () => {
+      const { hash, pathname, search } = window.location;
+      const id = linkedDocThread(hash);
+      if (id === null) return;
+      if (LEGACY_HASH.test(hash))
+        window.history.replaceState(window.history.state, "", `${pathname}${search}${formatThreadHash(id)}`);
+      show(true);
+      if (id === activeId) return;
+      activate(id);
+      refetch();
+    };
+  });
+  useEffect(() => {
+    const onHashChange = () => followLink.current();
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
   const pickImageRegion = (region: NonNullable<DocCommentAnchor["region"]>): void => {
     if (draft === null || draft.anchor.targetKind !== "image") return;
     const context = docImageRegionAnchor({ state, tabId, nodeId: draft.anchor.nodeId, region });

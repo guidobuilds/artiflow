@@ -118,10 +118,7 @@ export async function anchoredComments(db: Query, artifactId: string) {
 }
 
 export async function setCommentAnchor(db: Query, commentId: string, anchor: AnyCommentAnchor) {
-  await db
-    .update(artifactComments)
-    .set({ anchor, updatedAt: sql`now()` })
-    .where(eq(artifactComments.id, commentId));
+  await db.update(artifactComments).set({ anchor }).where(eq(artifactComments.id, commentId));
 }
 
 export async function setCommentResolved(db: Query, commentId: string, resolved: boolean, resolvedBy?: string) {
