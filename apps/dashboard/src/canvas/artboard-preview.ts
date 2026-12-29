@@ -44,6 +44,9 @@ export const artboardPreviewKeyOf = (
   return JSON.stringify(parts);
 };
 
+export const artboardRequestKeyOf = (key: string | null, savedVersion: string | null): string | null =>
+  key === null || savedVersion === null ? key : JSON.stringify([key, savedVersion]);
+
 export type PreviewSchedule = { readonly applied: string | null; readonly restart: boolean };
 
 export const previewScheduleOf = (applied: string | null, incoming: string | null, held: boolean): PreviewSchedule => {

@@ -81,6 +81,7 @@ test("canvas shortcuts keep the reference order and only working keys", () => {
     "Previous / next frame ← / →",
     "Zoom out ⌘−",
     "Zoom in ⌘+",
+    "Properties I",
     "Fit to screen 1",
     "Zoom to selection ⇧ 2",
     "Zoom to 100% ⌘ 0",
@@ -98,7 +99,7 @@ test("canvas shortcuts keep the reference order and only working keys", () => {
     "F appears only inside Play",
   );
   const readOnly = labels("canvas", false);
-  assert.deepEqual(readOnly.slice(0, 3), ["Select V", "Move around H", "Play P"]);
+  assert.deepEqual(readOnly.slice(0, 3), ["Select V", "Move around H", "Properties I"]);
   assert.equal(
     readOnly.some((entry) => entry.startsWith("Add comment")),
     false,
@@ -126,7 +127,7 @@ test("canvas shortcuts keep the reference order and only working keys", () => {
     }),
   ).map((entry) => `${entry.label} ${entry.keys}`);
   assert.ok(commenter.includes("Add comment C"));
-  assert.deepEqual(commenter.slice(0, 4), ["Select V", "Move around H", "Add comment C", "Play P"]);
+  assert.deepEqual(commenter.slice(0, 5), ["Select V", "Move around H", "Properties I", "Add comment C", "Play P"]);
 });
 
 test("page shortcuts list reload, comment, zoom, play, full screen and close", () => {

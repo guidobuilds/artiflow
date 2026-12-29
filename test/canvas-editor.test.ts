@@ -1282,7 +1282,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /aria-label="Font size"/);
   assert.match(page, /aria-label="Font weight"/);
   assert.match(page, /aria-label="Text colour"/);
-  assert.match(page, /useState<string\[\]>\(\[\]\)/);
+  assert.match(page, /useState<CanvasSelection>\(NO_SELECTION\)/);
   assert.match(page, /selectNodesInRect\(frame/);
   assert.match(page, /MARQUEE_THRESHOLD/);
   assert.match(page, /moveNodes\(/);
@@ -1315,8 +1315,8 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   const css = dashboardCss();
   assert.match(css, /\.canvas-layer-row\b/);
   assert.doesNotMatch(css, /\.canvas-inspector\s*\{/, "the floating inspector rule is gone");
-  const inspector = source("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx");
-  assert.match(inspector, /<ArtifactPanel\b/, "the inspector is drawn by the shared panel");
+  const properties = source("../apps/dashboard/src/canvas/inspector/PropertiesPanel.tsx");
+  assert.match(properties, /<ArtifactFloatingPanel\b/, "Properties is drawn by the shared floating frame");
   assert.doesNotMatch(css, /canvas-inspector-open/, "opening the inspector never reflows the canvas");
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
@@ -1568,14 +1568,9 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     "the burst snapshots the scene before its first keystroke",
   );
   assert.match(page, /trackTextEdit\(\);\s*update\(updateTextNode\(/, "the inspector tracks a burst before it writes");
-  const inspector = between(page, 'label="Text properties"', "</InspectorPanel>");
+  assert.match(page, /onLeave=\{endTextEdit\}/, "focus leaving Properties closes the burst on the canvas screen");
   assert.match(
-    inspector,
-    /onBlurOutside=\{onEndEdit\}/,
-    "the inspector hands the burst boundary back to the canvas screen when focus leaves it",
-  );
-  assert.match(
-    between(page, "export function InspectorPanel(", "\n}\n"),
+    between(page, "export function PropertiesPanel(", "\n}\n"),
     /onBlur=\{/,
     "the panel watches focus leaving it",
   );
@@ -2034,14 +2029,11 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
   assert.match(page, /onInteriorReply=\{onInteriorReply\}/, "the card hands the hit-test replies back");
 });
 
-test("closing the inspector only lasts while the same thing stays selected", () => {
+test("nothing derives the visibility of Properties from the selection", () => {
   const page = canvasPage();
-  assert.match(
-    page,
-    /if \(inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor\) setInspectorClosedFor\(null\);/,
-    "a new target, or none, forgets that the inspector was closed",
-  );
-  assert.match(page, /const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;/);
+  assert.doesNotMatch(page, /inspectorClosedFor|inspectorShown|openInspector/);
+  assert.equal(page.match(/\.open\("inspector"\)/g)?.length, 1, "only the explicit toggle opens it");
+  assert.match(between(page, "const toggleProperties = useCallback(", "\n  }, ["), /panel\.open\("inspector"\)/);
 });
 
 test("arranging a selection reorders or deletes it in one scene and never touches unrelated nodes", () => {

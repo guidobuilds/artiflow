@@ -65,7 +65,10 @@ import { SceneComments, toggleSceneCommenting } from "./scene-comments.tsx";
 import { SceneCommentsPanel } from "./scene-comments-panel.tsx";
 import { useSceneComments } from "./hooks/useSceneComments.ts";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
-import { SelectionInspector } from "./inspector/SelectionInspector.tsx";
+import { PropertiesPanel } from "./inspector/PropertiesPanel.tsx";
+import { PropertiesToggle } from "./chrome/PropertiesToggle.tsx";
+import { propertiesTargetExists, propertiesTargetOf, propertiesVisibilityOf } from "./properties-target.ts";
+import { interiorReadNoticeOf } from "./interior-properties.ts";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
@@ -75,7 +78,7 @@ import { useCanvasToolShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { useCanvasPlayShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts";
 import { useAddressCentering } from "./hooks/useAddressCentering.ts";
 import { useCompareEntry } from "./hooks/useCompareEntry.ts";
-import { useInspectorFocus } from "./hooks/useInspectorFocus.ts";
+import { usePropertiesFocus } from "./hooks/usePropertiesFocus.ts";
 import { useInteractionFocus } from "./hooks/useInteractionFocus.ts";
 import { usePickingEntry } from "./hooks/usePickingEntry.ts";
 import { usePlayMode } from "./hooks/usePlayMode.ts";
@@ -99,6 +102,7 @@ const noopHistory = (): void => {};
 
 export type CanvasWorkspaceEditing = {
   readonly suppressedReload: (frame: SceneFrame) => boolean;
+  readonly savedVersion: (frameId: string) => string | null;
 };
 
 export type CanvasWorkspaceProps = {
@@ -224,8 +228,6 @@ export function CanvasWorkspace({
     setSelected,
     artboardSelected,
     setArtboardSelected,
-    inspectorClosedFor,
-    setInspectorClosedFor,
     marquee,
     setMarquee,
     interaction,
@@ -385,9 +387,8 @@ export function CanvasWorkspace({
     (nextRevision: string | null) => {
       setSelected([]);
       setArtboardSelected(null);
-      setInspectorClosedFor(null);
       setInteraction(null);
-      if (panel.panel === "inspector" || panel.panel === "history") panel.close();
+      if (panel.panel === "history") panel.close();
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
@@ -395,7 +396,7 @@ export function CanvasWorkspace({
         resetScroll: false,
       });
     },
-    [artifactId, keptSearch, navigate, panel, setArtboardSelected, setInspectorClosedFor, setInteraction, setSelected],
+    [artifactId, keptSearch, navigate, panel, setArtboardSelected, setInteraction, setSelected],
   );
   const history = useVersionHistory(artifactId);
   const currentVersionId = history.versions[0]?.id ?? null;
@@ -458,40 +459,68 @@ export function CanvasWorkspace({
     stepPresent,
     restartPlay,
   } = usePlayMode({ route, playing, scene, pages, artifactId, navigate, keptSearch });
-  const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
-  const multiSelected = selected.length > 1;
-  const frameOwnsSelection = frame !== null && selected.every((id) => locateNode(scene, id)?.frame?.id === frame.id);
-  const selectionTitle = frameOwnsSelection && frame !== null ? frame.name : "Selection";
-  const inspectorTarget = multiSelected
-    ? `selection:${selected.join(",")}`
-    : selectedNode?.type === "text"
-      ? `text:${selectedNode.id}`
-      : selectedNode?.type === "path"
-        ? `path:${selectedNode.id}`
-        : selectedNode !== null
-          ? `selection:${selectedNode.id}`
-          : interiorSelectedBox !== null && interiorAppearanceNode !== null
-            ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
-            : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
-              ? `artboard:${interior.artboardFrame.id}`
-              : null;
-  if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
-  const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
-  const { forgetInspectorTarget, closeInspector, selectArtboardFromHeader } = useInspectorFocus({
-    route,
-    comparing,
-    interaction,
-    inspectorTarget,
-    inspectorShown,
-    inspectorClosedFor,
-    setInspectorClosedFor,
-    panel,
-    freezeView,
-    stage,
-    selectArtboard,
-  });
   const commentDraftOpen = sceneComments.draft !== null || sceneComments.interiorComposing;
+  const element = interiorSelection !== null && interiorSelection.frameId === frame?.id ? interiorSelection : null;
+  const elementRead =
+    element === null
+      ? "ready"
+      : interior.interiorSnapshot !== null && interior.interiorSnapshotFrame === element.frameId
+        ? (edits?.interiorAppearanceNode ?? null) !== null
+          ? "ready"
+          : interior.interiorReading
+            ? "reading"
+            : "missing"
+        : interior.interiorReadFailure !== null && interior.interiorReadFailure.frameId === element.frameId
+          ? "missing"
+          : "reading";
+  const propertiesTarget = propertiesTargetOf({
+    scene,
+    frames,
+    notes: visibleNotes,
+    selected,
+    element,
+    elementRead,
+    artboardSelected,
+  });
+  const properties = propertiesVisibilityOf(panel.panel, {
+    playing,
+    comparing,
+    interacting: interaction !== null,
+    commenting: sceneComments.selecting || commentDraftOpen,
+  });
+  const propertiesPanelRef = useRef<HTMLElement | null>(null);
+  const propertiesToggleRef = useRef<HTMLButtonElement | null>(null);
+  const lastTarget = useRef(propertiesTarget);
+  const targetGone = !propertiesTargetExists(scene, lastTarget.current);
+  const { closeProperties, focusCanvas } = usePropertiesFocus({
+    contentKey: `${propertiesTarget.key}:${propertiesTarget.kind === "element" ? propertiesTarget.state : ""}:${sceneWrites}`,
+    targetGone,
+    panelRef: propertiesPanelRef,
+    toggleRef: propertiesToggleRef,
+    stage,
+    close: panel.close,
+  });
+  const { propertyEdits } = interior;
+  useLayoutEffect(() => {
+    lastTarget.current = propertiesTarget;
+  });
+  useLayoutEffect(
+    () => () => {
+      propertyEdits.flush();
+    },
+    [propertiesTarget.key, properties.visible, propertyEdits],
+  );
+  const propertiesEnabled = properties.control.kind === "enabled";
+  const toggleProperties = useCallback(() => {
+    if (!propertiesEnabled) return;
+    if (panel.panel === "inspector") closeProperties();
+    else panel.open("inspector");
+  }, [closeProperties, panel, propertiesEnabled]);
+  const removeFromProperties = useCallback(() => {
+    removeSelected();
+    focusCanvas();
+  }, [focusCanvas, removeSelected]);
   const shownTopControls = useMemo<ArtifactControls>(() => {
     if (!commentDraftOpen) return topControls;
     const draftBlocked = (control: ArtifactControls["play"]): ControlState =>
@@ -523,7 +552,6 @@ export function CanvasWorkspace({
     interior,
     showFrame,
     setArtboardSelected,
-    setInspectorClosedFor,
     panel,
     frames,
     artboardView,
@@ -535,9 +563,6 @@ export function CanvasWorkspace({
     clearInteriorSelection,
     setSelected,
     setArtboardSelected,
-    setInspectorClosedFor,
-    forgetInspectorTarget,
-    panel,
   });
   useDismissLayer(
     route.revision !== null,
@@ -610,6 +635,7 @@ export function CanvasWorkspace({
     add,
     toggleComment: () => toggleSceneCommenting(sceneComments),
     play,
+    toggleProperties,
     textEditing: interior.interiorText !== null,
   });
   const playBarItems = useMemo(
@@ -654,7 +680,8 @@ export function CanvasWorkspace({
   });
   const compareTarget = comparing ? { revisionId: route.revision!, compareId: route.compare! } : null;
   const designChrome = route.view === "canvas" && compareTarget === null;
-  const sheetCovered = panel.panel !== null && narrowPanelViewport();
+  const docked = panel.panel !== null && panel.panel !== "inspector";
+  const sheetCovered = (docked || properties.visible) && narrowPanelViewport();
   const cover = (node: ReactNode) => <div inert={sheetCovered ? true : undefined}>{node}</div>;
   const writeReason = canvasLockedReason(topControls.edit, controls.editLocked);
   const pickNotice = canvasPickNoticeShownOf({
@@ -729,42 +756,6 @@ export function CanvasWorkspace({
   const panelNode =
     panel.panel === "comments" ? (
       <SceneCommentsPanel />
-    ) : panel.panel === "inspector" && inspectorShown ? (
-      inspectorTarget.startsWith("selection:") ? (
-        <SelectionInspector
-          title={selectionTitle}
-          count={selected.length}
-          control={canvasArrangeOf(topControls.arrange, controls.editLocked)}
-          onBringToFront={bringSelectedToFront}
-          onSendToBack={sendSelectedToBack}
-          onDelete={removeSelected}
-          onClose={closeInspector}
-        />
-      ) : (
-        <CanvasInspector
-          inspectorShown={inspectorShown}
-          selectedNode={selectedNode}
-          readOnly={!sceneWrites}
-          trackTextEdit={trackTextEdit}
-          update={update}
-          session={session}
-          scene={scene}
-          endTextEdit={endTextEdit}
-          removeSelected={removeSelected}
-          closeInspector={closeInspector}
-          page={page}
-          pages={pages}
-          toggleFrameLock={toggleFrameLock}
-          assignSelectionToPage={assignSelectionToPage}
-          interior={interior}
-          edits={edits}
-          arrange={arrangeControl}
-          download={downloadControl}
-          runInteriorExport={runInteriorExport.runInteriorExport}
-          onPlay={enterPlay}
-          revisionId={route.revision}
-        />
-      )
     ) : panel.panel === "history" ? (
       <VersionHistoryPanel
         versions={history.versions}
@@ -800,6 +791,49 @@ export function CanvasWorkspace({
         onClose={() => panel.close()}
       />
     ) : null;
+  const propertiesToggle = designChrome ? (
+    <PropertiesToggle
+      control={properties.control}
+      pressed={properties.visible}
+      onToggle={toggleProperties}
+      buttonRef={propertiesToggleRef}
+    />
+  ) : null;
+  const elementText = edits?.interiorAppearanceNode?.text.trim() ?? "";
+  const propertiesPanel = properties.visible ? (
+    <PropertiesPanel
+      target={propertiesTarget}
+      detail={propertiesTarget.kind === "element" && elementText !== "" ? elementText.slice(0, 48) : undefined}
+      readError={interiorReadNoticeOf(interior.interiorReadFailure?.reason ?? null)}
+      reason={sceneWrites ? null : (writeReason ?? CANVAS_LOCKED_REASON)}
+      panelRef={propertiesPanelRef}
+      onClose={closeProperties}
+      onLeave={endTextEdit}
+    >
+      <CanvasInspector
+        target={propertiesTarget}
+        readOnly={!sceneWrites}
+        trackTextEdit={trackTextEdit}
+        update={update}
+        session={session}
+        scene={scene}
+        removeSelected={removeFromProperties}
+        pageId={page?.id ?? ""}
+        pages={pages}
+        toggleFrameLock={toggleFrameLock}
+        assignSelectionToPage={assignSelectionToPage}
+        bringToFront={bringSelectedToFront}
+        sendToBack={sendSelectedToBack}
+        interior={interior}
+        edits={edits}
+        arrange={arrangeControl}
+        download={downloadControl}
+        runInteriorExport={runInteriorExport.runInteriorExport}
+        onPlay={enterPlay}
+        revisionId={route.revision}
+      />
+    </PropertiesPanel>
+  ) : null;
   const layers =
     layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
       <LayersPanel
@@ -850,6 +884,8 @@ export function CanvasWorkspace({
           />
         }
         panel={panelNode}
+        corner={propertiesToggle}
+        floating={propertiesPanel}
         tools={
           playing && presentFrame !== null
             ? cover(<ActionBar label="Tools" items={playBarItems} placement="float" />)
@@ -919,7 +955,7 @@ export function CanvasWorkspace({
                   fitBox={fitBox}
                   selectionBox={zoomSelectionBox}
                   control={topControls.zoom}
-                  onlyPercentage={panel.panel !== null}
+                  onlyPercentage={docked}
                   shortcutsEnabled={route.view === "canvas" && interaction === null}
                 />,
               )
@@ -976,7 +1012,7 @@ export function CanvasWorkspace({
               writeReason={writeReason}
               onPresent={enterPlay}
               toggleInteraction={toggleInteraction}
-              selectArtboard={selectArtboardFromHeader}
+              selectArtboard={selectArtboard}
               topControls={shownTopControls}
               nodeMarkup={nodeMarkup}
               artifactId={artifactId}
@@ -986,6 +1022,7 @@ export function CanvasWorkspace({
               edits={edits}
               systemSignature={systemSignature}
               suppressedReload={editing?.suppressedReload}
+              savedVersion={editing?.savedVersion}
               publishedArtboards={publishedArtboards}
               publishedRevision={publishedRevisionId}
               liveShareable={liveShareable}

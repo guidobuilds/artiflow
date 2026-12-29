@@ -26,6 +26,7 @@ export function useCanvasToolShortcuts({
   add,
   toggleComment,
   play,
+  toggleProperties,
   textEditing,
 }: {
   enabled: boolean;
@@ -36,6 +37,7 @@ export function useCanvasToolShortcuts({
   add: (node: "text" | "rect") => void;
   toggleComment: () => void;
   play: () => void;
+  toggleProperties: () => void;
   textEditing: boolean;
 }) {
   useDismissLayer(enabled && tool !== "select", () => onTool("select"), DISMISS_LEVEL.tool);
@@ -50,11 +52,12 @@ export function useCanvasToolShortcuts({
       if (action.kind === "tool") onTool(action.tool);
       else if (action.kind === "add") add(action.node);
       else if (action.kind === "comment") toggleComment();
+      else if (action.kind === "properties") toggleProperties();
       else play();
     };
     window.addEventListener("keydown", onToolKey);
     return () => window.removeEventListener("keydown", onToolKey);
-  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, textEditing]);
+  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, toggleProperties, textEditing]);
 }
 
 export function useCanvasShortcuts({

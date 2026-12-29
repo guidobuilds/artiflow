@@ -22,7 +22,6 @@ export function useInteractionFocus({
   interior,
   showFrame,
   setArtboardSelected,
-  setInspectorClosedFor,
   panel,
   frames,
   artboardView,
@@ -38,7 +37,6 @@ export function useInteractionFocus({
   interior: InteriorSession;
   showFrame: ReturnType<typeof useSceneActions>["showFrame"];
   setArtboardSelected: CanvasView["setArtboardSelected"];
-  setInspectorClosedFor: CanvasView["setInspectorClosedFor"];
   panel: ArtifactPanelController;
   frames: readonly SceneFrame[];
   artboardView: { readonly frameId: string | null; readonly pageId: string | null };
@@ -59,8 +57,7 @@ export function useInteractionFocus({
     interior.stopInteriorText();
     showFrame(frameId);
     setArtboardSelected(null);
-    setInspectorClosedFor(null);
-    if (panel.panel !== null) panel.close();
+    if (panel.panel !== null && panel.panel !== "inspector") panel.close();
     const target = frames.find((entry) => entry.id === frameId) ?? null;
     setInteraction((current) => interactionToggle(current, { frameId, pageId: target?.page ?? artboardView.pageId }));
   };

@@ -19,12 +19,16 @@ pages or choose **Add page**.
 
 ## Change something
 
-1. Click a screen name to select the screen, then click inside it to select an element. A panel opens
-   with its settings.
-2. Change what you need in that panel: **Text**, **Size**, **Layout** or **Appearance**.
+1. Click a screen name to select the screen, then click inside it to select an element.
+2. Choose **Properties** at the top right of the canvas, or press I, to see its settings. Change what
+   you need: **Text**, **Size**, **Layout** or **Appearance**.
 3. To retype text where it sits, double-click it. A small bar lets you change weight, color, links,
    lists and alignment.
 4. Use the bar next to the selection to insert a piece, duplicate it or delete it.
+
+**Properties** stays open and follows what you select until you close it. It is closed each time you
+open a Design. A value you typed is saved on the element where you typed it, even if you select
+something else before pressing Enter.
 
 Your changes save and publish on their own. Open the status button in the top bar to check. If it
 reads **Saved and published**, everyone with access sees your version. If it reads **Couldn't save**,
@@ -45,7 +49,8 @@ the screens share, and to reuse saved pieces on other screens.
 
 ## Download a picture
 
-Select a screen or an element, then use **Export** in the panel and choose **Download PNG**.
+Select a screen or an element, open **Properties**, then go to **Export** and choose **Download
+PNG**.
 
 ## Ask your agent instead
 

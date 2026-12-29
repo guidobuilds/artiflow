@@ -29,6 +29,8 @@ import { interiorChannel, interiorChannelHoldsEdits, interiorRetryAllowed } from
 
 export type { InteriorWriteStatus } from "../interior-write.ts";
 
+export type SavedArtboardVersion = string | "saving" | null;
+
 type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
 
 const UNCONFIRMED_NOTICE =
@@ -100,6 +102,7 @@ export function useInteriorWrites({
   frameOfRef.current = frameOf;
   const transport = useRef<InteriorWriteTransport | null>(null);
   const boundDigests = useRef(new Map<string, string>());
+  const unboundName = useRef<string | null>(null);
   const picking = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
@@ -256,7 +259,7 @@ export function useInteriorWrites({
     return frameRef.current?.id === frameId ? frameRef.current : null;
   }, []);
   const enqueue = useCallback(
-    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string) => {
+    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string, name?: string) => {
       const target = frameFor(frameId);
       if (!interiorFrameWritable(target) || ops.length === 0) return;
       if (channel.failed === null && !channel.paused) publishStatus("saving", null);
@@ -266,6 +269,7 @@ export function useInteriorWrites({
         const resolved = await resolveDigest(opened.id);
         const digest = interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved);
         if (digest === null) {
+          unboundName.current = name ?? null;
           publishStatus("error", "unconfirmed");
           return;
         }
@@ -281,6 +285,7 @@ export function useInteriorWrites({
             baseSeq: session.current?.state.seq ?? 0,
             baseDigest,
             from,
+            ...(name === undefined ? {} : { name }),
           });
         }
         void drain();
@@ -378,10 +383,17 @@ export function useInteriorWrites({
     [written],
   );
 
+  const savedVersion = (frameId: string): SavedArtboardVersion => {
+    if (channel.failed === null && channel.batches.some((batch) => batch.frameId === frameId)) return "saving";
+    return written.get(frameId)?.to ?? null;
+  };
+
   return {
     status,
     code,
     notice,
+    savedVersion,
+    failedName: channel.failed === null ? unboundName.current : (channel.failed.name ?? null),
     written,
     suppressed,
     holdsEdits: interiorChannelHoldsEdits(channel),

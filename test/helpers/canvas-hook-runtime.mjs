@@ -1,5 +1,6 @@
 let current = null;
 const pending = [];
+const layoutPending = [];
 
 const sameDeps = (left, right) => {
   if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
@@ -7,6 +8,7 @@ const sameDeps = (left, right) => {
 };
 
 const flush = () => {
+  while (layoutPending.length > 0) layoutPending.shift()();
   while (pending.length > 0) pending.shift()();
 };
 
@@ -100,12 +102,12 @@ export function useMemo(fn, deps) {
   return cell.value;
 }
 
-export function useEffect(effect, deps) {
+const schedule = (queue, effect, deps) => {
   const cell = slot();
   if (cell.ready && sameDeps(cell.deps, deps)) return;
   cell.deps = deps;
   cell.ready = true;
-  pending.push(() => {
+  queue.push(() => {
     if (typeof cell.cleanup === "function") {
       const cleanup = cell.cleanup;
       cell.cleanup = undefined;
@@ -114,8 +116,16 @@ export function useEffect(effect, deps) {
     const next = effect();
     cell.cleanup = typeof next === "function" ? next : undefined;
   });
-}
+};
+
+export const useEffect = (effect, deps) => schedule(pending, effect, deps);
+
+export const useLayoutEffect = (effect, deps) => schedule(layoutPending, effect, deps);
+
+export const createContext = (value) => ({ Provider: () => null, value });
+
+export const useContext = (context) => context.value;
 
 export const createElement = () => null;
 
-export default { useState, useRef, useCallback, useMemo, useEffect, createElement };
+export default { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect, createElement };

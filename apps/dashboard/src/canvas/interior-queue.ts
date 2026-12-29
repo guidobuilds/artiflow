@@ -52,4 +52,5 @@ export type InteriorBatch = {
   baseSeq: number;
   baseDigest: string;
   from: string;
+  name?: string;
 };
