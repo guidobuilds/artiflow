@@ -178,8 +178,8 @@ function SelectControl<V extends string>({
   const baseId = useId().replace(/:/g, "");
   const listId = `${baseId}-listbox`;
   const narrow = useNarrowSelect();
-  const keyboardInset = useKeyboardInset();
   const [open, setOpen] = useState(false);
+  const keyboardInset = useKeyboardInset(focusSearchOnOpen && narrow && open);
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -756,7 +756,12 @@ function SelectControl<V extends string>({
             "top-auto bottom-0 z-[55] max-h-[70dvh] w-full max-w-none gap-0 rounded-none rounded-t-[14px] rounded-b-none border-0 border-t border-line-strong bg-bg-raised p-0 pb-[env(safe-area-inset-bottom)] shadow-pop",
           )}
           {...(focusSearchOnOpen && keyboardInset > 0
-            ? { style: { bottom: keyboardInset, maxHeight: `calc(100dvh - ${keyboardInset}px - 12px)` } }
+            ? {
+                style: {
+                  bottom: keyboardInset,
+                  maxHeight: `min(70dvh, calc(100dvh - ${keyboardInset}px - 12px))`,
+                },
+              }
             : {})}
           onOpenAutoFocus={(event) => {
             event.preventDefault();

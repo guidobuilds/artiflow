@@ -515,6 +515,47 @@ test("on a phone a select without the prop still focuses its list in the sheet",
   await expect(dialog.getByRole("listbox", { name: "Sort artifacts" })).toBeFocused();
 });
 
+test("on a phone a select without the prop adds no visualViewport listener and keeps its sheet style", async ({
+  ownerPage: page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await newDoc(page, "Phone sort listener");
+  await page.evaluate(() => {
+    const target = window as unknown as { __visualViewportAdds: string[] };
+    target.__visualViewportAdds = [];
+    const viewport = window.visualViewport;
+    if (viewport === null || viewport === undefined) return;
+    const original = EventTarget.prototype.addEventListener;
+    viewport.addEventListener = function (
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      if (type === "resize" || type === "scroll") target.__visualViewportAdds.push(type);
+      original.call(viewport, type, listener, options);
+    } as typeof viewport.addEventListener;
+  });
+  await page.getByRole("combobox", { name: "Sort artifacts" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sort artifacts" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("listbox", { name: "Sort artifacts" })).toBeFocused();
+  const adds = () =>
+    page.evaluate(() => (window as unknown as { __visualViewportAdds: string[] }).__visualViewportAdds);
+  expect(await adds()).toEqual([]);
+  const beforeStyle = await dialog.getAttribute("style");
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  await page.waitForTimeout(100);
+  expect(await adds()).toEqual([]);
+  expect(await dialog.getAttribute("style")).toBe(beforeStyle);
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeGreaterThan(500);
+});
+
 test("typing an at sign in the composer and in the body keeps focus in the text", async ({ ownerPage: page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const id = await newDoc(page, "At sign focus");

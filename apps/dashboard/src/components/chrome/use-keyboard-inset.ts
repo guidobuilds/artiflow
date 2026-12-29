@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 
 import { keyboardInsetOf } from "./artifact-panel.tsx";
 
-export function useKeyboardInset(): number {
+export function useKeyboardInset(active = true): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
+    if (!active) {
+      setInset(0);
+      return;
+    }
     const viewport = window.visualViewport;
     if (viewport === null || viewport === undefined) return;
     const update = () => {
@@ -18,6 +22,6 @@ export function useKeyboardInset(): number {
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
     };
-  }, []);
-  return inset;
+  }, [active]);
+  return active ? inset : 0;
 }
