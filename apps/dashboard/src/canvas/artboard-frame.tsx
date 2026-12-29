@@ -14,6 +14,7 @@ import {
   ARTBOARD_PREVIEW_UNAVAILABLE,
   artboardPreviewExpectationOf,
   artboardPreviewKeyOf,
+  artboardRequestKeyOf,
   artboardPreviews,
   publishedArtboardPreviews,
   previewRetryDelayOf,
@@ -55,6 +56,7 @@ export function ArtboardCard({
   retainedChannel,
   onInteriorReply,
   suppressed = false,
+  savedVersion = null,
   interiorPicking = false,
   viewportWidth,
   published = false,
@@ -76,6 +78,7 @@ export function ArtboardCard({
   retainedChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
+  savedVersion?: string | null;
   interiorPicking?: boolean;
   viewportWidth?: number;
   published?: boolean;
@@ -90,21 +93,27 @@ export function ArtboardCard({
   const pinnedRevision = published ? publishedRevision : null;
   const key = artboardPreviewKeyOf(designId, frame, systemSignature, pinnedRevision);
   const incomingKey = suppressed ? null : key;
-  const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
+  const [appliedKey, setAppliedKey] = useState<string | null>(key);
+  const [openedVersion, setOpenedVersion] = useState(savedVersion);
+  const waitingForSave = openedVersion === "saving";
+  useEffect(() => {
+    if (waitingForSave && savedVersion !== "saving") setOpenedVersion(savedVersion);
+  }, [savedVersion, waitingForSave]);
+  const requestKey = artboardRequestKeyOf(appliedKey, openedVersion);
   const expected = verifyPreview ? artboardPreviewExpectationOf(frame, liveDigest) : undefined;
   const expectedKey =
     expected === undefined ? "" : expected === null ? "missing" : (expected.htmlSha256 ?? expected.revisionId ?? "");
   const previews = published ? publishedArtboardPreviews : artboardPreviews;
   const previewQuery = useQuery({
-    queryKey: ["canvas", "artboard-preview", appliedKey, designId, frame.id, pinnedRevision, expectedKey],
+    queryKey: ["canvas", "artboard-preview", requestKey, designId, frame.id, pinnedRevision, expectedKey],
     queryFn: () => {
-      if (appliedKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
-      return previews.request(appliedKey, designId, frame.id, pinnedRevision, expected).then((next) => {
+      if (requestKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
+      return previews.request(requestKey, designId, frame.id, pinnedRevision, expected).then((next) => {
         if (next.status === "unavailable") throw PREVIEW_UNAVAILABLE;
         return next;
       });
     },
-    enabled: appliedKey !== null,
+    enabled: requestKey !== null && !waitingForSave,
     placeholderData: replaceWhileLoading ? undefined : keepPreviousData,
     retry: (failureCount) => previewRetryDelayOf(failureCount) !== null,
     retryDelay: (failureCount) => previewRetryDelayOf(failureCount) ?? 0,

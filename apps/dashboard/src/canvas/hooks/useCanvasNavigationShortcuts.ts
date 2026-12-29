@@ -31,6 +31,13 @@ export const shortcutBlocked = (target: EventTarget | null): boolean => {
   );
 };
 
+export const canvasFocused = (target: EventTarget | null): boolean => {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return true;
+  if (target === document.body || target.closest(".canvas-stage") !== null) return true;
+  if (target.closest("[data-artifact-bar], [data-artifact-floating-panel], aside") !== null) return false;
+  return target.closest("[data-artifact-frame]") !== null;
+};
+
 export function useCanvasPlayShortcuts({
   enabled,
   previous,

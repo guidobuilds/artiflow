@@ -12,7 +12,7 @@ import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canva
 import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { nudgeSelection, removeNode } from "../scene-api.ts";
-import { chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
+import { canvasFocused, chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
@@ -26,6 +26,7 @@ export function useCanvasToolShortcuts({
   add,
   toggleComment,
   play,
+  toggleProperties,
   textEditing,
 }: {
   enabled: boolean;
@@ -36,6 +37,7 @@ export function useCanvasToolShortcuts({
   add: (node: "text" | "rect") => void;
   toggleComment: () => void;
   play: () => void;
+  toggleProperties: () => void;
   textEditing: boolean;
 }) {
   useDismissLayer(enabled && tool !== "select", () => onTool("select"), DISMISS_LEVEL.tool);
@@ -46,15 +48,17 @@ export function useCanvasToolShortcuts({
       if (shortcutBlocked(event.target)) return;
       const action = canvasKeyActionOf(event, items, playEnabled);
       if (action === null) return;
+      if (action.kind === "properties" && !canvasFocused(event.target)) return;
       event.preventDefault();
       if (action.kind === "tool") onTool(action.tool);
       else if (action.kind === "add") add(action.node);
       else if (action.kind === "comment") toggleComment();
+      else if (action.kind === "properties") toggleProperties();
       else play();
     };
     window.addEventListener("keydown", onToolKey);
     return () => window.removeEventListener("keydown", onToolKey);
-  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, textEditing]);
+  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, toggleProperties, textEditing]);
 }
 
 export function useCanvasShortcuts({

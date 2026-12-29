@@ -22,6 +22,7 @@ choose **Shortcuts** in the title menu to see what applies to you.
 | Previous or next              |                         |                         | Left or Right arrow, Page Up or Down | Left or Right arrow     |
 | Zoom out or in                | Ctrl or Cmd with - or + | Ctrl or Cmd with - or + | Ctrl or Cmd with - or +              | Ctrl or Cmd with - or + |
 | Fit to screen                 | 1                       | 1                       | 1                                    | 1                       |
+| Open or close Properties      |                         |                         | I                                    |                         |
 | Reload the page               | R                       |                         |                                      |                         |
 | Restart from the first screen |                         |                         | R (in Play)                          |                         |
 | Close or exit                 | Esc                     | Esc                     | Esc                                  | Esc                     |

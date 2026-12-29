@@ -29,6 +29,13 @@ after(async () => {
 });
 
 const ArtifactPanel = panelModule.ArtifactPanel as ComponentType<Record<string, unknown>>;
+const ArtifactFloatingPanel = panelModule.ArtifactFloatingPanel as ComponentType<Record<string, unknown>>;
+const keyboardInsetOf = panelModule.keyboardInsetOf as (
+  layout: number,
+  visible: number,
+  offset: number,
+  scale?: number,
+) => number;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 
 const renderPanel = (patch: Record<string, unknown> = {}) =>
@@ -58,12 +65,38 @@ test("ArtifactPanel draws its labelled aside, title, head action and close contr
   assert.match(html, /panel-body/);
   const labelled = renderPanel({ label: "Text properties", title: "Text" });
   assert.match(labelled, /aria-label="Text properties"/);
-  const inspector = readFileSync(
-    new URL("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx", import.meta.url),
-    "utf8",
+});
+
+test("ArtifactFloatingPanel is a labelled region with a fixed head and one scrolling body, not a dialog", () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(ArtifactFloatingPanel, {
+        id: "canvas-properties",
+        label: "Properties",
+        title: "Orders",
+        panelRef: { current: null },
+        onClose: () => {},
+        children: createElement("p", null, "panel-body"),
+      }),
+    ),
   );
-  assert.match(inspector, /label=\{label\}/);
-  assert.equal(inspector.includes("aria-label={label}"), false, "the inner wrapper has no unannounced label");
+  assert.match(html, /^<section[^>]*id="canvas-properties"/);
+  assert.match(html, /<section[^>]*tabindex="-1"[^>]*aria-label="Properties"/i);
+  assert.doesNotMatch(html, /role="dialog"|aria-modal/);
+  assert.match(html, /<h2[^>]*>Orders<\/h2>/);
+  assert.ok(html.indexOf('aria-label="Close"') < html.indexOf("overflow-y-auto"), "Close stays out of the scroller");
+  assert.ok(html.indexOf("overflow-y-auto") < html.indexOf("panel-body"));
+  assert.match(html, /motion-reduce:animate-none/);
+});
+
+test("the on-screen keyboard inset is only what the keyboard hides", () => {
+  assert.equal(keyboardInsetOf(844, 844, 0), 0);
+  assert.equal(keyboardInsetOf(844, 508, 0), 336);
+  assert.equal(keyboardInsetOf(844, 508, 100), 236, "a scrolled visual viewport hides less");
+  assert.equal(keyboardInsetOf(844, 400, 0, 2), 0, "a pinch zoom is not a keyboard");
+  assert.equal(keyboardInsetOf(844, 900, 0), 0);
 });
 
 test("ArtifactPanel exposes the panel position and its narrow container rules", () => {

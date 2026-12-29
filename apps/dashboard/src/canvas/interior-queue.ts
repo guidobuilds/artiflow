@@ -15,6 +15,9 @@ export const interiorWriteDigestOf = (written: string | null, bound: string | nu
 
 export const INTERIOR_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move"];
 
+export const interiorStructural = (ops: readonly ArtboardOp[]): boolean =>
+  ops.some((op) => INTERIOR_STRUCTURAL_OPS.includes(op.kind));
+
 export type InteriorWrittenFrame = { readonly from: string; readonly to: string };
 
 export const interiorChunksOf = (ops: readonly ArtboardOp[]): (readonly ArtboardOp[])[] => {
@@ -52,4 +55,21 @@ export type InteriorBatch = {
   baseSeq: number;
   baseDigest: string;
   from: string;
+  name?: string;
+};
+
+export const interiorRemovedBatches = (input: {
+  readonly failed: InteriorBatch;
+  readonly batches: readonly InteriorBatch[];
+  readonly removed: (nodeId: string) => boolean;
+}): ReadonlySet<string> => {
+  const { failed, batches, removed } = input;
+  const dropped = new Set<string>();
+  const queued = [failed, ...batches.filter((batch) => batch.opId !== failed.opId)];
+  for (const batch of queued) {
+    if (batch.frameId !== failed.frameId) continue;
+    if (batch.ops.every((op) => "nodeId" in op && removed(op.nodeId))) dropped.add(batch.opId);
+    if (interiorStructural(batch.ops)) break;
+  }
+  return dropped;
 };

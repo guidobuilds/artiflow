@@ -14,6 +14,8 @@ the top bar.
 - `canvas-zoom` changes the zoom level from the zoom controls and reports it in the level button.
 - `canvas-move` moves an artboard by dragging its header and saves the new position.
 - `canvas-undo` reverts the last edit from the Undo button or `Ctrl+Z`, and `Redo` reapplies it.
+- `canvas-properties` opens and closes the floating Properties panel; it starts closed and follows the
+  selection while it is open.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
 - `canvas-system` opens the Design system panel from the utilities toolbar.
 - `canvas-agent-announcement` blinks the frame an agent announced it is about to edit and shows the Agent cursor, with no prose label.
@@ -24,6 +26,8 @@ the top bar.
 - Choose `Zoom in` or `Zoom out` in the `Canvas zoom` group.
 - Drag an artboard by its header to move it on the stage.
 - Choose `Undo` or `Redo` in the `Edit` toolbar, or press `Ctrl+Z`.
+- Choose `Properties` at the top right of the canvas, or press `I` while the canvas has focus, to open
+  or close the settings of whatever is selected.
 - Choose a page in the `Design pages` list to switch pages.
 
 ## Driving it with verify-dashboard
@@ -49,6 +53,13 @@ Preconditions:
 - **Undo.** Run `node scripts/verify-dashboard.mjs click --role button --name "Undo"`. The artboard
   returns to its earlier position; `eval` on the frame's `getBoundingClientRect()` before and after
   proves the move.
+- **Properties.** Open the canvas and run
+  `node scripts/verify-dashboard.mjs click --role button --name "Select Artboard 1"`. The artboard is
+  selected and `eval --expr "document.querySelectorAll('#canvas-properties').length"` answers `0`. Run
+  `node scripts/verify-dashboard.mjs click --role button --name "Properties"`: the `Properties` region
+  appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
+  before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
+  goes away and the artboard stays selected.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
@@ -76,6 +87,11 @@ Preconditions:
   move; dragging the artboard body interacts with the artboard content instead.
 - `--selector ".canvas-frame[data-frame-id]"` takes the first artboard in DOM order, not the selected
   one. Select by a more specific selector when the proof needs a particular board.
+- `Properties` floats over the right side of the canvas and covers what is under it, so close it before
+  a pointer press on that area. On a narrow screen it covers the lower part.
+- `I` does nothing while focus is in the top bar, in Comments or in `Properties` itself.
+- When someone else deletes the element whose save was refused, `Properties` empties, the canvas loads
+  the server version and `Someone changed the same part` stays until the next edit or `Reload`.
 - The zoom level lives in the button's accessible name (`Zoom level, 47%`), so read it with `text`
   rather than expecting a status line.
 - A move is an edit: leave the artboard where it started by undoing it, or the next run's baseline

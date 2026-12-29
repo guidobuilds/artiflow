@@ -6,7 +6,6 @@ import { Icon } from "@/components/ui/icon.tsx";
 import type { InteriorAppearanceField } from "../interior-appearance-panel.ts";
 import { STROKE_MAX_WIDTH, STROKE_MIN_WIDTH, STROKE_WIDTH } from "../pencil.ts";
 import { ColorField } from "./ColorField.tsx";
-import { InspectorPanel } from "./InspectorPanel.tsx";
 
 const colourField = (value: string): InteriorAppearanceField => ({
   name: "stroke",
@@ -21,22 +20,15 @@ export function PathInspector({
   disabled,
   onChange,
   onRemove,
-  onClose,
 }: {
   node: PathNode;
   disabled: boolean;
   onChange: (patch: { stroke?: string; strokeWidth?: number }) => void;
   onRemove: () => void;
-  onClose: () => void;
 }) {
   const stroke = node.stroke ?? "#111111";
   return (
-    <InspectorPanel
-      label="Stroke properties"
-      title="Stroke"
-      detail={node.strokeWidth === undefined ? undefined : `${node.strokeWidth}px`}
-      onClose={onClose}
-    >
+    <div className="flex flex-col gap-4 py-4">
       <label className="canvas-field">
         <span>Colour</span>
         <ColorField
@@ -63,6 +55,6 @@ export function PathInspector({
         <Icon name="trash" className="size-3.5" />
         Delete stroke
       </Button>
-    </InspectorPanel>
+    </div>
   );
 }

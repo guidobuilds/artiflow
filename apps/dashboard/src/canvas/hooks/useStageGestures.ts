@@ -289,7 +289,10 @@ export function useStageGestures({
     const unit = scale === 0 ? 1 : scale;
     const dx = (event.clientX - current.startX) / unit;
     const dy = (event.clientY - current.startY) / unit;
-    nodeDragged.current = nodeDragged.current || Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD;
+    if (!nodeDragged.current && (Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD)) {
+      nodeDragged.current = true;
+      freezeView();
+    }
     if (current.mode === "group") {
       if (!nodeDragged.current) return;
       gesture.move(moveNodes(current.snapshot, current.ids, dx, dy), { x: dx, y: dy });
