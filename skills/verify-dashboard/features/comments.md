@@ -77,7 +77,8 @@ Preconditions:
 - **Doc mention and assign.** Type `Please check @`. A list named `People` opens at the cursor. Type
   part of a name and press Enter: the text shows `@Name`, never a code. Open the combobox
   `Mention someone`, search in `Find a person` and choose: the focus returns to the text. Open
-  `Assign comment` and choose a person. `Ctrl+Enter` or `Cmd+Enter` sends; Enter adds a line.
+  `Assign comment` and choose a person. On a phone the sheet opens with `Find a person` focused and
+  stays above the keyboard. `Ctrl+Enter` or `Cmd+Enter` sends; Enter adds a line.
 - **Doc discard.** Type in the composer and press Escape: `Discard comment?` appears with
   `Keep writing` focused. Escape again keeps the text.
 - **Doc resolve and delete.** Choose `Resolve thread by <author>`: the thread leaves the list, the

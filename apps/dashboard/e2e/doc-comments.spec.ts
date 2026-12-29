@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./helpers";
 
@@ -320,4 +320,228 @@ test("on a phone the panel is a sheet with 44 px targets that stays above the ke
       return box === null ? Number.POSITIVE_INFINITY : box.y + box.height;
     })
     .toBeLessThanOrEqual(500);
+});
+
+async function expectPeopleSheetOpensAtSearch(page: Page, control: Locator, name: string | RegExp): Promise<void> {
+  await control.click();
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Find a person" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  for (const key of ["Enter", "Space", "ArrowDown"]) {
+    await control.focus();
+    await page.keyboard.press(key);
+    await expect(dialog).toBeVisible();
+    const field = dialog.getByRole("combobox", { name: "Find a person" });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+}
+
+test("on a phone the people sheets focus Find a person in the new comment composer", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await newDoc(page, "Phone composer focus");
+  await addPeople(page, id, [NORA]);
+  await openDoc(page, id);
+  await startComment(page, "on-call");
+  await expectPeopleSheetOpensAtSearch(
+    page,
+    panelOf(page).getByRole("combobox", { name: "Mention someone" }),
+    "Mention someone",
+  );
+  await expectPeopleSheetOpensAtSearch(
+    page,
+    panelOf(page).getByRole("combobox", { name: "Assign comment" }),
+    "Assign comment",
+  );
+});
+
+test("on a phone the people sheets focus Find a person in a saved thread", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await newDoc(page, "Phone thread focus");
+  await addPeople(page, id, [NORA]);
+  await openDoc(page, id);
+  const thread = await addThread(page, id, "Friday", "Saved thread for focus");
+  await openDoc(page, id, `#comment-${thread}`);
+  const card = panelOf(page).locator(`[data-comment-card-id="${thread}"]`);
+  await expect(card).toBeVisible();
+  await expectPeopleSheetOpensAtSearch(
+    page,
+    card.getByRole("combobox", { name: "Mention someone" }),
+    "Mention someone",
+  );
+  await expectPeopleSheetOpensAtSearch(
+    page,
+    card.getByRole("combobox", { name: /^Assign thread by/ }),
+    /^Assign thread by/,
+  );
+});
+
+test("on a phone the people sheet filters at once, keeps the draft and returns focus", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await newDoc(page, "Phone people sheet");
+  await addPeople(page, id, [NORA, { id: "theo-brandt-0002", name: "Theo Brandt", image: null }]);
+  await openDoc(page, id);
+  await startComment(page, "on-call");
+  await page.keyboard.type("Draft text");
+  const panel = panelOf(page);
+  const composer = composerOf(page);
+  const mention = panel.getByRole("combobox", { name: "Mention someone" });
+  const assign = panel.getByRole("combobox", { name: "Assign comment" });
+
+  const assignDialog = page.getByRole("dialog", { name: "Assign comment" });
+  const assignField = assignDialog.getByRole("combobox", { name: "Find a person" });
+  await assign.click();
+  await expect(assignDialog).toBeVisible();
+  await expect(assignField).toBeFocused();
+  const activeOption = assignDialog.locator('[role="option"][data-row-active="true"]');
+  const activeText = async () => (await activeOption.textContent()) ?? "";
+  expect(await activeText()).toBe("Unassigned");
+  await page.keyboard.press("ArrowDown");
+  expect(await activeText()).not.toBe("Unassigned");
+  await page.keyboard.press("ArrowUp");
+  expect(await activeText()).toBe("Unassigned");
+  await page.keyboard.press("End");
+  expect(await activeText()).not.toBe("Unassigned");
+  await page.keyboard.press("Home");
+  expect(await activeText()).toBe("Unassigned");
+  await page.keyboard.type("theo");
+  await expect(assignDialog.getByRole("option")).toHaveCount(1);
+  await expect(assignDialog.getByRole("option", { name: "Theo Brandt" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(assignDialog).toHaveCount(0);
+  await expect(assign).toContainText("Theo Brandt");
+  await expect(assign).toBeFocused();
+  await expect(composer).toHaveValue("Draft text");
+
+  await assign.click();
+  await expect(assignField).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(assignDialog).toHaveCount(0);
+  await expect(assign).toBeFocused();
+  await expect(assign).toContainText("Theo Brandt");
+  await expect(composer).toHaveValue("Draft text");
+
+  for (const how of ["Escape", "Close", "outside"] as const) {
+    await assign.click();
+    await expect(assignDialog).toBeVisible();
+    await expect(assignField).toBeFocused();
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else if (how === "Close") await assignDialog.getByRole("button", { name: "Close" }).click();
+    else {
+      await page.waitForTimeout(50);
+      await page.mouse.click(8, 8);
+    }
+    await expect(assignDialog).toHaveCount(0);
+    await expect(assign).toBeFocused();
+    await expect(composer).toHaveValue("Draft text");
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+  }
+
+  const mentionDialog = page.getByRole("dialog", { name: "Mention someone" });
+  const mentionField = mentionDialog.getByRole("combobox", { name: "Find a person" });
+  await mention.click();
+  await expect(mentionDialog).toBeVisible();
+  await expect(mentionField).toBeFocused();
+  await page.keyboard.type("nora");
+  await expect(mentionDialog.getByRole("option")).toHaveCount(1);
+  await expect(mentionDialog.getByRole("option", { name: "Nora Ellis" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(mentionDialog).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("Draft text @Nora Ellis ");
+
+  for (const how of ["Escape", "Close", "outside"] as const) {
+    await mention.click();
+    await expect(mentionDialog).toBeVisible();
+    await expect(mentionField).toBeFocused();
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else if (how === "Close") await mentionDialog.getByRole("button", { name: "Close" }).click();
+    else {
+      await page.waitForTimeout(50);
+      await page.mouse.click(8, 8);
+    }
+    await expect(mentionDialog).toHaveCount(0);
+    await expect(mention).toBeFocused();
+    await expect(composer).toHaveValue("Draft text @Nora Ellis ");
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(panel).toBeVisible();
+  }
+});
+
+test("on a phone the people sheet stays above the simulated keyboard", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await newDoc(page, "Phone people keyboard");
+  await addPeople(page, id, [NORA]);
+  await openDoc(page, id);
+  await startComment(page, "on-call");
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  await panelOf(page).getByRole("combobox", { name: "Assign comment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Assign comment" });
+  await expect(dialog).toBeVisible();
+  const field = dialog.getByRole("combobox", { name: "Find a person" });
+  await expect(field).toBeFocused();
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      return box === null ? Number.POSITIVE_INFINITY : box.y + box.height;
+    })
+    .toBeLessThanOrEqual(500);
+  const sheet = (await dialog.boundingBox())!;
+  expect(sheet.y).toBeGreaterThanOrEqual(0);
+  const fieldBox = (await field.boundingBox())!;
+  expect(fieldBox.y).toBeGreaterThanOrEqual(sheet.y);
+  expect(fieldBox.y + fieldBox.height).toBeLessThanOrEqual(500);
+  const optionBox = (await dialog.getByRole("option").first().boundingBox())!;
+  expect(optionBox.y).toBeGreaterThanOrEqual(0);
+  expect(optionBox.y + optionBox.height).toBeLessThanOrEqual(500);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("on a phone a select without the prop still focuses its list in the sheet", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await newDoc(page, "Phone sort focus");
+  await page.getByRole("combobox", { name: "Sort artifacts" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sort artifacts" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("listbox", { name: "Sort artifacts" })).toBeFocused();
+});
+
+test("typing an at sign in the composer and in the body keeps focus in the text", async ({ ownerPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await newDoc(page, "At sign focus");
+  await addPeople(page, id, [NORA]);
+  await openDoc(page, id);
+  await startComment(page, "on-call");
+  const composer = composerOf(page);
+  await page.keyboard.type("Ask @");
+  await expect(page.locator("[data-people-menu]")).toBeVisible();
+  await expect(composer).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-people-menu]")).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("Ask @");
+
+  await panelOf(page).getByRole("button", { name: "Close" }).click();
+  await expect(panelOf(page).getByRole("alertdialog")).toContainText("Discard comment?");
+  await panelOf(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(panelOf(page)).toHaveCount(0);
+  const para = paragraph(page, "on-call");
+  await para.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" @");
+  await expect(page.locator("[data-people-menu]")).toBeVisible();
+  await expect(page.locator(".ProseMirror")).toBeFocused();
+  await expect(para).toContainText("@");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-people-menu]")).toHaveCount(0);
+  await expect(page.locator(".ProseMirror")).toBeFocused();
 });

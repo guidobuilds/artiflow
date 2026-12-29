@@ -11,6 +11,7 @@ import {
   type Ref,
 } from "react";
 
+import { useKeyboardInset } from "@/components/chrome/use-keyboard-inset.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
@@ -74,6 +75,7 @@ type SelectCommonProps<V extends string> = {
   align?: "start" | "center" | "end";
   portalContainer?: HTMLElement | null;
   sheetModal?: boolean;
+  focusSearchOnOpen?: boolean;
   status?: SelectStatus;
   triggerLabel?: string;
   closeWhenHidden?: boolean;
@@ -165,6 +167,7 @@ function SelectControl<V extends string>({
   align = "start",
   portalContainer,
   sheetModal = true,
+  focusSearchOnOpen = false,
   status,
   triggerLabel,
   closeWhenHidden = false,
@@ -175,6 +178,7 @@ function SelectControl<V extends string>({
   const baseId = useId().replace(/:/g, "");
   const listId = `${baseId}-listbox`;
   const narrow = useNarrowSelect();
+  const keyboardInset = useKeyboardInset();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -751,9 +755,13 @@ function SelectControl<V extends string>({
           className={cn(
             "top-auto bottom-0 z-[55] max-h-[70dvh] w-full max-w-none gap-0 rounded-none rounded-t-[14px] rounded-b-none border-0 border-t border-line-strong bg-bg-raised p-0 pb-[env(safe-area-inset-bottom)] shadow-pop",
           )}
+          {...(focusSearchOnOpen && keyboardInset > 0
+            ? { style: { bottom: keyboardInset, maxHeight: `calc(100dvh - ${keyboardInset}px - 12px)` } }
+            : {})}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            listBoxRef.current?.focus({ preventScroll: true });
+            if (focusSearchOnOpen && searchRef.current !== null) searchRef.current.focus({ preventScroll: true });
+            else listBoxRef.current?.focus({ preventScroll: true });
             scrollActiveIntoView();
           }}
           onCloseAutoFocus={(event) => {
@@ -777,7 +785,7 @@ function SelectControl<V extends string>({
             returnFocusRef.current = true;
           }}
           onPointerDownOutside={() => {
-            returnFocusRef.current = false;
+            returnFocusRef.current = focusSearchOnOpen;
           }}
         >
           <header className="flex shrink-0 items-center gap-2 px-4 pt-2 pb-1">

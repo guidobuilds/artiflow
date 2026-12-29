@@ -66,6 +66,7 @@ export function MentionSelect({
         status={peopleSelectStatus(people)}
         disabled={disabled}
         closeWhenHidden
+        focusSearchOnOpen
         onOpen={people.reload}
         focusAfterChoose={focusText}
         onChange={(id) => {
@@ -123,6 +124,7 @@ export function AssignSelect({
         busy={busy}
         disabled={disabled}
         closeWhenHidden
+        focusSearchOnOpen
         onOpen={people.reload}
         onChange={(id) => {
           if (id === (value ?? "")) return;
