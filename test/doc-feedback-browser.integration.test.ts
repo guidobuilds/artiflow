@@ -470,7 +470,10 @@ test(
         await page.keyboard.press("Escape");
 
         await page.getByRole("button", { name: "New comment" }).click();
-        await page.locator("#doc-comment-draft").waitFor({ state: "visible", timeout: 5_000 });
+        await page
+          .locator("#doc-comments-panel")
+          .getByRole("textbox", { name: "New comment" })
+          .waitFor({ state: "visible", timeout: 5_000 });
         assert.equal(await page.locator(".doc-hint").count(), 0, "a paragraph caret still targets its block");
         assert.equal(await page.locator('[data-toast-tone="error"]').count(), 0);
         await page.keyboard.press("Escape");
