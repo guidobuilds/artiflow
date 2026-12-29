@@ -3,6 +3,7 @@ import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { ManageResult } from "../lib/auth-client.ts";
 import { AUTOSAVE_MS } from "./autosave.ts";
 import type { SavedScene, ScenePublishState } from "./scene-api.ts";
+import { sceneSaveStepOf } from "./scene-save-step.ts";
 
 export type UncertainResolution = "none" | "settled" | "refused" | "unresolved";
 
@@ -43,6 +44,10 @@ const IN_FLIGHT: readonly SceneSaveStatus[] = ["saving", "restoring"];
 const FLUSHABLE: readonly SceneSaveStatus[] = ["unsaved", "saved"];
 const IGNORED_EDITS: readonly SceneSaveStatus[] = ["readonly", "restoring"];
 const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving", "stale"];
+const unlocksSavedFrame = (saved: Scene, next: Scene): boolean =>
+  saved.frames.some(
+    (frame) => frame.locked === true && next.frames.find((entry) => entry.id === frame.id)?.locked !== true,
+  );
 const publishStateOf = (seq: number, publishedSeq: number): ScenePublishState =>
   seq > publishedSeq ? "pending" : "published";
 const BLOCKED_RELOAD: readonly SceneSaveStatus[] = [...IN_FLIGHT];
@@ -116,7 +121,9 @@ export class SceneAutosave {
       dirty,
       ...(blocked ? {} : { status: dirty ? "unsaved" : "saved" }),
     });
-    if (!blocked) this.schedule();
+    if (blocked) return;
+    if (unlocksSavedFrame(this.savedScene, scene)) void this.flush();
+    else this.schedule();
   }
   flush(force = false): Promise<void> {
     const run = this.runFlush(force);
@@ -144,7 +151,7 @@ export class SceneAutosave {
       await this.replayUncertain();
       return;
     }
-    const scene = force ? this.savedScene : this.state.scene;
+    const scene = sceneSaveStepOf(this.savedScene, force ? this.savedScene : this.state.scene);
     const serialized = canonicalScene(scene);
     if (this.identityPayload !== serialized) {
       this.requestId = crypto.randomUUID();
@@ -257,10 +264,13 @@ export class SceneAutosave {
     this.uncertain = null;
     this.publish({ status: "readonly", code });
   }
-  retry() {
+  async retryNow() {
     if (this.state.status !== "error") return;
     this.publish({ status: "unsaved", code: undefined });
-    void this.flush();
+    await this.flush();
+  }
+  retry() {
+    void this.retryNow();
   }
   retryPublish(): void {
     if (this.state.publish !== "failed") return;

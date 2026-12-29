@@ -21,8 +21,10 @@ import {
 } from "../stage/canvas-model.ts";
 import { useInteriorPointer } from "./useInteriorPointer.ts";
 import {
+  frameIsLocked,
   insideBounds,
   locateNode,
+  lockedArtboardHolds,
   moveFrame,
   moveNode,
   moveNodes,
@@ -135,6 +137,7 @@ export function useStageGestures({
   showFrame,
   freezeView,
   interior,
+  onLockedAttempt,
 }: {
   stage: React.RefObject<HTMLDivElement | null>;
   scale: number;
@@ -168,8 +171,12 @@ export function useStageGestures({
   showFrame: (id: string) => void;
   freezeView: () => void;
   interior: InteriorSession;
+  onLockedAttempt?: () => void;
 }) {
   const { clearInteriorSelection } = interior;
+  const currentScene = (): Scene => session.current?.state.scene ?? scene;
+  const lockedFrameOf = (frameId: string): boolean =>
+    frameIsLocked(currentScene().frames.find((entry) => entry.id === frameId) ?? null);
   const drag = useRef<Drag | null>(null);
   const frameDrag = useRef<FrameDrag | null>(null);
   const frameDragged = useRef(false);
@@ -265,10 +272,12 @@ export function useStageGestures({
       return;
     }
     const group = mode === "move" && isSelected(node.id) && selected.length > 1;
-    if (!group) setSelected([node.id]);
-    if (!sceneWrites) return;
+    const base = currentScene();
+    const locked = lockedArtboardHolds(base, node.id);
+    if (!group || locked) setSelected([node.id]);
+    if (!locked && !sceneWrites) return;
     const ids = group ? selected : [node.id];
-    const snapshot = session.current?.state.scene ?? scene;
+    const snapshot = base;
     drag.current = {
       nodeId: node.id,
       ids,
@@ -277,22 +286,29 @@ export function useStageGestures({
       startY: event.clientY,
       snapshot,
       origin: { x: node.x, y: node.y, w: node.w, h: node.h },
+      ...(locked ? { locked: true } : {}),
     };
-    openGesture(snapshot, ids, "data-node-id");
+    if (!locked) openGesture(snapshot, ids, "data-node-id");
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const current = drag.current;
     if (current === null) return;
     const gesture = gestureOf();
-    if (gesture === null) return;
+    if (gesture === null && current.locked !== true) return;
     const unit = scale === 0 ? 1 : scale;
     const dx = (event.clientX - current.startX) / unit;
     const dy = (event.clientY - current.startY) / unit;
     if (!nodeDragged.current && (Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD)) {
       nodeDragged.current = true;
       freezeView();
+      if (current.locked === true) {
+        onLockedAttempt?.();
+        return;
+      }
     }
+    if (current.locked === true) return;
+    if (gesture === null) return;
     if (current.mode === "group") {
       if (!nodeDragged.current) return;
       gesture.move(moveNodes(current.snapshot, current.ids, dx, dy), { x: dx, y: dy });
@@ -326,6 +342,7 @@ export function useStageGestures({
     session,
     commitEdit,
     update,
+    onLockedAttempt,
   });
   const activeTool = useRef<CanvasTool>("select");
   const claimTool = useCallback((tool: CanvasTool) => {
@@ -644,9 +661,34 @@ export function useStageGestures({
     const bounds = selectionBounds(entry, selected);
     const point = framePoint(event.clientX, event.clientY, entry.id);
     if (bounds === null || !insideBounds(bounds, point)) return false;
+    const snapshot = session.current?.state.scene ?? scene;
+    const currentFrame = snapshot.frames.find((candidate) => candidate.id === entry.id) ?? entry;
+    const locked = frameIsLocked(currentFrame);
+    if (locked) {
+      const nodes = (currentFrame.nodes ?? []) as SceneNode[];
+      const under = [...nodes]
+        .reverse()
+        .find(
+          (node) => point.x >= node.x && point.x <= node.x + node.w && point.y >= node.y && point.y <= node.y + node.h,
+        );
+      if (under !== undefined) setSelected([under.id]);
+      event.stopPropagation();
+      nodeDragged.current = false;
+      drag.current = {
+        nodeId: under?.id ?? selected[0] ?? "",
+        ids: selected,
+        mode: "group",
+        startX: event.clientX,
+        startY: event.clientY,
+        snapshot,
+        origin: bounds,
+        locked: true,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return true;
+    }
     endTextEdit();
     nodeDragged.current = false;
-    const snapshot = session.current?.state.scene ?? scene;
     drag.current = {
       nodeId: selected[0] ?? "",
       ids: selected,
@@ -681,6 +723,8 @@ export function useStageGestures({
     sceneWrites,
     scale,
     interior,
+    lockedFrameOf,
+    onLockedAttempt,
   });
   const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame, blockSelection = false) => {
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
@@ -706,8 +750,31 @@ export function useStageGestures({
       selectArtboard(entry.id);
       return;
     }
+    const snapshot = session.current?.state.scene ?? scene;
+    const currentFrame = snapshot.frames.find((candidate) => candidate.id === entry.id) ?? entry;
     const interiorHere = entry.id === frame?.id && entry.id === artboardSelected;
     if (interiorHere) startInteriorPress(event, entry);
+    if (frameIsLocked(currentFrame)) {
+      if (startGroupDrag(event, entry)) return;
+      if (interiorHere) {
+        if (startInteriorElementDrag(event, entry)) return;
+      } else {
+        selectArtboard(entry.id);
+      }
+      if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
+      frameDragged.current = false;
+      frameDrag.current = {
+        frameId: entry.id,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        unit: scale === 0 ? 1 : scale,
+        snapshot,
+        locked: true,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     if (startGroupDrag(event, entry)) {
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
@@ -719,7 +786,6 @@ export function useStageGestures({
     }
     if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
     frameDragged.current = false;
-    const snapshot = session.current?.state.scene ?? scene;
     frameDrag.current = {
       frameId: entry.id,
       pointerId: event.pointerId,
@@ -740,7 +806,12 @@ export function useStageGestures({
       if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return;
       frameDragged.current = true;
       freezeView();
+      if (pending.locked === true) {
+        onLockedAttempt?.();
+        return;
+      }
     }
+    if (pending.locked === true) return;
     const placements = layout.placements.map((placement) => ({
       ...placement,
       x: placement.x + layout.origin.x,

@@ -42,22 +42,30 @@ export const historySteps = (undo: Scene[], redo: Scene[]): HistorySteps => ({
 
 const NO_STEPS: HistorySteps = { canUndo: false, canRedo: false };
 
+const lockingFramesOf = (current: Scene, step: Scene): string[] =>
+  step.frames
+    .filter((frame) => frame.locked === true && current.frames.find((entry) => entry.id === frame.id)?.locked !== true)
+    .map((frame) => frame.id);
+
 export function useSceneHistory({
   session,
   scene,
   sceneWrites,
   selectedNode,
   update,
+  prepareFrameLock,
 }: {
   session: { readonly current: SceneAutosave | null };
   scene: Scene;
   sceneWrites: boolean;
   selectedNode: SceneNode | null;
   update: (next: Scene) => void;
+  prepareFrameLock?: (frameIds: readonly string[]) => Promise<boolean>;
 }) {
   const undoStack = useRef<Scene[]>([]);
   const redoStack = useRef<Scene[]>([]);
   const textEdit = useRef<TextEdit | null>(null);
+  const historyBusy = useRef(false);
   const [steps, setSteps] = useState<HistorySteps>(NO_STEPS);
 
   const syncSteps = useCallback(() => {
@@ -113,25 +121,65 @@ export function useSceneHistory({
 
   const undo = useCallback(() => {
     if (!sceneWrites) return;
+    if (historyBusy.current) return;
     endTextEdit();
-    const step = undoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
+    const current = session.current?.state.scene ?? scene;
+    const step = undoHistory(undoStack.current, redoStack.current, current);
     if (step === null) return;
-    undoStack.current = step.undo;
-    redoStack.current = step.redo;
-    update(step.scene);
-    syncSteps();
-  }, [endTextEdit, scene, sceneWrites, syncSteps, update]);
+    const commit = () => {
+      undoStack.current = step.undo;
+      redoStack.current = step.redo;
+      update(step.scene);
+      syncSteps();
+    };
+    const locking = lockingFramesOf(current, step.scene);
+    if (locking.length === 0 || prepareFrameLock === undefined) {
+      commit();
+      return;
+    }
+    historyBusy.current = true;
+    void (async () => {
+      let ready = false;
+      try {
+        ready = await prepareFrameLock(locking);
+      } finally {
+        historyBusy.current = false;
+      }
+      if (!ready) return;
+      commit();
+    })();
+  }, [endTextEdit, prepareFrameLock, scene, sceneWrites, syncSteps, update]);
 
   const redo = useCallback(() => {
     if (!sceneWrites) return;
+    if (historyBusy.current) return;
     endTextEdit();
-    const step = redoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
+    const current = session.current?.state.scene ?? scene;
+    const step = redoHistory(undoStack.current, redoStack.current, current);
     if (step === null) return;
-    undoStack.current = step.undo;
-    redoStack.current = step.redo;
-    update(step.scene);
-    syncSteps();
-  }, [endTextEdit, scene, sceneWrites, syncSteps, update]);
+    const commit = () => {
+      undoStack.current = step.undo;
+      redoStack.current = step.redo;
+      update(step.scene);
+      syncSteps();
+    };
+    const locking = lockingFramesOf(current, step.scene);
+    if (locking.length === 0 || prepareFrameLock === undefined) {
+      commit();
+      return;
+    }
+    historyBusy.current = true;
+    void (async () => {
+      let ready = false;
+      try {
+        ready = await prepareFrameLock(locking);
+      } finally {
+        historyBusy.current = false;
+      }
+      if (!ready) return;
+      commit();
+    })();
+  }, [endTextEdit, prepareFrameLock, scene, sceneWrites, syncSteps, update]);
 
   const rebaseHistory = useCallback((transform: (scene: Scene) => Scene) => {
     undoStack.current = undoStack.current.map(transform);

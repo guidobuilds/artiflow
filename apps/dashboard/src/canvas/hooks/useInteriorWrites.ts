@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
-import type { SceneFrame } from "@artiflow/domain/scene";
+import type { Scene, SceneFrame } from "@artiflow/domain/scene";
 
 import {
   INTERIOR_WRITE_TIMEOUT_MS,
@@ -112,6 +112,8 @@ export function useInteriorWrites({
   const unboundName = useRef<string | null>(null);
   const [bindRun, setBindRun] = useState(0);
   const picking = useRef<Promise<void>>(Promise.resolve());
+  const pendingPicks = useRef(0);
+  const frameWaiters = useRef(new Map<string, Set<(ok: boolean) => void>>());
 
   useEffect(() => {
     frameRef.current = frame;
@@ -205,10 +207,78 @@ export function useInteriorWrites({
     [channel, session],
   );
 
+  const flushFrameWaiters = useCallback(() => {
+    for (const [frameId, waiters] of frameWaiters.current) {
+      if (channel.failed !== null) {
+        frameWaiters.current.delete(frameId);
+        for (const resolve of waiters) resolve(false);
+        continue;
+      }
+      if (channel.status === "error" && channel.code === "unconfirmed") {
+        frameWaiters.current.delete(frameId);
+        for (const resolve of waiters) resolve(false);
+        continue;
+      }
+      if (pendingPicks.current > 0) continue;
+      if (channel.batches.some((batch) => batch.frameId === frameId)) continue;
+      if (channel.paused) {
+        frameWaiters.current.delete(frameId);
+        for (const resolve of waiters) resolve(false);
+        continue;
+      }
+      frameWaiters.current.delete(frameId);
+      for (const resolve of waiters) resolve(true);
+    }
+  }, [channel]);
+
+  const waitForFrame = useCallback(
+    (frameId: string): Promise<boolean> => {
+      if (channel.failed !== null) return Promise.resolve(false);
+      if (channel.status === "error" && channel.code === "unconfirmed") return Promise.resolve(false);
+      if (pendingPicks.current === 0 && !channel.paused && !channel.batches.some((batch) => batch.frameId === frameId))
+        return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const waiters = frameWaiters.current.get(frameId) ?? new Set<(ok: boolean) => void>();
+        waiters.add(resolve);
+        frameWaiters.current.set(frameId, waiters);
+        void picking.current.then(() => {
+          flushFrameWaiters();
+        });
+      });
+    },
+    [channel, flushFrameWaiters],
+  );
+
+  const ensureSceneForFrame = useCallback(
+    async (frameId: string, allowRetry: boolean): Promise<boolean> => {
+      const sessionNow = session.current;
+      if (sessionNow === null) return true;
+      const savedScene = (sessionNow as { savedBase?: Scene }).savedBase;
+      const currentScene = (sessionNow.state as { scene?: Scene } | undefined)?.scene;
+      if (savedScene === undefined || currentScene === undefined) return true;
+      const saved = savedScene.frames.find((entry) => entry.id === frameId);
+      const current = currentScene.frames.find((entry) => entry.id === frameId);
+      if (saved?.locked !== true || current?.locked === true) return true;
+      if (sessionNow.state.status === "error") {
+        if (!allowRetry) return false;
+        await sessionNow.retryNow();
+      } else await sessionNow.flush();
+      const after = (sessionNow as { savedBase?: Scene }).savedBase?.frames.find((entry) => entry.id === frameId);
+      return after?.locked !== true;
+    },
+    [session],
+  );
+
   const attempt = useCallback(
     async (batch: InteriorBatch): Promise<boolean> => {
       transport.current ??= transportOf(artifactId);
       const sessionNow = session.current;
+      const ready = await ensureSceneForFrame(batch.frameId, false);
+      if (!ready) {
+        channel.failed = batch;
+        publishStatus("error", channel.code);
+        return false;
+      }
       sessionNow?.hold();
       try {
         if (sessionNow !== null) await sessionNow.flush();
@@ -248,7 +318,7 @@ export function useInteriorWrites({
         sessionNow?.release();
       }
     },
-    [artifactId, channel, publishNotice, session, settle],
+    [artifactId, channel, ensureSceneForFrame, publishNotice, publishStatus, session, settle],
   );
 
   const drain = useCallback(async () => {
@@ -267,8 +337,9 @@ export function useInteriorWrites({
       if (channel.status === "saving") publishStatus("idle", null);
     } finally {
       channel.running = false;
+      flushFrameWaiters();
     }
-  }, [attempt, baseOf, channel, publishStatus]);
+  }, [attempt, baseOf, channel, flushFrameWaiters, publishStatus]);
 
   const bindPick = useCallback(
     (frameId: string, htmlSha256: string | null, html: string | null) => {
@@ -317,41 +388,53 @@ export function useInteriorWrites({
       const target = frameFor(frameId);
       if (!interiorFrameWritable(target) || ops.length === 0) return;
       if (channel.failed === null && !channel.paused) publishStatus("saving", null);
+      pendingPicks.current += 1;
       picking.current = picking.current.then(async () => {
-        const opened = frameFor(frameId);
-        if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
-        const resolved = await resolveDigest(opened.id);
-        const digest = interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved);
-        if (digest === null) {
-          unboundName.current = name ?? null;
-          publishStatus("error", "unconfirmed");
-          return;
+        try {
+          const opened = frameFor(frameId);
+          if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
+          const resolved = await resolveDigest(opened.id);
+          const digest = interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved);
+          if (digest === null) {
+            unboundName.current = name ?? null;
+            publishStatus("error", "unconfirmed");
+            return;
+          }
+          const known = channel.written.get(opened.id);
+          const baseDigest = known?.to ?? digest;
+          const from = known?.from ?? digest;
+          for (const chunk of interiorChunksOf(ops)) {
+            channel.batches.push({
+              frameId: opened.id,
+              ops: chunk,
+              fallback,
+              opId: newOpId(),
+              baseSeq: session.current?.state.seq ?? 0,
+              baseDigest,
+              from,
+              ...(name === undefined ? {} : { name }),
+            });
+          }
+          void drain();
+        } finally {
+          pendingPicks.current -= 1;
+          flushFrameWaiters();
         }
-        const known = channel.written.get(opened.id);
-        const baseDigest = known?.to ?? digest;
-        const from = known?.from ?? digest;
-        for (const chunk of interiorChunksOf(ops)) {
-          channel.batches.push({
-            frameId: opened.id,
-            ops: chunk,
-            fallback,
-            opId: newOpId(),
-            baseSeq: session.current?.state.seq ?? 0,
-            baseDigest,
-            from,
-            ...(name === undefined ? {} : { name }),
-          });
-        }
-        void drain();
       });
     },
-    [channel, drain, frameFor, publishStatus, resolveDigest, session],
+    [channel, drain, flushFrameWaiters, frameFor, publishStatus, resolveDigest, session],
   );
 
   const sendUnconfirmed = useCallback(
     async (batch: InteriorBatch, flushScene: boolean): Promise<boolean> => {
       transport.current ??= transportOf(artifactId);
       const sessionNow = session.current;
+      const ready = await ensureSceneForFrame(batch.frameId, true);
+      if (!ready) {
+        channel.failed = batch;
+        publishStatus("error", channel.code);
+        return false;
+      }
       sessionNow?.hold();
       publishStatus("saving", null);
       try {
@@ -372,7 +455,7 @@ export function useInteriorWrites({
         sessionNow?.release();
       }
     },
-    [artifactId, channel, publishStatus, session, settle],
+    [artifactId, channel, ensureSceneForFrame, publishStatus, session, settle],
   );
 
   const retry = useCallback(async () => {
@@ -501,6 +584,7 @@ export function useInteriorWrites({
     holdsNow,
     failedNow,
     dropRemoved,
+    waitForFrame,
   };
 }
 export type InteriorWrites = ReturnType<typeof useInteriorWrites>;

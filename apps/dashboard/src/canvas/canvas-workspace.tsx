@@ -142,6 +142,8 @@ export type CanvasWorkspaceProps = {
   readonly editing?: CanvasWorkspaceEditing;
   readonly agent?: CanvasAgentView | null;
   readonly selectArtboard: (id: string) => void;
+  readonly lockNotice?: string | null;
+  readonly onLockedAttempt?: () => void;
 };
 
 const CANVAS_ROUTE: CanvasRoute = {
@@ -189,6 +191,8 @@ export function CanvasWorkspace({
   editing,
   agent,
   selectArtboard,
+  lockNotice = null,
+  onLockedAttempt,
 }: CanvasWorkspaceProps) {
   const [pagesOpen, setPagesOpen] = useState(false);
   const [barOverlayOpen, setBarOverlayOpen] = useState(false);
@@ -320,6 +324,7 @@ export function CanvasWorkspace({
     session,
     trackTextEdit,
     endTextEdit,
+    onLockedAttempt,
   });
   const zoomLevel = Math.round(scale * 100);
   const zoomSelectionBox = useMemo(() => {
@@ -697,6 +702,8 @@ export function CanvasWorkspace({
     <StagePill label="Click where you want to comment" />
   ) : interaction !== null ? (
     <StagePill label="You’re using this screen" />
+  ) : lockNotice !== null ? (
+    <StagePill label={lockNotice} />
   ) : null;
   const selectedArtboard = interior.artboardFrame;
   const selectedSourceKey =

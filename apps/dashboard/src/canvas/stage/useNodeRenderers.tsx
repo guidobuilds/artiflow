@@ -6,7 +6,7 @@ import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
-import { locateNode, updateTextNode } from "../scene-api.ts";
+import { locateNode, lockedArtboardHolds, updateTextNode } from "../scene-api.ts";
 import { type CanvasControls } from "../canvas-access.ts";
 
 export function useNodeRenderers({
@@ -23,6 +23,7 @@ export function useNodeRenderers({
   session,
   trackTextEdit,
   endTextEdit,
+  onLockedAttempt,
 }: {
   scene: Scene;
   isSelected: (id: string) => boolean;
@@ -37,6 +38,7 @@ export function useNodeRenderers({
   session?: { readonly current: SceneAutosave | null };
   trackTextEdit?: () => void;
   endTextEdit?: () => void;
+  onLockedAttempt?: () => void;
 }) {
   const {
     startLayerDrag,
@@ -49,11 +51,17 @@ export function useNodeRenderers({
     endDrag,
     nodeDragged,
   } = gestures;
+  const baseScene = session?.current?.state.scene ?? scene;
+  const nodeLockedOf = (id: string): boolean => lockedArtboardHolds(baseScene, id);
   const nodeTypeOf = (id: string): SceneNode["type"] | null => locateNode(scene, id)?.node.type ?? null;
   const writeNoteText = (id: string, text: string): void => {
     if (update === undefined) return;
+    if (nodeLockedOf(id)) {
+      onLockedAttempt?.();
+      return;
+    }
     trackTextEdit?.();
-    update(updateTextNode(session?.current?.state.scene ?? scene, id, { text }));
+    update(updateTextNode(baseScene, id, { text }));
   };
   const finishNoteText = (): void => {
     endTextEdit?.();
@@ -124,7 +132,7 @@ export function useNodeRenderers({
       </>
     ) : null;
   const noteEditing = (node: SceneNode): boolean =>
-    isNoteNode(node) && !controls.editLocked && sceneWrites && gestures.noteEdit === node.id;
+    isNoteNode(node) && !controls.editLocked && sceneWrites && !nodeLockedOf(node.id) && gestures.noteEdit === node.id;
   const nodeMarkup = (node: SceneNode, active: boolean, offset: Point = NO_OFFSET) => (
     <div
       key={node.id}
@@ -162,6 +170,10 @@ export function useNodeRenderers({
         isNoteNode(node) && !controls.editLocked && sceneWrites
           ? (event) => {
               event.stopPropagation();
+              if (nodeLockedOf(node.id)) {
+                onLockedAttempt?.();
+                return;
+              }
               gestures.beginNoteEdit(node.id);
             }
           : undefined

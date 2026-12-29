@@ -539,6 +539,28 @@ test("a locked artboard refuses the interior edit and writes nothing", async () 
   );
 });
 
+test("a locked artboard refuses html text and style patches and writes nothing", async () => {
+  const locked = sceneOf();
+  (locked.frames[0] as Record<string, unknown>).locked = true;
+  for (const op of [
+    { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "text", value: "Approved" }] },
+    { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#ff0000" }] },
+    { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "font-size", value: "32px" }] },
+  ]) {
+    const target = world({ scene: locked });
+    const response = await write(target, { ops: [op], htmlDigest: base(target), expectedSeq: 0 });
+    assert.equal(response.status, 409);
+    const body = await json(response);
+    assert.deepEqual([body.error, body.reason], ["edit_rejected", "frame_locked"]);
+    assert.equal(target.draftHtml(), HTML, "the locked artboard keeps its bytes");
+    assert.deepEqual(
+      target.operations.map((operation) => operation.result),
+      ["rejected"],
+      "the refusal is recorded as a rejection",
+    );
+  }
+});
+
 const EDIT_OPS = [
   { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#101010" }] },
 ];

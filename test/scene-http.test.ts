@@ -419,6 +419,86 @@ test("a canvas save that moves or deletes a locked artboard is refused with fram
   assert.equal((world.draftScene()?.frames[0] as { x?: number } | undefined)?.x, 140);
 });
 
+test("a canvas save that changes locked text, style, page or html is refused with frame_locked", async () => {
+  const lockedTextScene = (options: { text?: string; fontSize?: number; page?: string } = {}): Scene =>
+    ({
+      formatVersion: 2,
+      pages: [
+        { id: "page-1", name: "Page 1" },
+        { id: "page-2", name: "Page 2" },
+      ],
+      frames: [
+        {
+          id: "f1",
+          name: "Home",
+          x: 40,
+          y: 20,
+          w: 300,
+          h: 200,
+          locked: true,
+          page: options.page ?? "page-1",
+          nodes: [
+            rect("n1", 10, 10),
+            {
+              id: "t1",
+              type: "text",
+              x: 50,
+              y: 10,
+              w: 100,
+              h: 20,
+              text: options.text ?? "Hello",
+              style: { fontSize: options.fontSize ?? 16 },
+            },
+          ],
+        },
+      ],
+    }) as unknown as Scene;
+  const locked = lockedTextScene();
+  const world = routeWorld({ draft: { seq: 0, scene: locked } });
+  for (const scene of [
+    lockedTextScene({ text: "Changed" }),
+    lockedTextScene({ fontSize: 18 }),
+    lockedTextScene({ page: "page-2" }),
+  ]) {
+    const response = await save(world, { scene, expectedSeq: 0 });
+    assert.equal(response.status, 409);
+    const body = await bodyOf(response);
+    assert.equal(body.error, "operation_rejected");
+    assert.equal(body.reason, "frame_locked");
+    assert.deepEqual(world.draftScene(), locked, "a refused save leaves the draft untouched");
+  }
+  const lockedHtml = (html: string): Scene =>
+    ({
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        {
+          id: "a",
+          name: "Board",
+          x: 0,
+          y: 0,
+          w: 390,
+          h: 640,
+          locked: true,
+          page: "page-1",
+          html,
+          mode: "fixed",
+        },
+      ],
+    }) as unknown as Scene;
+  const originalHtml = "<!doctype html><html><head><title>Home</title></head><body><p>Home</p></body></html>";
+  const changedHtml = "<!doctype html><html><head><title>Home</title></head><body><p>Changed</p></body></html>";
+  const artboardWorld = routeWorld({ draft: { seq: 0, scene: lockedHtml(originalHtml) } });
+  const refusedHtml = await save(artboardWorld, { scene: lockedHtml(changedHtml), expectedSeq: 0 });
+  assert.equal(refusedHtml.status, 409);
+  const htmlBody = await bodyOf(refusedHtml);
+  assert.deepEqual([htmlBody.error, htmlBody.reason], ["operation_rejected", "frame_locked"]);
+  assert.equal(
+    (artboardWorld.draftScene() as unknown as { frames: { html?: string }[] }).frames[0]?.html,
+    originalHtml,
+  );
+});
+
 test("a PUT that changes one node's position appends one move and no snapshot", async () => {
   const world = routeWorld();
   const response = await save(world, { scene: DRAGGED, expectedSeq: 0 });

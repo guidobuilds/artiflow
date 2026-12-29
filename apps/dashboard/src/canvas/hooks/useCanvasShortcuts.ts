@@ -11,7 +11,7 @@ import type { Scene } from "@artiflow/domain/scene";
 import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canvas-tools.ts";
 import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
-import { nudgeSelection, removeNode } from "../scene-api.ts";
+import { frameIsLocked, lockedArtboardHolds, nudgeSelection, removeNode } from "../scene-api.ts";
 import { canvasFocused, chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
@@ -80,6 +80,7 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot,
   setInteriorMoveRefusal,
   setSelected,
+  onLockedAttempt,
 }: {
   enabled?: boolean;
   selected: string[];
@@ -99,12 +100,18 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot: () => void;
   setInteriorMoveRefusal: (reason: string | null) => void;
   setSelected: (ids: string[]) => void;
+  onLockedAttempt?: () => void;
 }) {
   useEffect(() => {
     if (!enabled) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (shortcutBlocked(event.target)) return;
+      const current = session.current?.state.scene ?? scene;
+      const selectionLocked = selected.some((id) => lockedArtboardHolds(current, id));
+      const interiorLocked =
+        interiorSelection !== null &&
+        frameIsLocked(current.frames.find((entry) => entry.id === interiorSelection.frameId) ?? null);
       if (event.metaKey || event.ctrlKey) {
         if ((event.key === "z" || event.key === "Z") && !event.altKey && !readOnly && sceneWrites) {
           event.preventDefault();
@@ -119,6 +126,10 @@ export function useCanvasShortcuts({
           sceneWrites
         ) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           interiorStructureRef.current("duplicate");
         }
         return;
@@ -127,6 +138,10 @@ export function useCanvasShortcuts({
         const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
         if (direction !== 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           const snapshot = interiorSnapshotRef.current;
           if (snapshot === null) {
             requestInteriorSnapshot();
@@ -140,18 +155,30 @@ export function useCanvasShortcuts({
         const step = event.key === "ArrowUp" ? 1 : event.key === "ArrowDown" ? -1 : 0;
         if (step === 0 || selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
-        editScene(nudgeSelection(session.current?.state.scene ?? scene, selected, step));
+        if (selectionLocked) {
+          onLockedAttempt?.();
+          return;
+        }
+        editScene(nudgeSelection(current, selected, step));
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
         if (selected.length === 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           interiorStructureRef.current("remove");
           return;
         }
         if (selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
-        editScene(withoutNodes(session.current?.state.scene ?? scene, selected));
+        if (selectionLocked) {
+          onLockedAttempt?.();
+          return;
+        }
+        editScene(withoutNodes(current, selected));
         setSelected([]);
         return;
       }
@@ -174,6 +201,7 @@ export function useCanvasShortcuts({
     readOnly,
     sceneWrites,
     scene,
+    session,
     stepFrame,
     editScene,
     endTextEdit,
@@ -184,5 +212,6 @@ export function useCanvasShortcuts({
     requestInteriorSnapshot,
     setInteriorMoveRefusal,
     setSelected,
+    onLockedAttempt,
   ]);
 }

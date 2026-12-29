@@ -219,6 +219,7 @@ export function ComponentBlock({
   frame,
   tokens,
   disabled,
+  overrideDisabledReason = null,
   onChange,
 }: {
   component: DesignComponent;
@@ -226,6 +227,7 @@ export function ComponentBlock({
   frame: SceneFrame | null;
   tokens: readonly DesignToken[];
   disabled: boolean;
+  overrideDisabledReason?: string | null;
   onChange: (scene: Scene) => void;
 }) {
   const usedBy = componentUsageOf(scene).components.find((entry) => entry.id === component.id)?.usedBy ?? [];
@@ -263,9 +265,9 @@ export function ComponentBlock({
       <div className="canvas-system-actions">
         <Button
           size="sm"
-          disabled={disabled || !canBind}
+          disabled={disabled || !canBind || overrideDisabledReason !== null}
           onClick={() => {
-            if (frame === null) return;
+            if (frame === null || overrideDisabledReason !== null) return;
             onChange(
               bound
                 ? removeDesignComponentFromFrame(scene, frame.id, component.id)

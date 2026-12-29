@@ -1,7 +1,7 @@
 import { frameNodesOf, type SceneCanvasNode, type Scene } from "@artiflow/domain/scene";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { LAYER_THRESHOLD, type LayerDrag } from "../stage/canvas-model.ts";
-import { layerRows, locateNode, reorderNodeTo } from "../scene-api.ts";
+import { layerRows, locateNode, lockedArtboardHolds, reorderNodeTo } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
 export function useLayerDrag({
@@ -11,6 +11,7 @@ export function useLayerDrag({
   session,
   commitEdit,
   update,
+  onLockedAttempt,
 }: {
   readOnly: boolean;
   scene: Scene;
@@ -18,6 +19,7 @@ export function useLayerDrag({
   session: React.RefObject<SceneAutosave | null>;
   commitEdit: (before: Scene) => void;
   update: (next: Scene) => void;
+  onLockedAttempt?: () => void;
 }) {
   const layerDrag = useRef<LayerDrag | null>(null);
   const layerDragged = useRef(false);
@@ -28,7 +30,9 @@ export function useLayerDrag({
   };
   const startLayerDrag = (event: ReactPointerEvent<HTMLElement>, id: string) => {
     if (readOnly || event.button !== 0) return;
-    const container = locateNode(scene, id)?.frame;
+    const current = session.current?.state.scene ?? scene;
+    const locked = lockedArtboardHolds(current, id);
+    const container = locateNode(current, id)?.frame;
     if (container === undefined) return;
     const rows = layerRows({
       nodes: container === null || container === undefined ? visibleNotes : frameNodesOf(container),
@@ -45,13 +49,16 @@ export function useLayerDrag({
       index,
       count: rows.length,
       snapshot: session.current?.state.scene ?? scene,
+      ...(locked ? { locked: true } : {}),
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onLayerDragMove = (event: ReactPointerEvent<HTMLElement>) => {
     const pending = layerDrag.current;
     if (pending === null || pending.pointerId !== event.pointerId) return;
-    if (Math.abs(event.clientY - pending.startY) >= LAYER_THRESHOLD) layerDragged.current = true;
+    if (Math.abs(event.clientY - pending.startY) < LAYER_THRESHOLD || layerDragged.current) return;
+    layerDragged.current = true;
+    if (pending.locked === true) onLockedAttempt?.();
   };
   const endLayerDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const pending = layerDrag.current;
@@ -59,8 +66,14 @@ export function useLayerDrag({
     layerDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    if (!layerDragged.current) return;
+    const dragged = layerDragged.current;
+    if (!dragged) return;
+    if (pending.locked === true) return;
     const current = session.current?.state.scene ?? scene;
+    if (lockedArtboardHolds(current, pending.id)) {
+      onLockedAttempt?.();
+      return;
+    }
     const next = reorderNodeTo(current, pending.id, layerDropIndex(pending, event.clientY));
     if (next === current) return;
     commitEdit(pending.snapshot);

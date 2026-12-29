@@ -36,6 +36,7 @@ import {
 } from "./design-system.ts";
 import { editArtboardHtml } from "./artboard-frame-edit.ts";
 import type { ArtboardOp } from "./artboard-edits.ts";
+import { scenePageOfFrame, scenePages } from "./scene-pages.ts";
 import {
   SCENE_MAX_FRAME_COMPONENTS,
   artboardOverridesRefusal,
@@ -258,7 +259,9 @@ const sortedValue = (value: unknown): SortedSceneValue => {
   throw new TypeError("scene value is not representable");
 };
 
-const lockedFrameShape = (frame: SceneAnyFrame): Record<string, unknown> => ({
+type LockedFrame = { frame: SceneAnyFrame; pages: ScenePage[] | undefined };
+
+const lockedFrameShape = (scene: Pick<Scene, "pages">, frame: SceneAnyFrame): Record<string, unknown> => ({
   id: frame.id,
   name: frame.name,
   x: frame.x,
@@ -268,27 +271,74 @@ const lockedFrameShape = (frame: SceneAnyFrame): Record<string, unknown> => ({
   source: frameSourceOf(frame),
   html: frameHtmlOf(frame),
   mode: frameArtboardModeOf(frame),
-  nodes: frameNodesOf(frame).map((node) => ({
-    id: node.id,
-    type: node.type,
-    x: node.x,
-    y: node.y,
-    w: node.w,
-    h: node.h,
-  })),
+  page: scenePageOfFrame(scene, frame),
+  nodes: frameNodesOf(frame),
+  overrides: (frame as SceneArtboardFrame).overrides ?? null,
 });
 
-const frameBody = (frame: SceneAnyFrame): string => JSON.stringify(sortedValue(lockedFrameShape(frame)));
+const frameContentBody = (scene: Pick<Scene, "pages">, frame: SceneAnyFrame): string => {
+  const shape = lockedFrameShape(scene, frame);
+  delete shape.page;
+  return JSON.stringify(sortedValue(shape));
+};
+
+const pageSameOf = (before: LockedFrame, afterScene: Pick<Scene, "pages">, afterFrame: SceneAnyFrame): boolean => {
+  if (before.frame.page === afterFrame.page) return true;
+  const beforeScene = { pages: before.pages };
+  const beforePage = scenePageOfFrame(beforeScene, before.frame);
+  const afterPage = scenePageOfFrame(afterScene, afterFrame);
+  if (beforePage === afterPage) return true;
+  if (before.frame.page === undefined && afterFrame.page !== undefined) {
+    const beforeFirst = scenePages(beforeScene)[0]?.id ?? null;
+    const afterFirst = scenePages(afterScene)[0]?.id ?? null;
+    if (beforeFirst === null && afterFrame.page === afterFirst) return true;
+  }
+  return false;
+};
 
 const lockedFrameViolation = (
-  locked: readonly SceneAnyFrame[],
+  locked: readonly LockedFrame[],
   after: SceneAnyDocument,
 ): { frameId: string; frame: SceneAnyFrame } | null => {
-  for (const frame of locked) {
-    const current = after.frames.find((entry) => entry.id === frame.id);
-    if (current === undefined || frameBody(frame) !== frameBody(current)) return { frameId: frame.id, frame };
+  for (const entry of locked) {
+    const current = after.frames.find((frame) => frame.id === entry.frame.id);
+    if (current === undefined) return { frameId: entry.frame.id, frame: entry.frame };
+    const beforeScene = { pages: entry.pages };
+    if (
+      !pageSameOf(entry, after, current) ||
+      frameContentBody(beforeScene, entry.frame) !== frameContentBody(after, current)
+    )
+      return { frameId: entry.frame.id, frame: entry.frame };
   }
   return null;
+};
+
+const stableValue = (value: unknown): string => JSON.stringify(sortedValue(value));
+
+const lockedFramePropsChange = (
+  scene: Pick<Scene, "pages">,
+  frame: SceneAnyFrame,
+  props: Record<string, unknown>,
+): boolean => {
+  if (touchesGeometry(props)) return true;
+  if ("name" in props && props.name !== frame.name) return true;
+  if ("source" in props && stableValue(props.source ?? null) !== stableValue(frameSourceOf(frame))) return true;
+  if ("html" in props && (props.html === null ? null : props.html) !== frameHtmlOf(frame)) return true;
+  if ("mode" in props && (props.mode === null ? null : props.mode) !== frameArtboardModeOf(frame)) return true;
+  if (
+    "overrides" in props &&
+    stableValue(props.overrides ?? null) !== stableValue((frame as SceneArtboardFrame).overrides ?? null)
+  )
+    return true;
+  if ("page" in props) {
+    const after = { ...frame } as Record<string, unknown>;
+    const page = props.page;
+    if (page === null) delete after.page;
+    else after.page = page;
+    if (after.page !== frame.page && scenePageOfFrame(scene, after as SceneAnyFrame) !== scenePageOfFrame(scene, frame))
+      return true;
+  }
+  return false;
 };
 
 const frameOperationIndex = (
@@ -362,9 +412,10 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>, opti
   if (!isRecord(props)) return stepRefusal("invalid_arguments", { property: "props", id: frame.id });
   for (const key of ["id", "nodes"])
     if (key in props) return stepRefusal("invalid_arguments", { property: key, id: frame.id });
+  if (frame.locked === true && lockedFramePropsChange(draft, frame, props))
+    return stepRefusal("frame_locked", { id: frame.id });
   const issue = inspectGeometry(props);
   if (issue !== null) return stepRefusal(issue.reason, { property: issue.property, id: frame.id });
-  if (frame.locked === true && touchesGeometry(props)) return stepRefusal("frame_locked", { id: frame.id });
   const inline = inlinePropsRefusal(draft, props, frame.id);
   if (inline !== null) return inline;
   const sourceIssue = frameSourceRefusal(props, frame);
@@ -490,6 +541,7 @@ function reorderFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): St
 function addNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   const frame = frameOf(draft, raw.frameId);
   if (!frame) return stepRefusal("unknown_frame", { frameId: identifier(raw.frameId) });
+  if (frame.locked === true) return stepRefusal("frame_locked", { id: frame.id, frameId: frame.id });
   const node = raw.node;
   if (!isRecord(node)) return stepRefusal("invalid_arguments", { property: "node", frameId: frame.id });
   if (!isId(node.id)) return stepRefusal("invalid_arguments", { property: "id", frameId: frame.id });
@@ -507,11 +559,10 @@ function updateNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step
   const props = raw.props;
   if (!isRecord(props)) return stepRefusal("invalid_arguments", { property: "props", id: found.node.id });
   if ("id" in props) return stepRefusal("invalid_arguments", { property: "id", id: found.node.id });
+  if (found.frame.locked === true) return stepRefusal("frame_locked", { id: found.node.id, frameId: found.frame.id });
   const issue = inspectGeometry(props);
   if (issue !== null)
     return stepRefusal(issue.reason, { property: issue.property, id: found.node.id, frameId: found.frame.id });
-  if (found.frame.locked === true && touchesGeometry(props))
-    return stepRefusal("frame_locked", { id: found.node.id, frameId: found.frame.id });
   Object.assign(found.node, clone(props));
   return { ok: true, touched: [found.node.id] };
 }
@@ -535,6 +586,7 @@ function moveNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
 function reorderNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   const found = nodeOf(draft, raw.id);
   if (!found) return stepRefusal("unknown_node", { id: identifier(raw.id) });
+  if (found.frame.locked === true) return stepRefusal("frame_locked", { id: found.node.id, frameId: found.frame.id });
   const detail = { id: found.node.id, frameId: found.frame.id };
   const index = raw.index;
   const nodes = nodesArrayOf(found.frame);
@@ -1150,7 +1202,10 @@ export function applySceneOperations<Doc extends SceneAnyDocument>(
   const draft = start.value as Doc;
   const lockedBefore = draft.frames
     .filter((frame) => frame.locked === true)
-    .map((frame) => clone(frame) as SceneAnyFrame);
+    .map((frame) => ({
+      frame: clone(frame) as SceneAnyFrame,
+      pages: Array.isArray(draft.pages) ? (clone(draft.pages) as ScenePage[]) : undefined,
+    }));
   const touched = new Set<string>();
   for (const [index, operation] of operations.entries()) {
     const step = applyStep(draft, operation, options);

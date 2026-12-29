@@ -11,6 +11,7 @@ import { fetchArtboardPick } from "./artboard-source.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { ARTBOARD_LOCKED_REASON } from "./canvas-lock.ts";
 import { presentPageFramesOf } from "./canvas-present.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useCanvasShortcuts } from "./hooks/useCanvasShortcuts.ts";
@@ -99,6 +100,14 @@ export function EditingCanvas({
   const removedElement = useRef<string | null>(null);
   const [editLost, setEditLost] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  const lockNoticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(lockNoticeTimer.current), []);
+  const announceLocked = useCallback(() => {
+    setLockNotice(ARTBOARD_LOCKED_REASON);
+    window.clearTimeout(lockNoticeTimer.current);
+    lockNoticeTimer.current = window.setTimeout(() => setLockNotice(null), 2600);
+  }, []);
   const enqueueEdit = (...edit: Parameters<typeof writes.enqueue>) => {
     setEditLost(false);
     writes.enqueue(...edit);
@@ -125,7 +134,26 @@ export function EditingCanvas({
     interaction: canvas.interaction,
     writesSettled,
     onInteriorOp: enqueueEdit,
+    onLockedAttempt: announceLocked,
+    frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
   });
+  const prepareFrameLock = useCallback(
+    async (frameId: string): Promise<boolean> => {
+      await interior.settleFrameForLock(frameId);
+      return writes.waitForFrame(frameId);
+    },
+    [interior.settleFrameForLock, writes.waitForFrame],
+  );
+  const prepareFramesLock = useCallback(
+    async (frameIds: readonly string[]): Promise<boolean> => {
+      for (const frameId of frameIds) {
+        await interior.settleFrameForLock(frameId);
+        if (!(await writes.waitForFrame(frameId))) return false;
+      }
+      return true;
+    },
+    [interior.settleFrameForLock, writes.waitForFrame],
+  );
   const stageBusy = useStageBusy(stage);
   const beforeArrival = useRef<() => void>(() => {});
   const live = useCanvasLive({
@@ -207,7 +235,14 @@ export function EditingCanvas({
     rebaseHistory,
     canUndo,
     canRedo,
-  } = useSceneHistory({ session, scene, sceneWrites, selectedNode, update });
+  } = useSceneHistory({
+    session,
+    scene,
+    sceneWrites,
+    selectedNode,
+    update,
+    prepareFrameLock: prepareFramesLock,
+  });
 
   const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
   const { interiorEditIssue, interiorSelection } = interior;
@@ -236,6 +271,8 @@ export function EditingCanvas({
     frames,
     activeFrame: canvas.activeFrame,
     leaveTarget,
+    onLockedAttempt: announceLocked,
+    prepareFrameLock,
   });
   useCanvasShortcuts({
     enabled: route.view === "canvas" && !compareActive(route.revision, route.compare) && canvas.interaction === null,
@@ -256,6 +293,7 @@ export function EditingCanvas({
     requestInteriorSnapshot: interior.requestInteriorSnapshot,
     setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
     setSelected,
+    onLockedAttempt: announceLocked,
   });
   const selectArtboard = useArtboardSelection({
     showFrame: navigation.showFrame,
@@ -296,6 +334,7 @@ export function EditingCanvas({
     showFrame: navigation.showFrame,
     freezeView: viewport.freezeView,
     interior,
+    onLockedAttempt: announceLocked,
   });
   const reconcileRun = useRef(0);
   const [remote, setRemote] = useState<RemoteDecision | null>(null);
@@ -607,7 +646,7 @@ export function EditingCanvas({
     },
     [initial.artifactId],
   );
-  const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior });
+  const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior, onLockedAttempt: announceLocked });
   const interiorError =
     writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
   const leftIssue =
@@ -713,6 +752,8 @@ export function EditingCanvas({
         notice: withdrawNotice,
       }}
       editing={{ suppressedReload: writes.suppressed, savedVersion: writes.savedVersion, removedElement }}
+      lockNotice={lockNotice}
+      onLockedAttempt={announceLocked}
     />
   );
 }

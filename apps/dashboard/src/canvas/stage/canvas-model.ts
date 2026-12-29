@@ -15,6 +15,7 @@ export type Drag = {
   startY: number;
   snapshot: Scene;
   origin: { x: number; y: number; w: number; h: number };
+  locked?: boolean;
 };
 
 export type SelectionBox = { x: number; y: number; w: number; h: number };
@@ -26,6 +27,7 @@ export type FrameDrag = {
   startY: number;
   unit: number;
   snapshot: Scene;
+  locked?: boolean;
 };
 
 export type LayerDrag = {
@@ -36,6 +38,7 @@ export type LayerDrag = {
   index: number;
   count: number;
   snapshot: Scene;
+  locked?: boolean;
 };
 
 export const MARQUEE_THRESHOLD = 4;

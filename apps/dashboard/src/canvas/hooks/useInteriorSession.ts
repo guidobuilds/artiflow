@@ -100,6 +100,8 @@ export function useInteriorSession({
   interaction,
   writesSettled,
   onInteriorOp,
+  onLockedAttempt,
+  frameOf,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
@@ -112,6 +114,8 @@ export function useInteriorSession({
     frameId?: string,
     name?: string,
   ) => void;
+  onLockedAttempt?: () => void;
+  frameOf?: (frameId: string) => SceneFrame | null;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
@@ -154,6 +158,7 @@ export function useInteriorSession({
       }
     >(),
   );
+  const textStopWaiters = useRef(new Map<string, Set<() => void>>());
   const interiorTextOpenedRef = useRef<InteriorTextState | null>(null);
   const emitOpRef = useRef(onInteriorOp);
   useEffect(() => {
@@ -169,6 +174,19 @@ export function useInteriorSession({
   const readyKeyRef = useRef<string | null | undefined>(undefined);
   const frameIdRef = useRef<string | null>(null);
   frameIdRef.current = artboardView.frameId;
+  const frameRef = useRef<SceneFrame | null>(frame);
+  frameRef.current = frame;
+  const frameOfRef = useRef(frameOf);
+  frameOfRef.current = frameOf;
+  const onLockedAttemptRef = useRef(onLockedAttempt);
+  onLockedAttemptRef.current = onLockedAttempt;
+  const lockedInteriorFrame = useCallback((frameId: string | null | undefined): boolean => {
+    if (frameId === null || frameId === undefined) return false;
+    const fromScene = frameOfRef.current?.(frameId) ?? null;
+    if (fromScene !== null) return fromScene.locked === true;
+    const active = frameRef.current;
+    return active !== null && active.id === frameId && active.locked === true;
+  }, []);
   if (readyKeyRef.current !== interiorKey) {
     readyKeyRef.current = interiorKey;
     bridgeReadyRef.current = false;
@@ -189,6 +207,7 @@ export function useInteriorSession({
     startY: number;
     unit: number;
     point: InteriorPoint;
+    locked?: boolean;
   } | null>(null);
   const interiorMoveDragged = useRef(false);
   const interiorMoveHit = useRef<{ requestId: string; point: InteriorPoint } | null>(null);
@@ -242,12 +261,19 @@ export function useInteriorSession({
   const emit = useCallback(
     (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string, name?: string) => {
       if (ops.length === 0) return;
+      const targetFrame = frameId ?? interiorView.current.frameId;
+      if (lockedInteriorFrame(targetFrame)) return;
       emitOpRef.current?.(ops, fallback, frameId, name);
     },
-    [],
+    [lockedInteriorFrame],
   );
   const syncPendingTextStopFrames = useCallback(() => {
     const frames = [...new Set([...pendingTextStopsRef.current.values()].map((entry) => entry.frameId))];
+    for (const [frameId, waiters] of textStopWaiters.current) {
+      if (frames.includes(frameId)) continue;
+      textStopWaiters.current.delete(frameId);
+      for (const resolve of waiters) resolve();
+    }
     setPendingTextStopFrames((current) =>
       current.length === frames.length && current.every((entry, index) => entry === frames[index]) ? current : frames,
     );
@@ -305,6 +331,19 @@ export function useInteriorSession({
     interiorPatchPendingRef.current = null;
     setInteriorPatchPending(null);
   }, [propertyEdits, take]);
+  const lockedFrameId = frame !== null && frame.locked === true ? frame.id : null;
+  useEffect(() => {
+    if (lockedFrameId === null) return;
+    propertyEdits.discard();
+    queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => entry.target.frameId !== lockedFrameId);
+    for (const [requestId, entry] of pendingOpRef.current) {
+      if (entry.target === null || entry.target.frameId !== lockedFrameId) continue;
+      take(requestId);
+      if (interiorPatchPendingRef.current !== requestId) continue;
+      interiorPatchPendingRef.current = null;
+      setInteriorPatchPending(null);
+    }
+  }, [lockedFrameId, propertyEdits, take]);
   const contentRef = useRef({ frameId: artboardView.frameId, key: interiorKey });
   useLayoutEffect(() => {
     const previous = contentRef.current;
@@ -390,6 +429,10 @@ export function useInteriorSession({
   );
   const requestInteriorPatch = useCallback(
     (target: InteriorEditTarget, ops: readonly InteriorPatchOp[]) => {
+      if (lockedInteriorFrame(target.frameId)) {
+        onLockedAttemptRef.current?.();
+        return;
+      }
       const channel = interiorChannel.current;
       const digest = snapshotFrameRef.current === target.frameId ? (interiorSnapshotRef.current?.digest ?? null) : null;
       const current = freshDigestRef.current ?? digest;
@@ -423,7 +466,7 @@ export function useInteriorSession({
       track(requestId, [{ kind: "patch", nodeId: target.nodeId, ops }], target);
       channel.patch(requestId, request);
     },
-    [emit, requestInteriorSnapshot, settlePatches, track],
+    [emit, lockedInteriorFrame, requestInteriorSnapshot, settlePatches, track],
   );
   const sendQueuedRef = useRef<() => void>(() => undefined);
   sendQueuedRef.current = () => {
@@ -432,6 +475,10 @@ export function useInteriorSession({
   };
   const requestInteriorStyle = useCallback(
     (target: InteriorEditTarget, style: InteriorStylePatch) => {
+      if (lockedInteriorFrame(target.frameId)) {
+        onLockedAttemptRef.current?.();
+        return;
+      }
       const channel = interiorChannel.current;
       const ops: readonly ArtboardOp[] = [
         {
@@ -454,10 +501,14 @@ export function useInteriorSession({
       channel.patchAppearance(requestId, target.nodeId, style);
       requestInteriorSnapshot();
     },
-    [emit, requestInteriorSnapshot, settlePatches, track],
+    [emit, lockedInteriorFrame, requestInteriorSnapshot, settlePatches, track],
   );
   const requestInteriorMove = useCallback(
     (request: InteriorMoveRequest) => {
+      if (lockedInteriorFrame(interiorView.current.frameId ?? frameIdRef.current)) {
+        onLockedAttemptRef.current?.();
+        return;
+      }
       const channel = interiorChannel.current;
       if (channel === null) return;
       beforeInteriorStructure("move");
@@ -468,7 +519,7 @@ export function useInteriorSession({
       track(requestId, [{ kind: "move", nodeId: request.nodeId, parentId: request.parentId, index: request.index }]);
       channel.move(requestId, request);
     },
-    [beforeInteriorStructure, track],
+    [beforeInteriorStructure, lockedInteriorFrame, track],
   );
   const resolveInteriorDrop = useCallback(
     (hit: InteriorHitTest | null, point: InteriorPoint) => {
@@ -499,6 +550,10 @@ export function useInteriorSession({
     (hit: InteriorHitTest) => {
       const channel = interiorChannel.current;
       const view = interiorView.current;
+      if (view.frameId !== null && lockedInteriorFrame(view.frameId)) {
+        onLockedAttemptRef.current?.();
+        return;
+      }
       if (channel === null || view.frameId === null) return;
       propertyEdits.flush();
       interiorSeq.current += 1;
@@ -524,7 +579,7 @@ export function useInteriorSession({
       });
       channel.focus();
     },
-    [propertyEdits],
+    [lockedInteriorFrame, propertyEdits],
   );
   const onInteriorReply = useCallback(
     (reply: InteriorBridgeReply) => {
@@ -803,6 +858,40 @@ export function useInteriorSession({
       requestInteriorSnapshot();
     }, INTERIOR_BRIDGE_TIMEOUT_MS);
   }, [requestInteriorSnapshot, syncPendingTextStopFrames]);
+  const settleFrameForLock = useCallback(
+    async (frameId: string): Promise<void> => {
+      propertyEdits.flush();
+      const editing = interiorTextRef.current;
+      if (editing !== null && editing.frameId === frameId) stopInteriorText();
+      const pendingText = [...pendingTextStopsRef.current.values()].some((entry) => entry.frameId === frameId);
+      if (pendingText) {
+        await new Promise<void>((resolve) => {
+          const waiters = textStopWaiters.current.get(frameId) ?? new Set<() => void>();
+          waiters.add(resolve);
+          textStopWaiters.current.set(frameId, waiters);
+        });
+      }
+      for (const [requestId, entry] of pendingOpRef.current) {
+        if (entry.frameId !== frameId) continue;
+        settle(take(requestId));
+        if (interiorPatchPendingRef.current !== requestId) continue;
+        interiorPatchPendingRef.current = null;
+        setInteriorPatchPending(null);
+      }
+      const queued = queuedPatchesRef.current;
+      queuedPatchesRef.current = queued.filter((entry) => entry.target.frameId !== frameId);
+      for (const entry of queued) {
+        if (entry.target.frameId !== frameId) continue;
+        emit(
+          [{ kind: "patch", nodeId: entry.target.nodeId, ops: entry.ops }],
+          null,
+          entry.target.frameId,
+          entry.target.name,
+        );
+      }
+    },
+    [emit, propertyEdits, settle, stopInteriorText, take],
+  );
   const expireInteriorPick = useCallback(() => {
     interiorSelectHit.current = null;
     interiorHoverId.current = null;
@@ -852,6 +941,7 @@ export function useInteriorSession({
 
   return {
     stopInteriorText,
+    settleFrameForLock,
     pendingTextStopFrames,
     clearInteriorSelection,
     expireInteriorPick,

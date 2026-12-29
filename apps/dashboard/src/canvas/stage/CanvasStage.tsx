@@ -30,6 +30,7 @@ import { useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";
+import { ARTBOARD_LOCKED_REASON } from "../canvas-lock.ts";
 import {
   CANVAS_COMMENT_DRAFT_REASON,
   CANVAS_NOTHING_TO_SHOW_REASON,
@@ -493,7 +494,7 @@ export function CanvasStage({
                   anchor={interiorGeometry.quickBar.anchor}
                   inverse={1 / interiorUnit}
                   busy={interiorInsertPending}
-                  writeReason={writeReason ?? null}
+                  writeReason={frameIsLocked(artboardFrame) ? ARTBOARD_LOCKED_REASON : (writeReason ?? null)}
                   canSelectParent={interiorParent !== null}
                   canEditText={interiorElementHasTextOf(
                     interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),

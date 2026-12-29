@@ -21,17 +21,20 @@ import {
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
 import { interiorPropertiesNodeOf } from "../interior-properties.ts";
+import { frameIsLocked } from "../scene-api.ts";
 
 export function useInteriorEdits({
   placementOf,
   scale,
   sceneWrites,
   interior,
+  onLockedAttempt,
 }: {
   placementOf: (id: string) => { readonly x: number; readonly y: number };
   scale: number;
   sceneWrites: boolean;
   interior: InteriorSession;
+  onLockedAttempt?: () => void;
 }) {
   const {
     interiorHover,
@@ -69,6 +72,10 @@ export function useInteriorEdits({
         };
   const applyInteriorAppearance = (next: InteriorAppearance) => {
     if (!sceneWrites || interiorEditTarget === null) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const patch = interiorAppearancePatchOf(next);
     if (!interiorStylePatchIsValid(patch)) return;
     requestInteriorStyle(interiorEditTarget, patch);
@@ -80,6 +87,10 @@ export function useInteriorEdits({
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
   const applyInteriorInsert = (kind: InteriorInsertKind) => {
     if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
     if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
@@ -101,9 +112,14 @@ export function useInteriorEdits({
     channel.insert(requestId, request);
   };
   const applyInteriorStructure = (op: InteriorStructureOp) => {
+    if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
-    if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
     beforeInteriorStructure(op);
     interiorSeq.current += 1;
