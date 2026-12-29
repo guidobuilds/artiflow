@@ -498,8 +498,12 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(image, /aria-label="Image alt text"/);
   assert.match(image, /placeholder="Describe the image"/);
   assert.match(PAGE, /onAlign=\{\(alignment\) => applyAlignment\(alignment, false\)\}/);
-  assert.match(PAGE, /placeholder="Paste or type a URL"/);
-  assert.match(PAGE, /Enter a full URL, such as https:\/\/example\.com\./);
+  const linkPanel = docFile("doc-link-panel.tsx");
+  assert.match(linkPanel, /placeholder="Paste or type a URL"/);
+  assert.match(linkPanel, /aria-label="Apply link"/);
+  assert.match(linkPanel, /label="Link editor"/);
+  assert.match(linkPanel, /id="doc-link-url"/);
+  assert.match(PAGE, /<DocLinkPanel/);
   const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /<CommentsPanel/);
   assert.match(comments, /Select something to comment on\./);

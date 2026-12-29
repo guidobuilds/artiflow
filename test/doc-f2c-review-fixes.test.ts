@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { getSchema } from "@tiptap/core";
@@ -191,12 +192,11 @@ test("rapid Suggesting keystrokes coalesce per block, undo steps back and reject
   coalescer.cancel();
 });
 
-test("Escape closes an overlay table panel first and the page wires focus restoration", async () => {
+test("Escape closes the table panel and side panel from the page while the link panel owns dismiss through its popover", async () => {
   const { docEscapeIntent } = await import("../apps/dashboard/src/doc/doc-escape.ts");
   assert.equal(
     docEscapeIntent({
       tablePanelOpen: true,
-      linkOpen: false,
       dialogOpen: false,
       tableMenuOpen: false,
       slashOpen: false,
@@ -209,20 +209,6 @@ test("Escape closes an overlay table panel first and the page wires focus restor
   assert.equal(
     docEscapeIntent({
       tablePanelOpen: false,
-      linkOpen: true,
-      dialogOpen: false,
-      tableMenuOpen: false,
-      slashOpen: false,
-      selectionCount: 0,
-      handleMenuOpen: false,
-      sidePanelOpen: true,
-    }),
-    "link",
-  );
-  assert.equal(
-    docEscapeIntent({
-      tablePanelOpen: false,
-      linkOpen: false,
       dialogOpen: false,
       tableMenuOpen: false,
       slashOpen: false,
@@ -233,9 +219,12 @@ test("Escape closes an overlay table panel first and the page wires focus restor
     "sidePanel",
   );
   const page = docEditorSource();
+  const panel = readFileSync(new URL("../apps/dashboard/src/doc/doc-link-panel.tsx", import.meta.url), "utf8");
   assert.match(page, /const closeTablePanel = useCallback/);
-  assert.match(page, /const closeLinkEditor = useCallback/);
   assert.match(page, /docEscapeIntent\(/);
   assert.match(page, /focusVisibleToggle\("Table data"\)/);
-  assert.match(page, /focusVisibleToggle\("Link"\)/);
+  assert.doesNotMatch(page, /intent === "link"/);
+  assert.doesNotMatch(page, /closeLinkEditor/);
+  assert.match(panel, /<Popover[\s\S]*label="Link editor"/);
+  assert.doesNotMatch(panel, /event\.key === "Escape"/);
 });

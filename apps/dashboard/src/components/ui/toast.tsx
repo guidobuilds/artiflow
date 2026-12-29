@@ -12,7 +12,9 @@ import {
 } from "react";
 
 import { cn } from "@/lib/utils.ts";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { Icon } from "@/components/ui/icon.tsx";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 export type ToastTone = "success" | "info" | "progress" | "error";
 
@@ -82,6 +84,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const regionRef = useRef<HTMLDivElement | null>(null);
   const visibleErrorsRef = useRef<ToastItem[]>([]);
+  const focusedErrorRef = useRef<number | null>(null);
+  const [focusedErrorId, setFocusedErrorId] = useState<number | null>(null);
 
   const clearTimer = useCallback((id: number) => {
     const entry = timersRef.current.get(id);
@@ -99,6 +103,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         if (nextIds.has(item.id)) continue;
         clearTimer(item.id);
         holdsRef.current.delete(item.id);
+        if (item.id === focusedErrorRef.current) {
+          focusedErrorRef.current = null;
+          setFocusedErrorId(null);
+        }
         if (typeof document === "undefined") continue;
         const node = document.querySelector(`[data-toast-id="${item.id}"]`);
         if (node !== null && document.activeElement !== null && node.contains(document.activeElement)) {
@@ -317,6 +325,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     commit([]);
   }, [commit]);
 
+  const closeFocusedError = useCallback(() => {
+    const id = focusedErrorRef.current;
+    if (id !== null) removeItem(id);
+  }, [removeItem]);
+
+  useDismissLayer(focusedErrorId !== null, closeFocusedError, DISMISS_LEVEL.commentMenu);
+
   const errorItems = useMemo(
     () => items.filter((item) => item.tone === "error").sort((left, right) => right.seq - left.seq),
     [items],
@@ -388,9 +403,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           : {})}
         onMouseEnter={() => hold(item.id, "hover")}
         onMouseLeave={() => release(item.id, "hover")}
-        onFocus={() => hold(item.id, "focus")}
+        onFocus={() => {
+          hold(item.id, "focus");
+          if (error) {
+            focusedErrorRef.current = item.id;
+            setFocusedErrorId(item.id);
+          }
+        }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) release(item.id, "focus");
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            release(item.id, "focus");
+            if (error && focusedErrorRef.current === item.id) {
+              focusedErrorRef.current = null;
+              setFocusedErrorId(null);
+            }
+          }
         }}
         className={cn(
           "pointer-events-auto flex min-h-10 w-full max-w-[420px] items-center gap-2 rounded-[10px] border px-[14px] py-[6px] text-[13px] leading-[1.4] animate-pop-in motion-reduce:animate-none max-[680px]:min-h-11",

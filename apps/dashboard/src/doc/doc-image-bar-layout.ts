@@ -35,7 +35,7 @@ export const DOC_IMAGE_BAR_GAP = 12;
 export const DOC_IMAGE_DETAILS_GAP = 6;
 export const DOC_IMAGE_DETAILS_MIN_HEIGHT = 160;
 
-const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
+export const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
 
 export function intersectDocImageRects(first: DocImageRect, second: DocImageRect): DocImageRect {
   const left = Math.max(first.left, second.left);
