@@ -137,6 +137,35 @@ test("a child promoted out of a wrapper moves with its real id and its real pare
   });
 });
 
+test("dropping after a promoted child and moving a promoted child both use the real parent", () => {
+  const root = node(
+    [],
+    "html",
+    [
+      node(
+        [0],
+        "body",
+        [node([0, 0], "div", [node([0, 0, 0], "button", [], "button")], "column"), node([0, 1], "p", [], "text")],
+        "column",
+      ),
+    ],
+    "column",
+  );
+  const snapshot = snapshotOf(root);
+  assert.deepEqual(interiorMoveTargetOf({ snapshot, nodeId: "0/0/1", targetId: "0/0/0/0", placement: "after" }), {
+    ok: true,
+    request: { nodeId: "0/0/1", parentId: "0/0/0", index: 1 },
+  });
+  assert.deepEqual(interiorMoveTargetOf({ snapshot, nodeId: "0/0/0/0", targetId: "0/0/1", placement: "after" }), {
+    ok: true,
+    request: { nodeId: "0/0/0/0", parentId: "0/0", index: 2 },
+  });
+  assert.deepEqual(interiorMoveTargetOf({ snapshot, nodeId: "0/0/0/0", targetId: "0/0/1", placement: "before" }), {
+    ok: true,
+    request: { nodeId: "0/0/0/0", parentId: "0/0", index: 1 },
+  });
+});
+
 test("dropping a row before a sibling of another branch asks the bridge for that parent and index", () => {
   const resolved = interiorMoveTargetOf({ snapshot: tree, nodeId: "0/1/0", targetId: "0/0", placement: "before" });
   assert.deepEqual(resolved, { ok: true, request: { nodeId: "0/1/0", parentId: "0", index: 0 } });

@@ -476,6 +476,70 @@ test("a heading text change keeps the open branch, selection and focused id with
   );
 });
 
+test("a document with no visible elements shows only the artboard row without a branch", () => {
+  const snapshot = snapshotOf(
+    node("0", { tag: "html", role: "column" }, [
+      node("0/0", { tag: "head", role: "column" }, [node("0/0/0", { tag: "title", role: "text" })]),
+      node("0/1", { tag: "body", role: "column" }, [
+        node("0/1/0", { tag: "script", role: "text" }),
+        node("0/1/1", { tag: "style", role: "text" }),
+      ]),
+    ]),
+  );
+  const view = interiorTreeViewOf({ snapshot, artboardName: "Orders" });
+  assert.deepEqual(idsOf(view.rows), ["0"]);
+  assert.equal(view.rows[0]?.artboard, true);
+  assert.equal(view.rows[0]?.branch, false);
+  assert.equal(view.rows[0]?.expanded, false);
+  assert.equal(view.total, 1);
+});
+
+test("305 equal siblings keep their numbers when Show more reveals the rest", () => {
+  const buttons = Array.from({ length: 305 }, (_entry, index) =>
+    namingNode(`0/${index}`, { text: "Save", hasText: true }, { tag: "button", role: "button" }),
+  );
+  const snapshot = snapshotOf(node("0", { tag: "body" }, buttons));
+  const limited = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  assert.equal(limited.rows.length, INTERIOR_TREE_LIMIT);
+  assert.equal(limited.total, 306);
+  assert.equal(limited.more, 6);
+  assert.equal(limited.footer, "… 6 more not shown");
+  const visible = limited.rows.filter((row) => row.type === "button");
+  assert.equal(visible[0]?.accessibleName, "Button Save, 1 of 305");
+  assert.equal(visible[1]?.accessibleName, "Button Save, 2 of 305");
+  assert.equal(visible[visible.length - 1]?.accessibleName, "Button Save, 299 of 305");
+  const raised = interiorTreeViewOf({
+    snapshot,
+    expanded: [INTERIOR_TREE_ROOT],
+    limit: interiorTreeLimitNext(INTERIOR_TREE_LIMIT),
+  });
+  assert.equal(raised.rows.length, 306);
+  assert.equal(raised.total, 306);
+  assert.equal(raised.more, 0);
+  assert.equal(raised.footer, null);
+  const all = raised.rows.filter((row) => row.type === "button");
+  assert.equal(all[0]?.accessibleName, "Button Save, 1 of 305");
+  assert.equal(all[1]?.accessibleName, "Button Save, 2 of 305");
+  assert.equal(all[all.length - 1]?.accessibleName, "Button Save, 305 of 305");
+});
+
+test("a truncated capture keeps captured names and falls back to the type word", () => {
+  const snapshot = snapshotOf(
+    node("0", { tag: "body" }, [
+      node("0/0", { tag: "section", role: "column", styles: { "background-color": "#ffffff" } }, [
+        namingNode("0/0/0", { text: "Captured", hasText: true }, { tag: "h2", role: "text" }),
+        node("0/0/1", { tag: "button", role: "button" }),
+      ]),
+    ]),
+    ["depth", "bytes"],
+  );
+  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT, "0/0"] });
+  assert.deepEqual(view.truncation, ["depth", "bytes"]);
+  assert.equal(view.rows.find((row) => row.id === "0/0")?.accessibleName, "Column Captured");
+  assert.equal(view.rows.find((row) => row.id === "0/0/0")?.accessibleName, "Heading Captured");
+  assert.equal(view.rows.find((row) => row.id === "0/0/1")?.accessibleName, "Button");
+});
+
 test("accessible names compose type, name and sibling number without quotation marks", () => {
   assert.equal(
     interiorTreeAccessibleNameOf({

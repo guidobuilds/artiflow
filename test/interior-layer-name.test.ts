@@ -130,6 +130,28 @@ test("html and body read as the artboard row with the artboard name or a fallbac
   }
 });
 
+test("hidden field types lower-case the whole type word and keep an explicit name", () => {
+  const snapshot = bodyWith(
+    namingNode(
+      "0/0",
+      { hidden: true, inputType: "password", name: "Account password" },
+      { tag: "input", role: "text" },
+    ),
+    namingNode("0/1", { hidden: true, inputType: "text" }, { tag: "input", role: "text" }),
+    namingNode("0/2", { hidden: true }, { tag: "iframe", role: "graphic" }),
+  );
+  assert.equal(interiorLayerLabelOf(snapshot, "0/0")?.word, "Hidden password field");
+  assert.equal(interiorLayerLabelOf(snapshot, "0/0")?.text, "Hidden password field “Account password”");
+  assert.equal(interiorLayerLabelOf(snapshot, "0/1")?.word, "Hidden text field");
+  assert.equal(interiorLayerLabelOf(snapshot, "0/2")?.word, "Hidden embedded page");
+});
+
+test("the artboard label trims the surrounding whitespace of its name", () => {
+  const snapshot = snapshotOf(node("0", { tag: "html" }, [node("0/0", { tag: "body" })]));
+  assert.equal(interiorLayerLabelOf(snapshot, "0", "  Orders  ")?.text, "Orders");
+  assert.equal(interiorLayerLabelOf(snapshot, "0", "   ")?.text, "Artboard");
+});
+
 test("the label has no sibling number even when siblings look the same", () => {
   const snapshot = bodyWith(
     namingNode("0/0", { text: "View order", hasText: true }, { tag: "button", role: "button" }),

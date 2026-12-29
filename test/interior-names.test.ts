@@ -703,6 +703,160 @@ test("br, wbr, source, track, param, option, optgroup and datalist have no rows 
   );
 });
 
+test("a container prefers its explicit name over its label, heading and text", () => {
+  const named = namingNode(
+    "0/0",
+    { name: "Recent block", label: "Label", text: "Own text", hasText: true },
+    { tag: "section", role: "column", styles: { "background-color": "#ffffff" } },
+    [namingNode("0/0/0", { text: "Heading", hasText: true }, { tag: "h2", role: "text" })],
+  );
+  assert.equal(nameOf(named)?.name, "Recent block");
+  const symbolOnly = namingNode(
+    "0/0",
+    { name: "!!!", hasText: true },
+    { tag: "section", role: "column", styles: { "background-color": "#ffffff" } },
+    [namingNode("0/0/0", { text: "Heading", hasText: true }, { tag: "h2", role: "text" })],
+  );
+  assert.equal(nameOf(symbolOnly)?.name, "Heading");
+});
+
+test("sibling wrappers stay collapsed and their promoted children are numbered", () => {
+  const left = node("0/0", { tag: "div", role: "column" }, [
+    namingNode("0/0/0", { text: "Save", hasText: true }, { tag: "button", role: "button" }),
+  ]);
+  const right = node("0/1", { tag: "div", role: "column" }, [
+    namingNode("0/1/0", { text: "Save", hasText: true }, { tag: "button", role: "button" }),
+  ]);
+  const tree = interiorDisplayedTreeOf({ root: bodyWith(left, right) });
+  assert.equal(tree.count, 3);
+  assert.deepEqual(
+    flattenRows(tree.root).map((entry) => [entry.id, entry.depth, entry.row.type, entry.row.name, entry.row.number]),
+    [
+      ["0", 0, "artboard", null, null],
+      ["0/0/0", 1, "button", "Save", 1],
+      ["0/1/0", 1, "button", "Save", 2],
+    ],
+  );
+});
+
+test("an unpainted wrapper collapses around a painted wrapper that stays", () => {
+  const inner = node("0/0/0", { tag: "div", role: "column", styles: { "background-color": "#ffffff" } }, [
+    namingNode("0/0/0/0", { text: "Save", hasText: true }, { tag: "button", role: "button" }),
+  ]);
+  const outer = node("0/0", { tag: "div", role: "column" }, [inner]);
+  const tree = interiorDisplayedTreeOf({ root: bodyWith(outer) });
+  assert.deepEqual(
+    flattenRows(tree.root).map((entry) => [entry.id, entry.depth, entry.row.type]),
+    [
+      ["0", 0, "artboard"],
+      ["0/0/0", 1, "column"],
+      ["0/0/0/0", 2, "button"],
+    ],
+  );
+});
+
+test("a table inside a table, a figure and a fieldset keep their captured labels", () => {
+  const outerTable = namingNode("0/0", { label: "Outer caption" }, { tag: "table", role: "column" }, [
+    namingNode("0/0/0", { text: "Outer caption", hasText: true }, { tag: "caption", role: "text" }),
+    namingNode("0/0/1", { label: "Inner caption" }, { tag: "table", role: "column" }, [
+      namingNode("0/0/1/0", { text: "Inner caption", hasText: true }, { tag: "caption", role: "text" }),
+      node("0/0/1/1", { tag: "tr", role: "row" }, [
+        namingNode("0/0/1/1/0", { text: "Cell", hasText: true }, { tag: "td", role: "text" }),
+      ]),
+    ]),
+  ]);
+  const figure = namingNode("0/1", { label: "Chart" }, { tag: "figure", role: "column" }, [
+    namingNode("0/1/0", { text: "Chart", hasText: true }, { tag: "figcaption", role: "text" }),
+  ]);
+  const fieldset = namingNode("0/2", { label: "Choices" }, { tag: "fieldset", role: "column" }, [
+    namingNode("0/2/0", { text: "Choices", hasText: true }, { tag: "legend", role: "text" }),
+  ]);
+  const root = bodyWith(outerTable, figure, fieldset);
+  const names = interiorLayerNamesOf(root);
+  assert.deepEqual(names.get("0/0"), { type: "table", name: "Outer caption", hidden: false });
+  assert.deepEqual(names.get("0/0/1"), { type: "table", name: "Inner caption", hidden: false });
+  assert.deepEqual(names.get("0/1"), { type: "column", name: "Chart", hidden: false });
+  assert.deepEqual(names.get("0/2"), { type: "column", name: "Choices", hidden: false });
+  const tree = interiorDisplayedTreeOf({ root });
+  assert.deepEqual(
+    flattenRows(tree.root)
+      .filter((entry) => ["0/0", "0/0/1", "0/1", "0/2"].includes(entry.id))
+      .map((entry) => [entry.id, entry.row.type, entry.row.name]),
+    [
+      ["0/0", "table", "Outer caption"],
+      ["0/0/1", "table", "Inner caption"],
+      ["0/1", "column", "Chart"],
+      ["0/2", "column", "Choices"],
+    ],
+  );
+});
+
+test("an svg shows only its icon row until a part is selected", () => {
+  const root = bodyWith(
+    node("0/0", { tag: "svg", role: "graphic" }, [
+      node("0/0/0", { tag: "g", role: "graphic" }, [node("0/0/0/0", { tag: "path", role: "graphic" })]),
+    ]),
+  );
+  const plain = interiorDisplayedTreeOf({ root });
+  assert.equal(plain.count, 2);
+  assert.deepEqual(
+    flattenRows(plain.root).map((entry) => [entry.id, entry.row.type, entry.row.children.length]),
+    [
+      ["0", "artboard", 1],
+      ["0/0", "icon", 0],
+    ],
+  );
+  const selected = interiorDisplayedTreeOf({ root, selected: "0/0/0/0" });
+  assert.equal(selected.count, 2);
+  assert.deepEqual(
+    flattenRows(selected.root).map((entry) => [entry.id, entry.depth, entry.row.type, entry.row.forcedOpen]),
+    [
+      ["0", 0, "artboard", false],
+      ["0/0", 1, "icon", true],
+      ["0/0/0", 2, "column", true],
+      ["0/0/0/0", 3, "group", true],
+    ],
+  );
+});
+
+test("display contents, aria-hidden and opacity zero text still names its container", () => {
+  const section = node("0/0", { tag: "section", role: "column", styles: { "background-color": "#ffffff" } }, [
+    namingNode(
+      "0/0/0",
+      { text: "Contents", hasText: true },
+      { tag: "p", role: "text", styles: { display: "contents", opacity: "0" } },
+    ),
+    namingNode("0/0/1", { text: "Decorative", hasText: true }, { tag: "p", role: "text" }),
+  ]);
+  const names = interiorLayerNamesOf(bodyWith(section));
+  assert.equal(names.get("0/0/0")?.name, "Contents");
+  assert.equal(names.get("0/0/1")?.name, "Decorative");
+  assert.equal(names.get("0/0")?.name, "Contents");
+});
+
+test("emoji, combining marks, Arabic and Hebrew names stay whole", () => {
+  const family = "👨‍👩‍👧‍👦";
+  const combined = "e\u0301".repeat(80);
+  const arabic = "مرحبا بالعالم";
+  const hebrew = "שלום עולם";
+  const section = node("0/0", { tag: "section", role: "column", styles: { "background-color": "#ffffff" } }, [
+    namingNode("0/0/0", { text: arabic, hasText: true }, { tag: "h2", role: "text" }),
+  ]);
+  const names = interiorLayerNamesOf(
+    bodyWith(
+      section,
+      namingNode("0/1", { label: hebrew }, { tag: "button", role: "button" }),
+      namingNode("0/2", { label: combined }, { tag: "img", role: "graphic" }),
+      namingNode("0/3", { text: family, hasText: true }, { tag: "button", role: "button" }),
+    ),
+  );
+  assert.equal(names.get("0/0/0")?.name, arabic);
+  assert.equal(names.get("0/0")?.name, arabic);
+  assert.equal(names.get("0/1")?.name, hebrew);
+  assert.equal(names.get("0/2")?.name, combined);
+  assert.equal(names.get("0/3")?.name, family);
+});
+
 test("the Orders example produces the complete displayed labels and depths", () => {
   const section = node(
     "0/1/0/0/0",

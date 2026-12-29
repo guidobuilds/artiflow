@@ -780,6 +780,113 @@ test("combined characters and emoji clamp without breaking a grapheme", () => {
   assert.equal(Array.from(segmenter.segment(label)).length, 81);
 });
 
+test("aria-labelledby joins ids, reads a target once and ignores Artiflow's own elements", () => {
+  const frame = frameOf([
+    { tag: "button", attrs: { "aria-labelledby": "first second" } },
+    { tag: "span", attrs: { id: "first" }, text: "First" },
+    { tag: "span", attrs: { id: "second" }, text: "Second" },
+    { tag: "button", attrs: { "aria-labelledby": "middle" } },
+    { tag: "span", attrs: { id: "middle", "aria-labelledby": "leaf" }, text: "Middle" },
+    { tag: "span", attrs: { id: "leaf" }, text: "Leaf" },
+    { tag: "button", attrs: { "aria-labelledby": "loop-b" } },
+    { tag: "span", attrs: { id: "loop-b", "aria-labelledby": "loop-a" }, text: "Loop B" },
+    { tag: "button", attrs: { id: "loop-a", "aria-labelledby": "loop-b" }, text: "Loop A" },
+    { tag: "button", attrs: { "aria-labelledby": "af-label", "aria-label": "Fallback" } },
+    { tag: "span", attrs: { id: "af-label", "data-artiflow-pin-layer": "" }, text: "Pinned" },
+  ]);
+  const root = snapshotOf(frame);
+  assert.equal(nodeById(root, "0/0/0")?.naming?.label, "First Second");
+  assert.equal(nodeById(root, "0/0/3")?.naming?.label, "Middle");
+  assert.equal(nodeById(root, "0/0/6")?.naming?.label, "Loop B");
+  assert.equal(nodeById(root, "0/0/8")?.naming?.label, "Loop B");
+  assert.equal(nodeById(root, "0/0/9")?.naming?.label, "Fallback");
+  assert.equal(nodeById(root, "0/0/10")?.naming, undefined);
+});
+
+test("title, class, id, file names and test attributes never name an element", () => {
+  const frame = frameOf([
+    { tag: "button", attrs: { title: "Tooltip title", class: "primary", id: "save", "data-testid": "save-btn" } },
+    {
+      tag: "div",
+      attrs: { title: "Section title", class: "card", id: "card-1", "data-testid": "card" },
+      children: [{ tag: "p", text: "Body" }],
+    },
+    { tag: "a", attrs: { title: "Link title", class: "link", id: "docs", "data-testid": "docs-link" }, text: "Docs" },
+    { tag: "img", attrs: { src: "walnut-tray.png" } },
+  ]);
+  const root = snapshotOf(frame);
+  assert.equal(nodeById(root, "0/0/0")?.naming, undefined);
+  assert.equal(nodeById(root, "0/0/1")?.naming, undefined);
+  assert.deepEqual(nodeById(root, "0/0/2")?.naming, { text: "Docs", hasText: true });
+  assert.equal(nodeById(root, "0/0/3")?.naming, undefined);
+  const json = JSON.stringify(root);
+  for (const leaked of ["Tooltip title", "primary", "save-btn", "Section title", "Link title", "walnut-tray"])
+    assert.equal(json.includes(leaked), false, leaked);
+});
+
+test("a selected option, a password value and a textarea draft never name anything", () => {
+  const frame = frameOf([
+    { tag: "select", children: [{ tag: "option", attrs: { selected: "" }, text: "chosen-secret" }] },
+    {
+      tag: "select",
+      attrs: { "aria-label": "Country" },
+      children: [{ tag: "option", attrs: { selected: "" }, text: "ES-secret" }],
+    },
+    { tag: "input", attrs: { type: "password", value: "password-secret", placeholder: "Password" } },
+    { tag: "textarea", attrs: { placeholder: "Notes" }, text: "textarea-secret" },
+    { tag: "label", text: "Full name", children: [{ tag: "input", attrs: { id: "nested-name" } }] },
+  ]);
+  const root = snapshotOf(frame);
+  assert.equal(nodeById(root, "0/0/0")?.naming, undefined);
+  assert.deepEqual(nodeById(root, "0/0/1")?.naming, { label: "Country" });
+  assert.deepEqual(nodeById(root, "0/0/2")?.naming, { label: "Password", inputType: "password" });
+  assert.deepEqual(nodeById(root, "0/0/3")?.naming, { label: "Notes" });
+  assert.equal(nodeById(root, "0/0/4/0")?.naming?.label, "Full name");
+  const namingJson = (node: InteriorNode): string =>
+    JSON.stringify([node.naming ?? {}, ...node.children.map((child) => JSON.parse(namingJson(child)))]);
+  const json = namingJson(root);
+  for (const secret of ["chosen-secret", "ES-secret", "password-secret", "textarea-secret"])
+    assert.equal(json.includes(secret), false, secret);
+});
+
+test("author contenteditable hides text from its descendants and still records hasText", () => {
+  const frame = frameOf([
+    { tag: "div", attrs: { contenteditable: "true" }, children: [{ tag: "p", text: "editable-secret" }] },
+    {
+      tag: "section",
+      children: [{ tag: "div", attrs: { contenteditable: "true" }, children: [{ tag: "p", text: "nested-secret" }] }],
+    },
+  ]);
+  const root = snapshotOf(frame);
+  assert.deepEqual(nodeById(root, "0/0/0")?.naming, { hasText: true });
+  assert.equal(nodeById(root, "0/0/0/0")?.naming, undefined);
+  assert.deepEqual(nodeById(root, "0/0/1/0")?.naming, { hasText: true });
+  assert.equal(nodeById(root, "0/0/1/0/0")?.naming, undefined);
+  const namingJson = (node: InteriorNode): string =>
+    JSON.stringify([node.naming ?? {}, ...node.children.map((child) => JSON.parse(namingJson(child)))]);
+  const json = namingJson(root);
+  assert.equal(json.includes("editable-secret"), false);
+  assert.equal(json.includes("nested-secret"), false);
+});
+
+test("names at the eighty grapheme limit stay whole and the next character adds an ellipsis", () => {
+  const family = "👨‍👩‍👧‍👦";
+  const combined = "e\u0301";
+  const frame = frameOf([
+    { tag: "button", attrs: { "aria-label": family.repeat(80) } },
+    { tag: "button", attrs: { "aria-label": family.repeat(81) } },
+    { tag: "button", attrs: { "aria-label": combined.repeat(80) } },
+    { tag: "button", attrs: { "aria-label": "مرحبا بالعالم" } },
+    { tag: "button", attrs: { "aria-label": "שלום עולם" } },
+  ]);
+  const root = snapshotOf(frame);
+  assert.equal(nodeById(root, "0/0/0")?.naming?.label, family.repeat(80));
+  assert.equal(nodeById(root, "0/0/1")?.naming?.label, `${family.repeat(80)}…`);
+  assert.equal(nodeById(root, "0/0/2")?.naming?.label, combined.repeat(80));
+  assert.equal(nodeById(root, "0/0/3")?.naming?.label, "مرحبا بالعالم");
+  assert.equal(nodeById(root, "0/0/4")?.naming?.label, "שלום עולם");
+});
+
 test("the snapshot request neither adds attributes nor changes the bridge digest", () => {
   const frame = frameWithBridge();
   const attributes = (): string => {

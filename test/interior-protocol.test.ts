@@ -17,7 +17,9 @@ import {
   interiorClampSnapshot,
   interiorHitTestIsValid,
   interiorLimitsOf,
+  interiorGraphemeCountOf,
   interiorMeasureOf,
+  interiorNamingTextOf,
   interiorNodeBytesOf,
   interiorPathIdOf,
   interiorPathOf,
@@ -462,6 +464,48 @@ test("clamping keeps naming data and cuts names on the protocol limits", () => {
   );
   assert.equal(invalidRole.snapshot.root.naming?.label, "Name");
   assert.equal(invalidRole.snapshot.root.naming?.role, undefined);
+});
+
+test("naming text cuts at exactly eighty graphemes without splitting an emoji or a combined character", () => {
+  const family = "👨‍👩‍👧‍👦";
+  const combined = "e\u0301";
+  assert.equal(interiorNamingTextOf("a".repeat(80)), "a".repeat(80));
+  assert.equal(interiorNamingTextOf("a".repeat(81)), `${"a".repeat(80)}…`);
+  assert.equal(interiorNamingTextOf(family.repeat(80)), family.repeat(80));
+  assert.equal(interiorNamingTextOf(family.repeat(81)), `${family.repeat(80)}…`);
+  assert.equal(interiorNamingTextOf(combined.repeat(80)), combined.repeat(80));
+  assert.equal(interiorNamingTextOf(combined.repeat(81)), `${combined.repeat(80)}…`);
+  assert.equal(interiorGraphemeCountOf(interiorNamingTextOf(family.repeat(81))), 81);
+  assert.equal(interiorNamingTextOf("  مرحبا   بالعالم "), "مرحبا بالعالم");
+  assert.equal(interiorNamingTextOf("שלום עולם"), "שלום עולם");
+  assert.equal(interiorNamingTextOf("   "), "");
+});
+
+test("clamping keeps assistive and input type naming and drops empty or unknown fields", () => {
+  const original: InteriorNode = {
+    ...node("0"),
+    naming: {
+      label: "   ",
+      text: "  Hello   there  ",
+      name: "",
+      inputType: "x".repeat(INTERIOR_NAMING_MAX_LENGTH),
+      hidden: false,
+      hasText: true,
+      assistive: true,
+    } as InteriorNaming,
+  };
+  const clamped = interiorClampSnapshot(snapshotOf(original), { maxNodes: 10 });
+  assert.deepEqual(clamped.snapshot.root.naming, {
+    text: "Hello there",
+    inputType: "x".repeat(32),
+    hasText: true,
+    assistive: true,
+  });
+  const unknown = interiorClampSnapshot(
+    snapshotOf({ ...node("0"), naming: { label: "Name", surprise: "x" } as unknown as InteriorNaming }),
+  );
+  assert.deepEqual(unknown.snapshot.root.naming, { label: "Name" });
+  assert.equal(interiorClampSnapshot(snapshotOf({ ...node("0"), naming: {} })).snapshot.root.naming, undefined);
 });
 
 test("a patch result carries the node, the new digest and whether it changed", () => {

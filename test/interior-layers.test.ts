@@ -9,7 +9,9 @@ import {
   interiorTreeKeyActionOf,
 } from "../apps/dashboard/src/canvas/interior-layers.ts";
 import {
+  INTERIOR_TREE_LIMIT,
   INTERIOR_TREE_ROOT,
+  interiorTreeLimitNext,
   interiorTreeViewOf,
   type InteriorTreeRow,
   type InteriorTreeView,
@@ -416,6 +418,67 @@ test("the footer and Show more use the tree count", () => {
   assert.equal(textOf(footer[0] as Element), "… 6 more not shown");
   const more = collect(element, (entry) => entry.props["className"] === "canvas-interior-more")[0];
   assert.equal(textOf(more as Element), "Show more (6)");
+});
+
+test("a document with no visible elements renders only the artboard row without a chevron", () => {
+  const empty: InteriorSnapshot = {
+    ...snapshot,
+    root: node([], {
+      tag: "body",
+      children: [node([0], { tag: "script" }), node([1], { tag: "style" })],
+    }),
+  };
+  const view = interiorTreeViewOf({ snapshot: empty, expanded: [INTERIOR_TREE_ROOT], artboardName: "Orders" });
+  const { element } = markup(view);
+  const items = treeitems(element);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.props["aria-label"], "Orders");
+  assert.equal(items[0]?.props["aria-expanded"], undefined);
+  assert.equal(collect(items[0] as Element, (entry) => entry.props["className"] === "canvas-interior-chev").length, 0);
+  const emptyToggle = collect(items[0] as Element, (entry) =>
+    String(entry.props["className"]).includes("canvas-interior-toggle-empty"),
+  );
+  assert.equal(emptyToggle.length, 1);
+});
+
+test("305 equal siblings keep their accessible names after Show more", () => {
+  const children = Array.from({ length: 305 }, (_entry, index) =>
+    node([index], { tag: "button", role: "button", naming: { text: "Save", hasText: true } }),
+  );
+  const big: InteriorSnapshot = {
+    ...snapshot,
+    root: node([], { tag: "body", children }),
+  };
+  const view = interiorTreeViewOf({ snapshot: big, expanded: [INTERIOR_TREE_ROOT] });
+  const { element } = markup(view);
+  const before = treeitems(element);
+  assert.equal(before.length, INTERIOR_TREE_LIMIT);
+  assert.equal(before[1]?.props["aria-label"], "Button Save, 1 of 305");
+  assert.equal(before[2]?.props["aria-label"], "Button Save, 2 of 305");
+  const more = collect(element, (entry) => entry.props["className"] === "canvas-interior-more")[0];
+  assert.equal(textOf(more as Element), "Show more (6)");
+  const raised = interiorTreeViewOf({
+    snapshot: big,
+    expanded: [INTERIOR_TREE_ROOT],
+    limit: interiorTreeLimitNext(INTERIOR_TREE_LIMIT),
+  });
+  const after = treeitems(markup(raised).element);
+  assert.equal(after.length, 306);
+  assert.equal(after[1]?.props["aria-label"], "Button Save, 1 of 305");
+  assert.equal(after[2]?.props["aria-label"], "Button Save, 2 of 305");
+  assert.equal(after[after.length - 1]?.props["aria-label"], "Button Save, 305 of 305");
+});
+
+test("a selected row keeps its anatomy and never shows its tag", () => {
+  const { element } = markup(viewOf({ selected: "0/0/1" }));
+  const row = rowOf(element, "0/0/1");
+  assert.equal(row.props["aria-selected"], true);
+  const text = textOf(row);
+  assert.match(text, /Button/);
+  assert.match(text, /“Save”/);
+  assert.match(text, /1/);
+  assert.equal(text.includes("button"), false);
+  assert.equal(text.includes("Save button"), false);
 });
 
 test("the component is exported for the canvas panel", () => {

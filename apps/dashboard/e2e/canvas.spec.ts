@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Browser, Download, Page } from "@playwright/test";
+import type { Browser, Download, Locator, Page } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
@@ -249,6 +249,56 @@ const propertiesScene = (): SceneShape => {
   scene.frames.push(frameOf(scene, "checkout", "Checkout", { ...size, x: 720, html: PROPERTIES_HTML("Checkout") }));
   scene.nodes.push(noteOf("note-1", "A review note", 0, 520));
   return scene;
+};
+
+const LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"><title>Orders</title></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui"><section style="display:flex;flex-direction:column;gap:8px;width:460px;padding:16px;box-sizing:border-box"><h2 style="margin:0">Recent purchases this week</h2><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Juniper desk lamp</p><button style="width:96px;height:32px">View order</button></article><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Oak side table</p><button style="width:96px;height:32px">View order</button></article><div style="display:flex;flex-direction:row;gap:12px;align-items:center"><div><button aria-label="Close" style="width:32px;height:32px"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2 L14 14" stroke="currentColor"></path></svg></button></div><img alt="Walnut tray" width="80" height="60" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div><p hidden>Hidden note for reviewers</p><input type="password" placeholder="Password" value="fictional-secret"><p style="margin:0">A very long heading name that should wrap instead of being cut on touch</p></section><script>const token = "fictional-token";</script></body></html>`;
+
+const layersScene = (): SceneShape => {
+  const scene = emptyScene();
+  scene.frames.push(frameOf(scene, "orders", "Orders", { w: 1200, h: 900, html: LAYERS_HTML }));
+  return scene;
+};
+
+const ORDER_ROWS = [
+  "Orders",
+  "Column Recent purchases this week",
+  "Heading Recent purchases this week",
+  "Row Juniper desk lamp",
+  "Text Juniper desk lamp",
+  "Button View order",
+  "Row Oak side table",
+  "Text Oak side table",
+  "Button View order",
+  "Row",
+  "Button Close",
+  "Image Walnut tray",
+  "Hidden text",
+  "Password field Password",
+  "Text A very long heading name that should wrap instead of being cut on touch",
+];
+
+const frameHtmlOf = async (page: Page, id: string, frame: string): Promise<string> => {
+  const { scene } = await sceneOf(page, id);
+  return String(scene.frames.find((entry) => entry.id === frame)?.html ?? "");
+};
+
+const elementLayersTree = (page: Page) => page.getByRole("tree", { name: "Element layers" });
+
+const openOrdersLayers = async (page: Page): Promise<Locator> => {
+  await page.getByRole("button", { name: "Pages and layers", exact: true }).click();
+  const tree = elementLayersTree(page);
+  await expect(tree).toBeVisible();
+  await expect(tree.getByRole("treeitem").first()).toHaveAttribute("aria-label", "Orders");
+  return tree;
+};
+
+const expandOrdersRows = async (tree: Locator): Promise<void> => {
+  for (const label of ["Column Recent purchases this week", "Row Juniper desk lamp", "Row Oak side table", "Row"]) {
+    const row = tree.getByRole("treeitem", { name: label, exact: true });
+    await expect(row).toBeVisible();
+    if ((await row.getAttribute("aria-expanded")) === "false") await row.locator(".canvas-interior-toggle").click();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+  }
 };
 
 const selectFrame = (page: Page, name: string) =>
@@ -1896,7 +1946,7 @@ test.describe("canvas editor", () => {
         async () => {
           await page.getByRole("button", { name: "Pages and layers" }).click();
           await page.getByRole("treeitem").first().click();
-          await expect(heading).toHaveText("<html>");
+          await expect(heading).toHaveText("Orders");
           await page.getByRole("button", { name: "Pages and layers" }).click();
         },
       ],
@@ -2628,6 +2678,269 @@ test.describe("canvas editor", () => {
     await expect(panel.getByRole("button", { name: "Close" })).toBeInViewport();
   });
 
+  test("element layer names show readable roles and names without tags, hidden text, script text or field values", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders layers names", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const rows = tree.getByRole("treeitem");
+    const labels = await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(labels).toEqual(ORDER_ROWS);
+    for (const label of labels) {
+      expect(label).not.toMatch(/<\/?[a-z]/i);
+      for (const secret of ["fictional-token", "Hidden note", "fictional-secret"])
+        expect(label.includes(secret), `${secret} in ${label}`).toBe(false);
+    }
+    const visible = await tree.innerText();
+    for (const forbidden of ["<button>", "<div>", "<section>", "fictional-token", "Hidden note", "fictional-secret"])
+      expect(visible.includes(forbidden), forbidden).toBe(false);
+    const viewOrder = tree.getByRole("treeitem", { name: "Button View order", exact: true }).first();
+    await viewOrder.hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("View order");
+    await expect(tooltip.locator("h3")).toHaveText("button");
+    const tip = await tooltip.innerText();
+    for (const secret of ["fictional-token", "Hidden note", "fictional-secret"])
+      expect(tip.includes(secret), `${secret} in ${tip}`).toBe(false);
+  });
+
+  test("the second View order selects with the mouse or the keyboard, outlines its element and keeps Properties closed", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders layers selection", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const viewOrders = tree.getByRole("treeitem", { name: "Button View order", exact: true });
+    await expect(viewOrders).toHaveCount(2);
+    const heading = tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true });
+    const secondId = await viewOrders.nth(1).getAttribute("data-node-id");
+    if (secondId === null) throw new Error("the second View order has no node id");
+    const outline = page.locator(".canvas-interior-outline");
+    const secondButton = page
+      .frameLocator(".canvas-frame[data-frame-id='orders'] iframe")
+      .getByRole("button", { name: "View order", exact: true })
+      .nth(1);
+    const assertOutlineOnSecond = async () => {
+      await expect(outline).toHaveCount(1);
+      await expect(outline).toHaveAttribute("data-interior-element", secondId);
+      await expect(outline).toHaveAttribute("data-interior-tag", "button");
+      const target = await secondButton.boundingBox();
+      const box = await outline.boundingBox();
+      if (target === null || box === null) throw new Error("the outline or the second button has no box");
+      expect(Math.abs(box.x + box.width / 2 - (target.x + target.width / 2))).toBeLessThan(3);
+      expect(Math.abs(box.y + box.height / 2 - (target.y + target.height / 2))).toBeLessThan(3);
+    };
+    await viewOrders.nth(1).click();
+    await expect(viewOrders.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(heading).toHaveAttribute("aria-selected", "false");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await assertOutlineOnSecond();
+    await heading.click();
+    await expect(heading).toHaveAttribute("aria-selected", "true");
+    await expect(outline).toHaveAttribute("data-interior-tag", "h2");
+    await tree.getByRole("treeitem").first().focus();
+    await expect(tree.getByRole("treeitem").first()).toBeFocused();
+    for (let step = 0; step < 8; step += 1) await page.keyboard.press("ArrowDown");
+    await expect(page.locator('[role="treeitem"]:focus')).toHaveAttribute("data-node-id", secondId);
+    await page.keyboard.press("Enter");
+    await expect(viewOrders.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(heading).toHaveAttribute("aria-selected", "false");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await assertOutlineOnSecond();
+  });
+
+  test("typing i and pressing Right in the tree neither open Properties nor change the artboard", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers keys", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const before = await frameHtmlOf(page, id, "orders");
+    const orders = tree.getByRole("treeitem", { name: "Orders", exact: true });
+    await orders.click();
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".canvas-frame[data-frame-id='orders']")).toHaveAttribute(
+      "data-artboard-selected",
+      "true",
+    );
+    await page.keyboard.press("i");
+    await expect(tree.getByRole("treeitem", { name: "Image Walnut tray", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".canvas-frame[data-frame-id='orders']")).toHaveAttribute(
+      "data-artboard-selected",
+      "true",
+    );
+    expect(await frameHtmlOf(page, id, "orders")).toBe(before);
+  });
+
+  test("a saved heading edit updates its row and keeps selection, branches, scroll and focus", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers edit", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const headingRow = tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true });
+    await headingRow.click();
+    const headingId = await headingRow.getAttribute("data-node-id");
+    if (headingId === null) throw new Error("the heading row has no node id");
+    await expect(headingRow).toHaveAttribute("aria-selected", "true");
+    const list = page.locator(".canvas-interior-tree");
+    await list.evaluate((node) => {
+      (node as HTMLElement).scrollTop = 40;
+    });
+    const scroll = await list.evaluate((node) => (node as HTMLElement).scrollTop);
+    expect(scroll).toBeGreaterThan(0);
+    const rowsBefore = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    const headingBox = await page
+      .frameLocator(".canvas-frame[data-frame-id='orders'] iframe")
+      .getByRole("heading", { name: "Recent purchases this week" })
+      .boundingBox();
+    if (headingBox === null) throw new Error("the heading has no box");
+    const held = await holdWrites(page, id);
+    await page.mouse.dblclick(headingBox.x + 20, headingBox.y + headingBox.height / 2);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Updated purchases");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(0);
+    await expect.poll(() => held.sent()).toBeGreaterThan(0);
+    const focusOf = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return {
+          tag: el?.tagName ?? "",
+          role: el?.getAttribute("role") ?? "",
+          id: el?.getAttribute("data-node-id") ?? "",
+        };
+      });
+    const focusBefore = await focusOf();
+    held.release();
+    const updated = tree.getByRole("treeitem", { name: "Heading Updated purchases", exact: true });
+    await expect(updated).toBeVisible();
+    await expect(updated).toHaveAttribute("data-node-id", headingId);
+    await expect(updated).toHaveAttribute("aria-selected", "true");
+    await expect(tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true })).toHaveCount(
+      0,
+    );
+    await expect.poll(async () => await frameHtmlOf(page, id, "orders")).toContain("Updated purchases");
+    const rowsAfter = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(rowsAfter).toEqual(
+      rowsBefore.map((label) =>
+        label === "Heading Recent purchases this week"
+          ? "Heading Updated purchases"
+          : label === "Column Recent purchases this week"
+            ? "Column Updated purchases"
+            : label,
+      ),
+    );
+    expect(await list.evaluate((node) => (node as HTMLElement).scrollTop)).toBe(scroll);
+    const focusAfter = await focusOf();
+    expect(focusAfter).toEqual(focusBefore);
+    expect(focusAfter.role).not.toBe("treeitem");
+  });
+
+  test("Select parent shows a wrapper row and the row goes away when the selection changes", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers parent", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const close = tree.getByRole("treeitem", { name: "Button Close", exact: true });
+    await close.click();
+    await expect(close).toHaveAttribute("aria-selected", "true");
+    await expect(close).toHaveAttribute("aria-level", "4");
+    await page.getByRole("button", { name: "Element actions for button", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(wrapper).toHaveAttribute("aria-expanded", "true");
+    await expect(tree.getByRole("treeitem", { name: "Button Close", exact: true })).toHaveAttribute("aria-level", "5");
+    await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-tag", "div");
+    await tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
+    await expect(tree.getByRole("treeitem", { name: "Button Close", exact: true })).toHaveAttribute("aria-level", "4");
+  });
+
+  test("a layer row moves as the editor", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers move", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const juniper = tree.getByRole("treeitem", { name: "Row Juniper desk lamp", exact: true });
+    const oak = tree.getByRole("treeitem", { name: "Row Oak side table", exact: true });
+    await expect(juniper).toHaveAttribute("draggable", "true");
+    await expect(oak).toHaveAttribute("draggable", "true");
+    await oak.dragTo(juniper, { targetPosition: { x: 40, y: 2 } });
+    await expect
+      .poll(async () => {
+        const labels = await tree
+          .getByRole("treeitem")
+          .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+        return labels.indexOf("Row Oak side table") < labels.indexOf("Row Juniper desk lamp");
+      })
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const html = await frameHtmlOf(page, id, "orders");
+        return html.indexOf("Oak side table") < html.indexOf("Juniper desk lamp");
+      })
+      .toBe(true);
+  });
+
+  test("a view-only reader sees the same layer names and cannot drag rows", async ({ page, browser }) => {
+    const scene = layersScene();
+    const id = await newCanvas(page, "Orders layers reader", scene);
+    await saveSceneRevision(page, id, scene);
+    const cookie = await addReader(page, id);
+    const context = await browser.newContext();
+    await context.addCookies([
+      {
+        name: "artiflow.session_token",
+        value: cookie,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const reader = await context.newPage();
+    try {
+      await reader.goto(`${ORIGIN}/canvas/${id}`);
+      await expect(reader.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+      await selectFrame(reader, "Orders");
+      const tree = await openOrdersLayers(reader);
+      await expandOrdersRows(tree);
+      const labels = await tree
+        .getByRole("treeitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+      expect(labels).toEqual(ORDER_ROWS);
+      const draggable = await tree
+        .getByRole("treeitem")
+        .evaluateAll((items) => items.map((item) => (item as HTMLElement).draggable));
+      expect(draggable.every((value) => value === false)).toBe(true);
+      await expect(tree.getByRole("treeitem").first()).not.toHaveAttribute("draggable", "true");
+      const viewOrder = tree.getByRole("treeitem", { name: "Button View order", exact: true }).nth(1);
+      await viewOrder.click();
+      await expect(viewOrder).toHaveAttribute("aria-selected", "true");
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
   test("a reader opens Properties and cannot edit from it", async ({ page, browser }) => {
     const scene = propertiesScene();
     const id = await newCanvas(page, "Properties reader", scene);
@@ -2735,5 +3048,73 @@ test.describe("canvas with touch", () => {
     await expect(panel).toHaveCount(0);
     await tap("orders");
     await expect(panel).toHaveCount(0);
+  });
+
+  test("a narrow canvas gives the layer tree 44px targets, tap selection and a wrapped selected name", async ({
+    page,
+  }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+    const id = await newCanvas(page, "Layers touch", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    await page.getByRole("button", { name: "Pages and layers", exact: true }).tap();
+    const tree = elementLayersTree(page);
+    await expect(tree).toBeVisible();
+    await expect(tree.getByRole("treeitem").first()).toHaveAttribute("aria-label", "Orders");
+    const section = tree.getByRole("treeitem", { name: "Column Recent purchases this week", exact: true });
+    await section.locator(".canvas-interior-toggle").tap();
+    await expect(section).toHaveAttribute("aria-expanded", "true");
+    const longRow = tree.getByRole("treeitem", {
+      name: "Text A very long heading name that should wrap instead of being cut on touch",
+      exact: true,
+    });
+    await expect(longRow).toBeVisible();
+    const metrics = await tree.evaluate((node) => ({
+      rows: Array.from(node.querySelectorAll('[role="treeitem"] .canvas-interior-row')).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
+      toggles: Array.from(
+        node.querySelectorAll('[role="treeitem"] .canvas-interior-toggle:not(.canvas-interior-toggle-empty)'),
+      ).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
+    }));
+    expect(metrics.rows.length).toBeGreaterThan(0);
+    expect(metrics.toggles.length).toBeGreaterThan(0);
+    for (const [width, height] of metrics.rows) {
+      expect(width).toBeGreaterThan(0);
+      expect(height).toBeGreaterThanOrEqual(43.9);
+    }
+    for (const [width, height] of metrics.toggles) {
+      expect(width).toBeGreaterThanOrEqual(43.9);
+      expect(height).toBeGreaterThanOrEqual(43.9);
+    }
+    await longRow.tap();
+    await expect(longRow).toHaveAttribute("aria-selected", "true");
+    const longId = await longRow.getAttribute("data-node-id");
+    await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId ?? "");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    const name = await longRow.locator(".canvas-interior-name").evaluate((node) => {
+      const entry = node as HTMLElement;
+      const style = getComputedStyle(entry);
+      const rect = entry.getBoundingClientRect();
+      return {
+        whiteSpace: style.whiteSpace,
+        overflow: style.overflow,
+        textOverflow: style.textOverflow,
+        scrollWidth: entry.scrollWidth,
+        clientWidth: entry.clientWidth,
+        height: rect.height,
+        text: entry.textContent,
+      };
+    });
+    expect(name.whiteSpace).toBe("normal");
+    expect(name.overflow).toBe("visible");
+    expect(name.textOverflow).toBe("clip");
+    expect(name.height).toBeGreaterThan(20);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1);
+    expect(name.text).toBe("A very long heading name that should wrap instead of being cut on touch");
   });
 });
