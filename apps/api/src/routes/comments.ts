@@ -177,6 +177,16 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     if (!Number.isFinite(parsed)) return null;
     return parsed >= row.updatedAt.getTime() ? readAt : null;
   };
+  const keepOwnRead = async (
+    client: Parameters<typeof setCommentReadBy>[0],
+    row: { id: string; readBy?: unknown; updatedAt: Date },
+    userId: string,
+  ): Promise<void> => {
+    if (docReadAtOf(row, userId) === null) return;
+    const readAt = (await databaseNow(client)).toISOString();
+    const receipts = markDocCommentRead(normalizeDocReadReceipts(row.readBy), { userId, readAt });
+    await setCommentReadBy(client, row.id, receipts as DocCommentReadReceipt[]);
+  };
   const draftByIdOf = (drafts: readonly DocCommentDraftRow[]): Map<string, DocCommentDraftRow> =>
     new Map(drafts.map((draft) => [draft.tabId, draft]));
   const effectiveTabOfRoot = (
@@ -718,6 +728,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         if (!row) return c.json({ error: "comment_not_found" }, 404);
         if (row.parentId !== null) return c.json({ error: "root_required" }, 400);
         await setCommentResolved(client, id, operation === "resolve", userId);
+        await keepOwnRead(client, row, userId);
         if (isDocAnchor(row.anchor)) await setDocCommentAnchorResolved(client, doc.id, id, operation === "resolve");
         return c.json({ id } satisfies CommentMutationResponse);
       }),
@@ -771,6 +782,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
           if (resolved === null) return c.json({ error: "unknown_assignee" }, 400);
         }
         await setCommentAssignee(client, id, prepared.assigneeId);
+        await keepOwnRead(client, row, userId);
         await recordDocNotifications(
           client,
           commentNotificationDrafts({
@@ -806,6 +818,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         const current = normalizeDocReactions(row.reactions);
         const next = toggleDocReaction(current, { emoji: prepared.emoji, userId });
         await setCommentReactions(client, id, next);
+        await keepOwnRead(client, row, userId);
         return c.json({
           id,
           reactions: summarizeDocReactions(next, userId),

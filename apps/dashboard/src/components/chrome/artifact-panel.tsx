@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
@@ -19,6 +19,10 @@ export type ArtifactPanelProps = {
   actions?: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  titleRef?: Ref<HTMLHeadingElement>;
+  stickyTitle?: boolean;
+  tall?: boolean;
+  bottomInset?: number;
   onBlur?: ComponentProps<"aside">["onBlur"];
   children: ReactNode;
 };
@@ -31,6 +35,10 @@ export function ArtifactPanel({
   actions,
   onClose,
   busy = false,
+  titleRef,
+  stickyTitle = false,
+  tall = false,
+  bottomInset = 0,
   onBlur,
   children,
 }: ArtifactPanelProps) {
@@ -53,12 +61,24 @@ export function ArtifactPanel({
       id={id}
       aria-label={label ?? title}
       aria-busy={busy ? true : undefined}
-      className={PANEL}
+      className={cn(PANEL, tall && "@max-[681px]:top-[12%]")}
+      {...(bottomInset > 0 ? { style: { bottom: bottomInset } } : {})}
       onBlur={onBlur}
     >
-      <div className="mr-[-6px] flex h-11 items-center gap-0.5">
+      <div
+        className={cn(
+          "mr-[-6px] flex h-11 items-center gap-0.5",
+          stickyTitle && "sticky -top-2 z-1 -mx-[14px] -mt-2 h-[52px] bg-bg pt-2 pr-2 pl-[14px]",
+        )}
+      >
         <div className="min-w-0 flex-1">
-          <h2 className="m-0 truncate text-[15px] font-semibold">{title}</h2>
+          <h2
+            ref={titleRef}
+            tabIndex={titleRef === undefined ? undefined : -1}
+            className="m-0 truncate text-[15px] font-semibold outline-none"
+          >
+            {title}
+          </h2>
           {detail === undefined ? null : <p className="m-0 truncate font-mono text-[11px] text-fg-subtle">{detail}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">

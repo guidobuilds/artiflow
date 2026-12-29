@@ -15,16 +15,27 @@ export type DocCommentMarkThread = {
   };
 };
 
+export type DocCommentActiveMark =
+  | { readonly kind: "thread"; readonly id: string }
+  | { readonly kind: "draft"; readonly anchor: DocCommentMarkThread["anchor"] };
+
+const DRAFT_ID = "draft";
+
 export const DOC_COMMENT_MARKS_KEY = new PluginKey<DecorationSet>("docCommentMarks");
 
 export const buildDocCommentDecorations = (
   doc: ProseMirrorNode,
   threads: readonly DocCommentMarkThread[],
   tabId: string,
+  active: DocCommentActiveMark | null = null,
 ): DecorationSet => {
   const decorations: Decoration[] = [];
-  for (const thread of threads) {
-    if (thread.resolvedAt !== null) continue;
+  const marked =
+    active?.kind === "draft" ? [...threads, { id: DRAFT_ID, resolvedAt: null, anchor: active.anchor }] : threads;
+  const activeId = active === null ? null : active.kind === "draft" ? DRAFT_ID : active.id;
+  for (const thread of marked) {
+    if (thread.resolvedAt !== null && thread.id !== activeId) continue;
+    const activeClass = thread.id === activeId ? " is-active" : "";
     const anchor = thread.anchor;
     if (anchor.kind !== "doc" || anchor.tabId !== tabId) continue;
     const nodeId = typeof anchor.nodeId === "string" ? anchor.nodeId : "";
@@ -44,7 +55,7 @@ export const buildDocCommentDecorations = (
         if (end > start) {
           decorations.push(
             Decoration.inline(pos + 1 + start, pos + 1 + end, {
-              class: "doc-comment-mark",
+              class: `doc-comment-mark${activeClass}`,
               "data-comment-id": thread.id,
             }),
           );
@@ -53,7 +64,7 @@ export const buildDocCommentDecorations = (
       }
       decorations.push(
         Decoration.node(pos, pos + node.nodeSize, {
-          class: "doc-comment-mark doc-comment-mark-block",
+          class: `doc-comment-mark doc-comment-mark-block${activeClass}`,
           "data-comment-id": thread.id,
         }),
       );
@@ -66,14 +77,15 @@ export const buildDocCommentDecorations = (
 export const createDocCommentMarksPlugin = (
   threads: () => readonly DocCommentMarkThread[],
   tabId: string,
+  active: () => DocCommentActiveMark | null = () => null,
 ): Plugin<DecorationSet> =>
   new Plugin<DecorationSet>({
     key: DOC_COMMENT_MARKS_KEY,
     state: {
-      init: (_config, state) => buildDocCommentDecorations(state.doc, threads(), tabId),
+      init: (_config, state) => buildDocCommentDecorations(state.doc, threads(), tabId, active()),
       apply: (transaction, previous, _old, next) =>
         transaction.docChanged || transaction.getMeta(DOC_COMMENT_MARKS_KEY) !== undefined
-          ? buildDocCommentDecorations(next.doc, threads(), tabId)
+          ? buildDocCommentDecorations(next.doc, threads(), tabId, active())
           : previous.map(transaction.mapping, transaction.doc),
     },
     props: {

@@ -8,7 +8,7 @@ export function PersonLead({ person }: { person: Person }) {
       aria-hidden="true"
       image={person.image}
       name={person.name || person.id}
-      className="size-5 text-[8.5px] ring-0"
+      className="grid size-5 text-[8.5px] ring-0"
     />
   );
 }

@@ -330,9 +330,12 @@ export function DocEditorPage({
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
   const [commentsCanWrite, setCommentsCanWrite] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsHost, setCommentsHost] = useState<HTMLElement | null>(null);
   const onCommentsStateChange = useCallback(
     (state: { visible: boolean; openCount: number; canWrite: boolean }): void => {
       setCommentsCanWrite(state.canWrite);
+      setCommentsOpen(state.visible);
     },
     [],
   );
@@ -357,7 +360,10 @@ export function DocEditorPage({
     });
   }, []);
 
-  const { outlineOpen, closeOutline, openOutline } = useDocOutlinePanel({ focusVisibleToggle });
+  const { outlineOpen, closeOutline, openOutline } = useDocOutlinePanel({
+    focusVisibleToggle,
+    panelOpen: commentsOpen,
+  });
 
   const { listedTabs, tabsWithStateRef, currentOutline, outlineTabs, referenceEntries, referenceEntriesRef } =
     useDocTabs({ artifactId, embed, tabId, pendingReservations, localState });
@@ -1136,7 +1142,7 @@ export function DocEditorPage({
 
   return (
     <div
-      className={`doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg${agentPillVisible ? " doc-agent-active" : ""}`}
+      className={`doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg${agentPillVisible ? " doc-agent-active" : ""}${commentsOpen ? " has-comments-panel" : ""}`}
       data-doc-editor=""
       style={{ "--doc-page-zoom": String(zoom) } as CSSProperties}
     >
@@ -1195,7 +1201,8 @@ export function DocEditorPage({
               onHintRequest={showHint}
               onHintDismiss={dismissHint}
               onStateChange={onCommentsStateChange}
-              layout="inline"
+              isOwner={role === "owner"}
+              panelHost={commentsHost}
             />
             <DocSuggestions
               artifactId={artifactId}
@@ -1511,6 +1518,7 @@ export function DocEditorPage({
           </button>
         </div>
       ) : null}
+      <div ref={setCommentsHost} className="doc-comments-host @container" />
       <div className="doc-editor-body relative flex min-h-0 flex-1 overflow-hidden">
         <div className="doc-editor-workspace relative min-w-0 flex-1 overflow-hidden">
           <div

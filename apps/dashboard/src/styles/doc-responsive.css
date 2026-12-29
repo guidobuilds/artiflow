@@ -67,12 +67,8 @@
     max-height: calc(100% - 80px);
   }
   [data-doc-suggestions],
-  [data-doc-history],
-  .doc-comments-panel {
+  [data-doc-history] {
     top: 56px;
-  }
-  .doc-comments-panel {
-    bottom: 64px;
   }
 }
 

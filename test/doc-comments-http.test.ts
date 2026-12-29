@@ -236,6 +236,7 @@ function fakeDatabase(world: World) {
     for (const [key, value] of Object.entries(values)) {
       if (key === "updatedAt") row.updatedAt = new Date(world.clock);
       else if (key === "editedAt") row.editedAt = new Date(world.clock);
+      else if (key === "resolvedAt") row.resolvedAt = value === null ? null : new Date(world.clock);
       else (row as Record<string, unknown>)[key] = value;
     }
     return 1;
@@ -756,6 +757,38 @@ test("doc image region anchors normalize, list and refuse invalid geometry", asy
     body: "mala",
   });
   assert.equal(bad.status, 400);
+});
+
+test("a thread stays read for the person who reacts or assigns, and for people who read it earlier", async () => {
+  const world = worldOf();
+  const made = await call(world, ownerId, "POST", "", { anchor: textAnchor(4, 11, "palabra"), body: "Hola" });
+  const threadId = ((await made.json()) as { id: string }).id;
+  const readFor = async (userId: string): Promise<boolean | undefined> => {
+    const list = (await (await call(world, userId, "GET", "?tab=main")).json()) as {
+      comments: Array<{ read: boolean }>;
+    };
+    return list.comments[0]?.read;
+  };
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal(await readFor(anaId), true);
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal(await readFor(anaId), true, "someone else reading the thread is not new activity");
+
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/reactions`, { emoji: "👍" })).status, 200);
+  assert.equal(await readFor(anaId), true, "a person's own reaction is not new to them");
+  assert.equal(await readFor(ownerId), false, "the reaction is new to the others");
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/assign`, { assigneeId: anaId })).status, 200);
+  assert.equal(await readFor(ownerId), false, "acting on an unread thread does not mark it read");
+  assert.equal(await readFor(anaId), false, "the assignment is new to the others");
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/assign`, { assigneeId: null })).status, 200);
+  assert.equal(await readFor(anaId), true, "a person's own assignment is not new to them");
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/resolve`)).status, 200);
+  assert.equal(await readFor(ownerId), true, "a person's own resolve is not new to them");
 });
 
 test("doc read permissions cannot be widened by mention or assignment", async () => {

@@ -175,7 +175,7 @@ export async function setCommentReactions(db: Query, commentId: string, reaction
 export async function setCommentReadBy(db: Query, commentId: string, readBy: unknown[]) {
   await db
     .update(artifactComments)
-    .set({ readBy, updatedAt: sql`now()` })
+    .set({ readBy })
     .where(eq(artifactComments.id, commentId));
 }
 

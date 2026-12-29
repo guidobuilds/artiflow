@@ -38,3 +38,20 @@ export function defaultActiveCommentId<T extends Orderable>(
   if (activeId !== null && all.some((thread) => thread.id === activeId)) return activeId;
   return all.find((thread) => thread.resolvedAt === null)?.id ?? null;
 }
+
+export function listCommentThreads<T extends Orderable>(
+  threads: readonly T[],
+  positions: Readonly<Record<string, CommentAnchorPosition>>,
+  showResolved: boolean,
+): T[] {
+  const { located, unplaced } = orderCommentThreads(threads, positions, showResolved);
+  const all = [...located, ...unplaced];
+  return [...all.filter((thread) => thread.resolvedAt === null), ...all.filter((thread) => thread.resolvedAt !== null)];
+}
+
+export function threadAfter<T extends Orderable>(threads: readonly T[], id: string): T | null {
+  const index = threads.findIndex((thread) => thread.id === id);
+  if (index < 0) return null;
+  const open = (thread: T) => thread.resolvedAt === null;
+  return threads.slice(index + 1).find(open) ?? threads.slice(0, index).reverse().find(open) ?? null;
+}

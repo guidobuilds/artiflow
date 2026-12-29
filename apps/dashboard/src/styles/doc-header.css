@@ -98,9 +98,6 @@
 .doc-header-people .text-\[11px\] {
   font-size: 11px;
 }
-.doc-comments-panel {
-  top: 104px;
-}
 .doc-table-panel {
   top: 104px;
   right: 16px;
@@ -146,12 +143,6 @@
 @media (max-width: 680px) {
   .doc-agent-pill {
     bottom: 72px;
-  }
-  .doc-comments-panel {
-    top: 56px;
-    right: 8px;
-    width: min(340px, calc(100vw - 16px));
-    max-width: calc(100vw - 16px);
   }
   .doc-table-panel {
     top: 56px;
