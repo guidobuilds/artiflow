@@ -306,7 +306,7 @@ export function EditingCanvas({
   }, []);
   const selectionRef = useRef(interiorSelection);
   selectionRef.current = interiorSelection;
-  const { sourceOf } = writes;
+  const { hasWritten, sourceOf } = writes;
   const selectionRemovedIn = useCallback(
     (document: SceneDraft): boolean => {
       const selection = selectionRef.current;
@@ -317,11 +317,11 @@ export function EditingCanvas({
         return owner === undefined ? null : frameHtmlOf(owner);
       };
       const now = htmlIn(document.scene);
-      const before = sourceOf(frameId) ?? htmlIn(session.current?.state.scene);
+      const before = sourceOf(frameId) ?? (hasWritten(frameId) ? null : htmlIn(session.current?.state.scene));
       if (now === null) return true;
       return before !== null && elementFateIn(before, now, hit.id) === "removed";
     },
-    [session, sourceOf],
+    [hasWritten, session, sourceOf],
   );
   const markRemoved = useCallback(
     (document: SceneDraft): boolean => {
@@ -473,12 +473,12 @@ export function EditingCanvas({
     removalDraft.current = document;
     clearRemovedSelection(document);
     if (dropped) setEditLost(true);
+    setCatchingUp(true);
     if (writes.failedNow()) return;
     reconcileRun.current += 1;
     controller.resumeWriting();
     writes.resume();
     notice(null);
-    setCatchingUp(true);
     catchUp.current(document);
   };
   const { failedEdit } = writes;
@@ -623,7 +623,9 @@ export function EditingCanvas({
     withdrawn: state.status === "readonly" || remote?.kind === "readonly",
     unsavedEdits: state.dirty,
     conflict: state.status === "conflict" || state.status === "stale",
-    artboardConflict: writes.status === "conflict" || editLost,
+    artboardConflict:
+      writes.status === "conflict" ||
+      (editLost && state.status !== "error" && !interiorError && leftIssue === null && remote === null),
     failure:
       state.status === "error"
         ? state.code === "too_large"

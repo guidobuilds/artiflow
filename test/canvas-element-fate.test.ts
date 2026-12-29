@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { elementFateOf, type ArtboardNode } from "../apps/dashboard/src/canvas/element-fate.ts";
+import { createArtboardNodes, elementFateOf, type ArtboardNode } from "../apps/dashboard/src/canvas/element-fate.ts";
 import { interiorRemovedBatches, type InteriorBatch } from "../apps/dashboard/src/canvas/interior-queue.ts";
 
-const el = (tag: string, text = "", children: ArtboardNode[] = []): ArtboardNode => ({
-  tag,
-  mark: JSON.stringify([tag, text, children.map((child) => child.mark)]),
-  children,
-});
+const nodeOf = createArtboardNodes();
+const el = (tag: string, text = "", children: ArtboardNode[] = []): ArtboardNode =>
+  nodeOf(tag, [], [text, ...children]);
 const page = (...body: ArtboardNode[]): ArtboardNode => el("html", "", [el("head"), el("body", "", body)]);
 const title = el("h1", "Title");
 const first = el("p", "First");
@@ -50,6 +48,38 @@ test("a move, a twin and an edited sibling of the same kind stay unsure", () => 
 test("scripts and styles added around the content never look like content", () => {
   const now = page(el("style", "x"), title, first, el("script", "y"));
   assert.equal(elementFateOf(page(title, first), now, "0/1/1"), "kept");
+});
+
+test("only an inline style changing does not make an element look different", () => {
+  const styled = (style: string, id: string) =>
+    nodeOf(
+      "p",
+      [
+        ["style", style],
+        ["id", id],
+      ],
+      ["  Same \n text "],
+    );
+  assert.equal(styled("width:1px", "a").mark, styled("width:2px", "a").mark);
+  assert.notEqual(styled("width:1px", "a").mark, styled("width:1px", "b").mark);
+  assert.notEqual(nodeOf("p", [], ["0"]).mark, nodeOf("p", [], [nodeOf("i", [], [])]).mark);
+});
+
+test("deeply nested artboards with many elements are compared quickly", () => {
+  const deep = (last: string) => {
+    let inner = el(
+      "div",
+      "",
+      Array.from({ length: 200 }, (_, index) => el("p", `"Row" ${index} ${last}`)),
+    );
+    for (let level = 0; level < 60; level += 1) inner = el("div", "", [inner, el("span", `"${level}"`)]);
+    return page(inner, title);
+  };
+  const started = performance.now();
+  const path = ["0/1/0", ...Array.from({ length: 60 }, () => "0"), "5"].join("/");
+  assert.equal(elementFateOf(deep("a"), deep("b"), path), "kept");
+  assert.equal(elementFateOf(deep("a"), page(title), path), "removed");
+  assert.ok(performance.now() - started < 2000);
 });
 
 const batch = (opId: string, frameId: string, op: InteriorBatch["ops"][number]): InteriorBatch => ({

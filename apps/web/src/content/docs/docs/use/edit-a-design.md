@@ -28,8 +28,8 @@ pages or choose **Add page**.
 
 **Properties** stays open and follows what you select until you close it. It is closed each time you
 open a Design. A value you typed is saved on the element where you typed it, even if you select
-something else before pressing Enter. If someone deletes that element before your change is saved, the
-change is dropped and a message tells you.
+something else before pressing Enter. If someone deletes that element while your change is being saved,
+the change is dropped and a message tells you.
 
 Your changes save and publish on their own. Open the status button in the top bar to check. If it
 reads **Saved and published**, everyone with access sees your version. If it reads **Couldn't save**,

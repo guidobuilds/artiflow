@@ -4,6 +4,31 @@ export type ElementFate = "kept" | "removed" | "unsure";
 
 export type ArtboardNode = { readonly tag: string; readonly mark: string; readonly children: readonly ArtboardNode[] };
 
+export type ArtboardContent = string | ArtboardNode;
+
+export const createArtboardNodes = () => {
+  const marks = new Map<string, string>();
+  return (
+    tag: string,
+    attributes: readonly (readonly [name: string, value: string])[],
+    content: readonly ArtboardContent[],
+  ): ArtboardNode => {
+    const shown = attributes
+      .filter(([name]) => name !== "style")
+      .map(([name, value]) => `${name}=${value}`)
+      .sort();
+    const parts = content.flatMap((entry): (string | string[])[] => {
+      if (typeof entry !== "string") return [[entry.mark]];
+      const text = entry.replace(/\s+/g, " ").trim();
+      return text === "" ? [] : [text];
+    });
+    const key = JSON.stringify([tag, shown, parts]);
+    const mark = marks.get(key) ?? String(marks.size);
+    marks.set(key, mark);
+    return { tag, mark, children: content.filter((entry) => typeof entry !== "string") };
+  };
+};
+
 const UNSHOWN: ReadonlySet<string> = new Set(["script", "style", "link", "meta", "template"]);
 const MAX_COMPARISONS = 250_000;
 

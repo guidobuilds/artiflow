@@ -1,22 +1,20 @@
-import { elementFateOf, type ArtboardNode, type ElementFate } from "./element-fate.ts";
+import { createArtboardNodes, elementFateOf, type ArtboardNode, type ElementFate } from "./element-fate.ts";
 
-const nodeOf = (element: Element): ArtboardNode => {
-  const children = [...element.children].map(nodeOf);
-  const attributes = [...element.attributes]
-    .filter((entry) => entry.name !== "style")
-    .map((entry) => `${entry.name}=${entry.value}`)
-    .sort();
-  let place = 0;
-  const content = [...element.childNodes].map((child) => {
-    if (child.nodeType === 1) return children[place++]?.mark ?? "";
-    return child.nodeType === 3 ? (child.textContent ?? "").replace(/\s+/g, " ").trim() : "";
-  });
-  const tag = element.tagName.toLowerCase();
-  return { tag, mark: JSON.stringify([tag, attributes, content.filter((entry) => entry !== "")]), children };
-};
+const MAX_ELEMENTS = 20_000;
 
 export const elementFateIn = (baseHtml: string, nowHtml: string, nodeId: string): ElementFate => {
   if (baseHtml === nowHtml) return "kept";
-  const rootOf = (html: string) => nodeOf(new DOMParser().parseFromString(html, "text/html").documentElement);
-  return elementFateOf(rootOf(baseHtml), rootOf(nowHtml), nodeId);
+  const nodeOf = createArtboardNodes();
+  const read = (element: Element): ArtboardNode =>
+    nodeOf(
+      element.tagName.toLowerCase(),
+      [...element.attributes].map((entry) => [entry.name, entry.value] as const),
+      [...element.childNodes].flatMap((child): (string | ArtboardNode)[] =>
+        child instanceof Element ? [read(child)] : child.nodeType === 3 ? [child.textContent ?? ""] : [],
+      ),
+    );
+  const [base, now] = [baseHtml, nowHtml].map((html) => new DOMParser().parseFromString(html, "text/html"));
+  if (base === undefined || now === undefined) return "unsure";
+  if (base.getElementsByTagName("*").length + now.getElementsByTagName("*").length > MAX_ELEMENTS) return "unsure";
+  return elementFateOf(read(base.documentElement), read(now.documentElement), nodeId);
 };

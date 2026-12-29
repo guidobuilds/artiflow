@@ -288,6 +288,8 @@ export function useInteriorWrites({
     [channel],
   );
 
+  const hasWritten = useCallback((frameId: string): boolean => channel.written.has(frameId), [channel]);
+
   const holdsNow = useCallback(
     (): boolean => interiorChannelHoldsEdits(channel) || channel.status === "saving" || channel.running,
     [channel],
@@ -495,6 +497,7 @@ export function useInteriorWrites({
     bindRun,
     bound,
     sourceOf,
+    hasWritten,
     holdsNow,
     failedNow,
     dropRemoved,

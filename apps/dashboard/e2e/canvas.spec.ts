@@ -2503,6 +2503,33 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("a deletion made elsewhere reaches an artboard with deeply nested content", async ({ page, browser }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const scene = propertiesScene();
+    const rows = Array.from({ length: 40 }, (_, row) => `<i title='"${row}"'>${row}</i>`).join("");
+    scene.frames[0]!.html = String(scene.frames[0]!.html).replace(
+      "</body>",
+      `${"<div>".repeat(40)}${rows}${"</div>".repeat(40)}</body>`,
+    );
+    const id = await newCanvas(page, "Properties nested", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    try {
+      await pickElement(page, "orders", "Orders", 45, "h1");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      await panel.getByRole("textbox", { name: "Width", exact: true }).fill("622");
+      await deleteElement(other, "orders", "Orders", 45, "h1");
+      await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
+      await expect(page.locator(".canvas-stage")).toBeFocused();
+      await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
   test("I only works from the canvas, not from the header or another panel", async ({ page }) => {
     const id = await newCanvas(page, "Properties key scope", propertiesScene());
     await page.goto(`/canvas/${id}`);
