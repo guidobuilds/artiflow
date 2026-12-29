@@ -817,6 +817,7 @@ export function DocEditorPage({
     dropIndicator,
     gutterBlockId,
     onEditorPointerMove,
+    onGutterPointerDownCapture,
     onHandlePointerDown,
     onHandlePointerMove,
     onHandlePointerEnd,
@@ -1536,7 +1537,11 @@ export function DocEditorPage({
                 />
               ) : null}
               {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
-                <div className="doc-gutter" style={{ top: gutterTop } as CSSProperties}>
+                <div
+                  className="doc-gutter"
+                  style={{ top: gutterTop } as CSSProperties}
+                  onPointerDownCapture={onGutterPointerDownCapture}
+                >
                   <div className="doc-gutter-insert">
                     <DropdownMenu
                       label="Insert block below"
