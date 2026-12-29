@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useRef, type CSSProperties, type RefObject } from "react";
 
 import { ArtifactPopover } from "../components/chrome/artifact-popover.tsx";
+import { useKeyboardInset } from "../components/chrome/use-keyboard-inset.ts";
 import { Dialog, DialogContent, DialogFoot, DialogTitle } from "../components/ui/dialog.tsx";
 import { DISMISS_LEVEL } from "../components/ui/dismiss-stack.ts";
 import { ToolbarButton } from "../components/ui/toolbar.tsx";
-import { useDismissLayer } from "../components/ui/use-dismiss-layer.ts";
+import { FloatingDismissLevel, useDismissLayer } from "../components/ui/use-dismiss-layer.ts";
 import { useNarrowViewport } from "../doc/doc-viewport-hooks.ts";
 import { cn } from "../lib/utils.ts";
 import { SHARE_TITLE_FOCUS } from "./share-focus.ts";
@@ -31,26 +32,6 @@ export type ShareSessionProps = {
   shouldReturnFocus?: () => boolean;
   outsideIgnoreRef?: RefObject<HTMLElement | null>;
 };
-
-function useKeyboardSpace(active: boolean): CSSProperties | undefined {
-  const [space, setSpace] = useState<{ bottom: number; height: number } | null>(null);
-  useEffect(() => {
-    const viewport = typeof window === "undefined" ? null : window.visualViewport;
-    if (!active || viewport === null || viewport === undefined) return;
-    const update = () => {
-      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-      setSpace(viewport.scale > 1.01 || bottom < 1 ? null : { bottom, height: viewport.height });
-    };
-    update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-    };
-  }, [active]);
-  return !active || space === null ? undefined : { bottom: space.bottom, maxHeight: space.height - 8 };
-}
 
 function screenOf(props: ShareViewProps): ShareScreen {
   const { share, touch } = props;
@@ -100,8 +81,12 @@ export function ShareSession({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const share = useShare({ artifactId, title, kind, currentTabId, onClose, guard, rootRef, titleRef });
   const nested = share.view.name !== "root" && !share.accessLost;
-  const keyboard = useKeyboardSpace(sheet);
-  useDismissLayer(popover && nested, share.goBack, DISMISS_LEVEL.popover);
+  const keyboardInset = useKeyboardInset(sheet);
+  const keyboard: CSSProperties | undefined =
+    keyboardInset > 0
+      ? { bottom: keyboardInset, maxHeight: `min(92dvh, calc(100dvh - ${keyboardInset}px - 8px))` }
+      : undefined;
+  useDismissLayer(popover && nested, share.goBack, DISMISS_LEVEL.share);
 
   const focusOnOpen = () => share.focusNow([coarse || nested ? SHARE_TITLE_FOCUS : "email"]);
   const screen = screenOf({ share, touch, portalContainer: popover ? portalContainer : null });
@@ -133,87 +118,91 @@ export function ShareSession({
 
   if (popover)
     return (
-      <ArtifactPopover
+      <FloatingDismissLevel.Provider value={DISMISS_LEVEL.share}>
+        <ArtifactPopover
+          open
+          onOpenChange={(open) => {
+            if (!open) share.requestClose();
+          }}
+          title={screen.title}
+          width={400}
+          align="end"
+          leading={back}
+          titleRef={titleRef}
+          footer={screen.footer}
+          onOpenFocus={focusOnOpen}
+          portalContainer={portalContainer}
+          returnFocus={returnFocus}
+          shouldReturnFocus={shouldReturnFocus}
+          outsideIgnoreRef={outsideIgnoreRef}
+        >
+          {body}
+        </ArtifactPopover>
+      </FloatingDismissLevel.Provider>
+    );
+
+  return (
+    <FloatingDismissLevel.Provider value={DISMISS_LEVEL.share}>
+      <Dialog
         open
         onOpenChange={(open) => {
           if (!open) share.requestClose();
         }}
-        title={screen.title}
-        width={400}
-        align="end"
-        leading={back}
-        titleRef={titleRef}
-        footer={screen.footer}
-        onOpenFocus={focusOnOpen}
-        portalContainer={portalContainer}
-        returnFocus={returnFocus}
-        shouldReturnFocus={shouldReturnFocus}
-        outsideIgnoreRef={outsideIgnoreRef}
       >
-        {body}
-      </ArtifactPopover>
-    );
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) share.requestClose();
-      }}
-    >
-      <DialogContent
-        aria-describedby={undefined}
-        style={keyboard}
-        className={cn(
-          sheet
-            ? "top-auto bottom-0 max-h-[92dvh] w-full max-w-none rounded-none rounded-t-[14px] border-x-0 border-b-0"
-            : "max-w-[480px]",
-        )}
-        onEscapeKeyDown={(event) => {
-          event.preventDefault();
-          share.goBack();
-        }}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          focusOnOpen();
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (shouldReturnFocus !== undefined && !shouldReturnFocus()) return;
-          const target = returnFocus?.current ?? null;
-          if (target !== null && target.isConnected) target.focus({ preventScroll: true });
-        }}
-      >
-        <header className="flex shrink-0 items-center gap-2 px-4 pt-2">
-          {back}
-          <DialogTitle
-            ref={titleRef}
-            tabIndex={-1}
-            className="m-0 min-w-0 flex-1 truncate p-0 text-[16px] leading-[1.4] font-semibold outline-none"
-          >
-            {screen.title}
-          </DialogTitle>
-          <ToolbarButton
-            label="Close"
-            icon="x"
-            size={touch ? "touch" : "md"}
-            tooltipAlign="end"
-            className="-mr-1.5"
-            onClick={share.requestClose}
-          />
-        </header>
-        <div
+        <DialogContent
+          aria-describedby={undefined}
+          style={keyboard}
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto px-4 pt-1",
-            screen.footer === undefined ? "pb-[max(20px,env(safe-area-inset-bottom))]" : "pb-4",
+            sheet
+              ? "top-auto bottom-0 max-h-[92dvh] w-full max-w-none rounded-none rounded-t-[14px] border-x-0 border-b-0"
+              : "max-w-[480px]",
           )}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+            share.goBack();
+          }}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            focusOnOpen();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (shouldReturnFocus !== undefined && !shouldReturnFocus()) return;
+            const target = returnFocus?.current ?? null;
+            if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+          }}
         >
-          {body}
-        </div>
-        {screen.footer === undefined ? null : (
-          <DialogFoot className="px-4 pb-[max(10px,env(safe-area-inset-bottom))]">{screen.footer}</DialogFoot>
-        )}
-      </DialogContent>
-    </Dialog>
+          <header className="flex shrink-0 items-center gap-2 px-4 pt-2">
+            {back}
+            <DialogTitle
+              ref={titleRef}
+              tabIndex={-1}
+              className="m-0 min-w-0 flex-1 truncate p-0 text-[16px] leading-[1.4] font-semibold outline-none"
+            >
+              {screen.title}
+            </DialogTitle>
+            <ToolbarButton
+              label="Close"
+              icon="x"
+              size={touch ? "touch" : "md"}
+              tooltipAlign="end"
+              className="-mr-1.5"
+              onClick={share.requestClose}
+            />
+          </header>
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto px-4 pt-1",
+              screen.footer === undefined ? "pb-[max(20px,env(safe-area-inset-bottom))]" : "pb-4",
+            )}
+          >
+            {body}
+          </div>
+          {screen.footer === undefined ? null : (
+            <DialogFoot className="px-4 pb-[max(10px,env(safe-area-inset-bottom))]">{screen.footer}</DialogFoot>
+          )}
+        </DialogContent>
+      </Dialog>
+    </FloatingDismissLevel.Provider>
   );
 }

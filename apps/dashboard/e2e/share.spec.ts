@@ -3,6 +3,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 import { artifactOf, expect, test } from "./helpers.ts";
 
 const READER = { email: "e2e-reader@example.test", password: "E2e-reader-password-1" };
+const NORA = { id: "nora-ellis-0001", name: "Nora Ellis", image: null };
 const ORIGIN = process.env.ARTIFLOW_PUBLIC_ORIGIN ?? "http://127.0.0.1:4173";
 const PHONE = { width: 390, height: 844 };
 
@@ -35,6 +36,21 @@ async function createLink(page: Page, artifactId: string, input: Record<string, 
 }
 
 const share = (page: Page): Locator => page.getByRole("dialog").first();
+const docPanel = (page: Page): Locator => page.locator("#doc-comments-panel");
+const docComposer = (page: Page): Locator => docPanel(page).getByRole("textbox", { name: "New comment" });
+const docParagraph = (page: Page, text: string): Locator => page.locator(".ProseMirror p", { hasText: text }).first();
+
+async function openDoc(page: Page, id: string): Promise<void> {
+  await page.goto(`/edit/${id}`);
+  await expect(docParagraph(page, "Public paragraph.")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved", { timeout: 15_000 });
+}
+
+async function startDocComment(page: Page, text = "Public paragraph."): Promise<void> {
+  await docParagraph(page, text).dblclick({ position: { x: 12, y: 8 } });
+  await page.getByRole("button", { name: "New comment" }).first().click();
+  await expect(docComposer(page)).toBeFocused();
+}
 
 async function openShare(page: Page, artifactId: string): Promise<Locator> {
   await page.goto(`/edit/${artifactId}`);
@@ -558,6 +574,44 @@ test.describe("share", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
+  test("on a phone the Share sheet stays above the keyboard with its title and footer in view", async ({
+    ownerPage: page,
+  }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize(PHONE);
+    const id = await createDoc(page, "Share keyboard");
+    await page.goto(`/edit/${id}`);
+    await page.getByRole("button", { name: /^Menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Share “/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    const create = page.getByRole("dialog", { name: "Create public link" });
+    await expect(create.getByRole("heading", { name: "Create public link" })).toBeVisible();
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => 500 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await expect
+      .poll(async () => {
+        const box = await create.boundingBox();
+        return box === null ? Number.POSITIVE_INFINITY : Math.round(box.y + box.height);
+      })
+      .toBeLessThanOrEqual(500);
+    await expect(create.getByRole("heading", { name: "Create public link" })).toBeInViewport();
+    const footer = create.getByRole("button", { name: "Create link" });
+    await expect(footer).toBeInViewport();
+    const reachable = await footer.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit !== null && button.contains(hit) && box.bottom <= 500;
+    });
+    expect(reachable).toBe(true);
+    await footer.click();
+    await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
+  });
+
   test("resizing the window keeps the settings of a new link", async ({ ownerPage: page }) => {
     const id = await createDoc(page, "Share resize");
     const dialog = await openShare(page, id);
@@ -595,6 +649,203 @@ test.describe("share", () => {
       await discard.getByRole("button", { name: "Keep editing" }).click();
       await expect(create.getByRole("textbox", { name: "Link name" })).toHaveValue("Board");
     }
+  });
+
+  test("on a design Escape closes Share before the open Properties panel", async ({ ownerPage: page }) => {
+    for (const width of [1280, 390] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
+      const properties = page.locator('section[aria-label="Properties"]');
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await expect(properties).toBeVisible();
+      await page.getByRole("button", { name: "Share", exact: true }).click();
+      const dialog = share(page);
+      await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+      await dialog.getByRole("button", { name: "Create link" }).click();
+      await dialog.getByRole("button", { name: "Customize" }).click();
+      await expect(dialog.getByRole("heading", { name: "Create public link" })).toBeVisible();
+      await expect(properties).toBeAttached();
+      await page.keyboard.press("Escape");
+      await expect(dialog.getByRole("button", { name: "Customize" })).toBeFocused();
+      await expect(properties).toBeAttached();
+      await page.keyboard.press("Escape");
+      await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+      await expect(properties).toBeAttached();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(properties).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(properties).toHaveCount(0);
+    }
+  });
+
+  test("on a design with Properties open a changed link asks before an artboard takes focus", async ({
+    ownerPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
+    await expect(page.locator("[data-artboard-preview='ready']").first()).toBeVisible();
+    const properties = page.getByRole("region", { name: "Properties", exact: true });
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await expect(properties).toBeVisible();
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = share(page);
+    await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await dialog.getByRole("button", { name: "Customize" }).click();
+    await dialog.getByRole("textbox", { name: "Link name" }).fill("Board");
+    const discard = dialog;
+    const artboard = page.locator(".canvas-frame[data-frame-id] iframe").first();
+    await artboard.evaluate((frame: HTMLIFrameElement) => frame.focus());
+    await expect(discard.getByRole("heading", { name: "Discard changes?" })).toBeVisible();
+    await discard.getByRole("button", { name: "Keep editing" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Link name" })).toHaveValue("Board");
+    await expect(properties).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(discard.getByRole("heading", { name: "Discard changes?" })).toBeVisible();
+    await discard.getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(properties).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(properties).toHaveCount(0);
+  });
+
+  test("a comment draft and its panel survive opening and closing Share", async ({ ownerPage: page }) => {
+    const id = await createDoc(page, "Share comments draft");
+    await openDoc(page, id);
+    await startDocComment(page);
+    await page.keyboard.type("Keep this draft");
+    const panel = docPanel(page);
+    await expect(panel).toContainText("On this text");
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /^Share “/ });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await expect(docComposer(page)).toHaveValue("Keep this draft");
+  });
+
+  test("the @ menu still opens after Share was used and closed", async ({ ownerPage: page }) => {
+    const id = await createDoc(page, "Share at menu");
+    await page.route(`**/api/artifacts/${id}/comments/participants`, async (route) => {
+      const response = await route.fetch();
+      const { users } = (await response.json()) as { users: object[] };
+      await route.fulfill({ response, json: { users: [...users, NORA] } });
+    });
+    await openDoc(page, id);
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /^Share “/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
+    await startDocComment(page);
+    await page.keyboard.type("Ask @");
+    await expect(page.locator("[data-people-menu]")).toBeVisible();
+    await expect(page.getByRole("option", { name: "Nora Ellis" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-people-menu]")).toHaveCount(0);
+  });
+
+  test("the Share role select opens, describes and chooses with the keyboard", async ({ ownerPage: page }) => {
+    const id = await createDoc(page, "Share role keyboard");
+    const dialog = await openShare(page, id);
+    const role = dialog.getByRole("combobox", { name: "Role for the invitation" });
+    await role.focus();
+    await page.keyboard.press("ArrowDown");
+    const comment = page.getByRole("option", { name: "Can comment", exact: true });
+    await expect(comment).toHaveAccessibleDescription("Also comment and suggest changes");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(role).toHaveText("Can comment");
+    await expect(role).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Can edit", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("option")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+  });
+
+  test("the comment Mention and Assign selects work with the keyboard, search and status", async ({
+    ownerPage: page,
+  }) => {
+    const id = await createDoc(page, "Share comment selects");
+    let people: object[] = [];
+    let failing = false;
+    await page.route(`**/api/artifacts/${id}/comments/participants`, async (route) => {
+      if (failing) return route.abort();
+      const response = await route.fetch();
+      const { users } = (await response.json()) as { users: object[] };
+      await route.fulfill({ response, json: { users: [...users, ...people] } });
+    });
+    await openDoc(page, id);
+    await startDocComment(page);
+    const panel = docPanel(page);
+    const composer = docComposer(page);
+    const mention = panel.getByRole("combobox", { name: "Mention someone" });
+    const search = page.getByRole("combobox", { name: "Find a person" });
+    await mention.focus();
+    await page.keyboard.press("Enter");
+    await expect(search).toBeFocused();
+    await expect(page.locator('[data-select-status="note"]')).toContainText("Only you have access.");
+    await page.keyboard.type("nobody");
+    await expect(page.getByText("No matches for “nobody”")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(search).toHaveCount(0);
+    await expect(mention).toBeFocused();
+
+    people = [NORA];
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: "Nora Ellis" })).toBeVisible();
+    await page.keyboard.type("nora");
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveCount(0);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(/Nora Ellis/);
+
+    const assign = panel.getByRole("combobox", { name: "Assign comment" });
+    await assign.focus();
+    await expect(assign).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(assign).toHaveAttribute("aria-expanded", "true");
+    await expect(search).toBeFocused();
+    await page.keyboard.type("nora");
+    await expect(page.getByRole("option", { name: "Nora Ellis" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveCount(0);
+    await expect(assign).toBeFocused();
+    await expect(assign).toContainText("Nora Ellis");
+
+    failing = true;
+    await openDoc(page, id);
+    await startDocComment(page);
+    await panel.getByRole("combobox", { name: "Mention someone" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-select-status="error"]')).toContainText("Could not load people.");
+    failing = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("option", { name: "Nora Ellis" })).toBeVisible();
+  });
+
+  test("the library sort select opens and chooses with the keyboard", async ({ ownerPage: page }) => {
+    await page.goto("/library");
+    const sort = page.getByRole("combobox", { name: "Sort artifacts" });
+    await expect(sort).toHaveText("Last updated");
+    await sort.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: "Created", exact: true })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(sort).toHaveText("Created");
+    await expect(sort).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Name", exact: true })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(sort).toHaveText("Name");
+    await expect(sort).toBeFocused();
+    await expect(page.getByRole("option")).toHaveCount(0);
   });
 
   test("a design only offers the settings it has", async ({ ownerPage: page }) => {
