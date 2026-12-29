@@ -396,6 +396,22 @@ test(
     assert.equal(pinnedNotasPreview.text.includes("Notas secret paragraph."), true);
     assert.equal(pinnedNotasPreview.text.includes("Main public paragraph."), false);
 
+    const previewOfPinned = (query: string, cookie?: string) =>
+      read(`/api/artifacts/${artifactId}/delivery-preview?linkId=${pinnedNotas.id}&${query}`, {}, cookie);
+    const addedTab = await previewOfPinned("tabs=notas,main&tab=main", owner.cookie);
+    assert.equal(addedTab.status, 200, "an unsaved tab can be previewed on a pinned link");
+    assert.equal(addedTab.text.includes("Main public paragraph."), true);
+    assert.equal(addedTab.text.includes("Pinned to the current version"), true);
+    const keptTab = await previewOfPinned("tabs=notas,main", owner.cookie);
+    assert.equal(keptTab.status, 200);
+    assert.equal(keptTab.text.includes("Notas secret paragraph."), true);
+    assert.equal(keptTab.text.includes("Pinned to version"), true, "a tab that stays keeps its own pin");
+    assert.equal((await previewOfPinned("tabs=notas,missing", owner.cookie)).status, 400);
+    assert.equal((await previewOfPinned("tabs=notas,main", other.cookie)).status, 404);
+    assert.equal((await previewOfPinned("tabs=notas,main")).status, 401);
+    const publicAfterPreview = await read(`/share/${pinnedNotas.token}?tab=main`);
+    assert.equal(publicAfterPreview.text.includes("Main public paragraph."), false, "a preview changes nothing");
+
     const beforePreviews = await read(`/api/artifacts/${artifactId}/links`, {}, owner.cookie);
     assert.equal(beforePreviews.status, 200);
     const beforePreviewRows = beforePreviews.json?.links;

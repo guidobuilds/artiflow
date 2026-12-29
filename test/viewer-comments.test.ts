@@ -391,22 +391,15 @@ test("the public viewer only reads comments while the link option is on", () => 
 });
 
 test("the share dialog offers the show-comments option and persists it with the link patch", () => {
-  const modal = read("../apps/dashboard/src/share/share-content.tsx");
-  const publicLink = read("../apps/dashboard/src/share/public-link.ts");
+  const fields = read("../apps/dashboard/src/share/link-fields.tsx");
+  const model = read("../apps/dashboard/src/share/share-model.ts");
   const client = read("../apps/dashboard/src/lib/auth-client.ts");
-  assert.match(modal, /Show comments/);
-  assert.match(modal, /checked=\{activeLink\.showComments\}/);
-  assert.match(publicLink, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);
-  assert.match(client, /export const setLinkShowComments/);
+  assert.match(fields, /label="Show comments"/);
+  assert.match(fields, /\{can\.comments \? \(/, "a kind that renders a scene never offers the flag");
+  assert.match(model, /comments: acceptsComments\(kind\) && !rendersScene\(kind\)/);
+  assert.match(model, /patch\.showComments = showComments/);
   assert.match(client, /"PATCH"/);
   assert.match(client, /showComments: value\.showComments === true/, "the row defaults to off");
-  assert.match(
-    modal,
-    /const commentsOffered = kind === undefined \|\| !rendersScene\(kind\);/,
-    "a kind that renders a scene never offers the flag",
-  );
-  assert.match(modal, /\{publicOn && activeLink && commentsOffered \? \(/, "and the option stays hidden there");
-  assert.match(modal, /import \{[^}]*\brendersScene\b[^}]*\} from "@artiflow\/domain\/kinds";/);
 });
 
 test("the shared page anchors marks with the framed viewer's one coordinate system and reveals the opened thread", () => {

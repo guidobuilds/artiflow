@@ -42,6 +42,7 @@ import { cn } from "@/lib/utils.ts";
 export type SelectOption<V extends string = string> = SelectOptionData<V> & {
   lead?: ReactNode;
   muted?: boolean;
+  description?: string;
 };
 
 export type SelectAction = {
@@ -525,11 +526,14 @@ function SelectControl<V extends string>({
         key={option.value}
         id={rowIds.get(option.value)}
         role="option"
+        aria-label={option.description === undefined ? undefined : option.label}
+        aria-description={option.description}
         aria-selected={selected}
         aria-disabled={optionDisabled ? true : undefined}
         data-row-active={active ? "true" : undefined}
         className={cn(
           rowBase,
+          option.description !== undefined && "h-auto min-h-11 py-1.5",
           active && "bg-surface-3",
           optionDisabled ? "cursor-not-allowed text-fg-subtle" : "cursor-pointer text-fg",
           selected && !multiple && "font-medium",
@@ -556,7 +560,14 @@ function SelectControl<V extends string>({
         {option.lead === undefined ? null : (
           <span className="grid size-4 shrink-0 place-items-center">{option.lead}</span>
         )}
-        <span className="min-w-0 flex-1 truncate">{option.label}</span>
+        {option.description === undefined ? (
+          <span className="min-w-0 flex-1 truncate">{option.label}</span>
+        ) : (
+          <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
+            <span className="truncate">{option.label}</span>
+            <span className="text-[12px] font-normal text-fg-muted">{option.description}</span>
+          </span>
+        )}
         {option.meta === undefined ? null : (
           <span className="shrink-0 font-mono text-[11.5px] text-fg-muted">{option.meta}</span>
         )}

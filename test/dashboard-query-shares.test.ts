@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { QueryObserver } from "@tanstack/react-query";
 
@@ -124,30 +124,15 @@ test("an unstarted comment query reads as empty instead of a permanent skeleton"
 });
 
 test("the share dialog and the comment column query by artifact and invalidate after a write", () => {
-  const content = source("../apps/dashboard/src/share/share-content.tsx");
   const people = source("../apps/dashboard/src/share/share-people.ts");
-  const publicLink = source("../apps/dashboard/src/share/public-link.ts");
+  const state = source("../apps/dashboard/src/share/share-state.ts");
   assert.match(people, /queryKey: queryKeys\.artifact\.shares\(artifactId\)/);
-  assert.match(content, /queryKey: queryKeys\.artifact\.links\(artifactId\)/);
+  assert.match(state, /queryKey: queryKeys\.artifact\.links\(artifactId\)/);
   assert.match(people, /invalidateShareList\(client, artifactId\)/);
-  assert.match(publicLink, /invalidateLinkList\(client, artifactId\)/);
-  const share = [
-    "ShareModal.tsx",
-    "delivery-edit.ts",
-    "invite-row.tsx",
-    "link-confirmations.ts",
-    "link-delivery.ts",
-    "new-delivery.ts",
-    "public-link.ts",
-    "share-content.tsx",
-    "share-focus.ts",
-    "share-frame.ts",
-    "share-people.ts",
-    "share-roles.ts",
-    "share-window.tsx",
-    "shareable-content.ts",
-  ]
-    .map((name) => source(`../apps/dashboard/src/share/${name}`))
+  assert.match(state, /invalidateLinkList\(client, artifactId\)/);
+  const folder = new URL("../apps/dashboard/src/share/", import.meta.url);
+  const share = readdirSync(folder)
+    .map((name) => readFileSync(new URL(name, folder), "utf8"))
     .join("\n");
   assert.doesNotMatch(share, /loadShares|loadLinks|setShares|setLinks/);
   const column = source("../apps/dashboard/src/components/comments/use-artifact-comments.ts");

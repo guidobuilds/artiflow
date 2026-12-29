@@ -252,6 +252,7 @@ export async function publishDocTab(artifactId: string, tabId: string): Promise<
 export async function snapshotDocPinnedVersion(
   artifactId: string,
   input: { tabs: readonly string[]; versionId?: string | null },
+  { timeoutMs }: { timeoutMs?: number } = {},
 ): Promise<DocSnapshotOutcome> {
   let response: Response;
   try {
@@ -264,6 +265,7 @@ export async function snapshotDocPinnedVersion(
         tabs: [...input.tabs],
         ...(input.versionId === undefined || input.versionId === null ? {} : { versionId: input.versionId }),
       }),
+      ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
     });
   } catch {
     return { ok: false, status: 0, error: "network" };

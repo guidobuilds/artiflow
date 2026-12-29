@@ -88,28 +88,20 @@ test("ordinary authorization links use neutral underlined styling", () => {
   }
 });
 
-test("the public link copies when known and offers a selectable address when the clipboard refuses", () => {
-  const share = source("../apps/dashboard/src/share/share-content.tsx");
-  const publicLink = source("../apps/dashboard/src/share/public-link.ts");
-  assert.match(publicLink, /copyAddress/);
-  assert.match(publicLink, /toast\.toast\("Link copied"\)/);
-  assert.match(
-    publicLink,
-    /Renew the link to copy it: the address is only shown once/,
-    "an unknown address cannot be copied and says why",
-  );
-  assert.match(share, /knownUrl === null \? LINK_COPY_REASON : undefined/);
-  assert.match(share, /urlField && knownUrl !== null \? \(/);
-  assert.match(share, /readOnly/);
-  assert.match(share, /Link options/);
-  assert.match(share, /aria-expanded=\{linkOptionsOpen\}/);
-  assert.match(share, /Follow the latest publication/);
-  assert.match(share, /Stay on one version/);
-  assert.match(share, /Renew link/);
-  assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
-  assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
-  assert.match(share, /Turn off/);
-  assert.match(share, /Keep it/);
+test("a known address copies and stays selectable when the clipboard refuses", () => {
+  const state = source("../apps/dashboard/src/share/share-state.ts");
+  const views = source("../apps/dashboard/src/share/share-links.tsx");
+  const root = source("../apps/dashboard/src/share/share-root.tsx");
+  assert.match(state, /toast\("Link copied"\)/);
+  assert.match(state, /setCopyBlocked\(true\);\s*focusOn\("address"\);/);
+  assert.match(root, /Address hidden/, "an unknown address says so in the list");
+  assert.match(views, /The address cannot be shown again here/);
+  assert.match(views, /readOnly/);
+  assert.match(views, /onFocus=\{\(event\) => event\.currentTarget\.select\(\)\}/);
+  assert.match(views, /Renew address/);
+  assert.match(views, /The current address stops working right away for everyone who has it\./);
+  assert.match(views, /The link stops working right away for everyone who has it\./);
+  assert.match(views, /Keep link/);
 });
 
 test("library and sign-in omit development copy while polling remains wired", () => {
@@ -509,7 +501,9 @@ test("closing the library share window returns focus to the row's More actions b
   assert.match(page, /const shareReturnFocus = useRef<HTMLButtonElement>\(null\);/);
   assert.match(page, /shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;/);
   assert.match(page, /<ShareModal[\s\S]*?returnFocus=\{shareReturnFocus\}/);
-  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
+  const modal = source("../apps/dashboard/src/share/ShareModal.tsx");
+  assert.match(modal, /returnFocus=\{returnFocus\}/);
+  const share = source("../apps/dashboard/src/share/share-session.tsx");
   assert.match(share, /onCloseAutoFocus=\{\(event\) => \{/);
   assert.match(share, /event\.preventDefault\(\);/);
   assert.match(share, /target\.focus\(\{ preventScroll: true \}\);/);

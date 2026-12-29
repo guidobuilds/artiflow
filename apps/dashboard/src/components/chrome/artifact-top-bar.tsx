@@ -19,6 +19,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ToolbarButton, toolbarButtonClass } from "@/components/ui/toolbar.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 import { queryKeys } from "@/query/keys.ts";
+import { SHARE_PREVIEW_SELECTOR } from "@/share/share-preview.tsx";
+import type { ShareGuard } from "@/share/share-state.ts";
 import { ShareWindow } from "@/share/share-window.tsx";
 import { exportUrl, type ExportFormat } from "@/lib/viewer-tabs.ts";
 
@@ -158,6 +160,7 @@ export function ArtifactTopBar({
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const shareRef = useRef<HTMLButtonElement>(null);
+  const shareGuard = useRef<ShareGuard | null>(null);
   const playRef = useRef<HTMLButtonElement>(null);
   const wasPlaying = useRef(playing);
   const iframeClosed = useRef(false);
@@ -192,6 +195,10 @@ export function ArtifactTopBar({
     if (renameOpenRef.current) return false;
     return true;
   }, []);
+  const shareHeld = useCallback(
+    (): boolean => openWindowRef.current === "share" && shareGuard.current?.hold() === true,
+    [],
+  );
   const closeWindow = useCallback(
     (target: "status" | "shortcuts" | "delete" | "share") => {
       if (target === "shortcuts") onShortcutsOpenChange?.(false);
@@ -217,6 +224,8 @@ export function ArtifactTopBar({
     const onBlur = () => {
       if (document.visibilityState === "hidden") return;
       if (!(document.activeElement instanceof HTMLIFrameElement)) return;
+      if (document.activeElement.closest(SHARE_PREVIEW_SELECTOR) !== null) return;
+      if (shareHeld()) return;
       iframeClosed.current = true;
       const target = openWindowRef.current;
       if (target === "menu") setOpenWindow((current) => (current === "menu" ? null : current));
@@ -226,7 +235,15 @@ export function ArtifactTopBar({
     };
     window.addEventListener("blur", onBlur);
     return () => window.removeEventListener("blur", onBlur);
-  }, [closeWindow, controlledShortcutsOpen, onShortcutsOpenChange, openWindow, shortcutsControlled, shortcutsOpen]);
+  }, [
+    closeWindow,
+    controlledShortcutsOpen,
+    onShortcutsOpenChange,
+    openWindow,
+    shareHeld,
+    shortcutsControlled,
+    shortcutsOpen,
+  ]);
 
   useEffect(() => {
     if (shortcutsControlled) return;
@@ -241,13 +258,14 @@ export function ArtifactTopBar({
       )
         return;
       event.preventDefault();
+      if (shareHeld()) return;
       iframeClosed.current = false;
       pointerDismiss.current = false;
       setOpenWindow((current) => (current === "shortcuts" ? null : "shortcuts"));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcutsControlled]);
+  }, [shareHeld, shortcutsControlled]);
 
   const barStatus = embed ? readerStatus() : status;
   const statusKey = `${barStatus.state}\u0000${barStatus.title}\u0000${barStatus.text}`;
@@ -258,14 +276,17 @@ export function ArtifactTopBar({
     }
     if (seenStatus.current === statusKey) return;
     seenStatus.current = statusKey;
+    if (openWindowRef.current === "share" && shareGuard.current?.dirty() === true) return;
     setStatusByUser(false);
     if (shortcutsControlled && controlledShortcutsOpen === true) onShortcutsOpenChange?.(false);
     setOpenWindow("status");
   }, [barStatus.opensItself, controlledShortcutsOpen, onShortcutsOpenChange, shortcutsControlled, statusKey]);
 
   useEffect(() => {
-    if (shortcutsOpen && openWindow === "share") setOpenWindow(null);
-  }, [openWindow, shortcutsOpen]);
+    if (!shortcutsOpen || openWindow !== "share") return;
+    if (shareHeld()) onShortcutsOpenChange?.(false);
+    else setOpenWindow(null);
+  }, [onShortcutsOpenChange, openWindow, shareHeld, shortcutsOpen]);
 
   useEffect(() => {
     if (!playing && wasPlaying.current) playRef.current?.focus({ preventScroll: true });
@@ -278,11 +299,13 @@ export function ArtifactTopBar({
 
   useEffect(() => {
     if (dismissRequest === undefined || dismissRequest <= 0) return;
+    if (shareHeld()) return;
     if (openWindowRef.current !== null) setOpenWindow(null);
     if (shortcutsOpenRef.current) onShortcutsOpenChange?.(false);
-  }, [dismissRequest, onShortcutsOpenChange]);
+  }, [dismissRequest, onShortcutsOpenChange, shareHeld]);
 
   const openMenu = () => {
+    if (shareHeld()) return;
     iframeClosed.current = false;
     pointerDismiss.current = false;
     if (shortcutsOpen) setShortcuts(false);
@@ -406,6 +429,7 @@ export function ArtifactTopBar({
           open={openWindow === "status" && !shortcutsOpen}
           onOpenChange={(next) => {
             if (next) {
+              if (shareHeld()) return;
               iframeClosed.current = false;
               pointerDismiss.current = false;
               setStatusByUser(true);
@@ -484,6 +508,7 @@ export function ArtifactTopBar({
           aria-expanded={openWindow === "share" && !shortcutsOpen}
           disabledReason={blockedReasonOf(controls.share)}
           onClick={() => {
+            if (shareHeld()) return;
             iframeClosed.current = false;
             pointerDismiss.current = false;
             if (openWindow === "share" && !shortcutsOpen) {
@@ -522,11 +547,11 @@ export function ArtifactTopBar({
         shouldReturnFocus={shouldReturnFocus}
       />
       <ShareWindow
-        open={openWindow === "share" && !shortcutsOpen}
-        onOpenChange={(next) => {
-          if (!next) closeWindow("share");
-        }}
+        open={openWindow === "share"}
+        onClose={() => closeWindow("share")}
+        guard={shareGuard}
         artifactId={artifactId}
+        title={title}
         kind={kind}
         portalContainer={root}
         returnFocus={shareRef}

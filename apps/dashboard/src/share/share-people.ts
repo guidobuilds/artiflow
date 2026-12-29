@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type RefObject } from "react";
+import { useState, type FormEvent } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { DEFAULT_SHARE_ROLE, type ShareRole } from "@artiflow/contracts/shares";
 
@@ -14,99 +14,126 @@ import {
 import type { useToast } from "../components/ui/toast.tsx";
 import { queryKeys } from "../query/keys.ts";
 import { invalidateShareList, shareRows } from "../query/shares.ts";
+import type { ShareFocus } from "./share-focus.ts";
+import { SHARE_TEXT } from "./share-model.ts";
+import { settleInvite, settleRemove, settleRole } from "./share-requests.ts";
+
+export const SHARE_TIMEOUT = { timeoutMs: 15_000 };
 
 export function useSharePeople({
   artifactId,
   client,
   toast,
-  busy,
-  setBusy,
-  emailRef,
-  setFocusAfter,
+  begin,
+  finish,
+  focusOn,
+  onLost,
 }: {
   artifactId: string;
   client: QueryClient;
-  toast: ReturnType<typeof useToast>;
-  busy: string | null;
-  setBusy: (value: string | null) => void;
-  emailRef: RefObject<HTMLInputElement | null>;
-  setFocusAfter: (value: string | null) => void;
+  toast: ReturnType<typeof useToast>["toast"];
+  begin: (work: string) => boolean;
+  finish: () => void;
+  focusOn: ShareFocus;
+  onLost: () => void;
 }) {
+  const queryKey = queryKeys.artifact.shares(artifactId);
   const shareQuery = useQuery({
     queryKey: queryKeys.artifact.shares(artifactId),
-    queryFn: () => listShares(artifactId),
+    queryFn: () => listShares(artifactId, SHARE_TIMEOUT),
+    refetchOnMount: "always",
   });
   const shares = shareRows(shareQuery.data);
-  const [email, setEmail] = useState("");
+  const [email, setEmailValue] = useState("");
   const [inviteRole, setInviteRole] = useState<ShareRole>(DEFAULT_SHARE_ROLE);
-  const [error, setError] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<{ grantId: string; message: string } | null>(null);
 
-  const invite = (event: FormEvent) => {
+  const readPeople = async () => {
+    await client.cancelQueries({ queryKey });
+    return client.fetchQuery({ queryKey, queryFn: () => listShares(artifactId, SHARE_TIMEOUT), staleTime: 0 });
+  };
+
+  const updateRows = (change: (rows: ShareGrant[]) => ShareGrant[]) => {
+    client.setQueryData<ManageResult<ShareGrant[]>>(queryKey, (current) =>
+      current?.ok ? { ...current, value: change(current.value) } : current,
+    );
+    void invalidateShareList(client, artifactId);
+  };
+
+  const setEmail = (value: string) => {
+    setEmailValue(value);
+    setInviteError(null);
+  };
+
+  const invite = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy !== null || !shareEmailLooksValid(email)) return;
+    if (!shareEmailLooksValid(email)) {
+      setInviteError(SHARE_TEXT.invalidEmail);
+      focusOn("email");
+      return;
+    }
+    if (!begin("invite")) return;
     const target = email.trim();
-    const role = inviteRole;
-    setBusy("invite");
-    setError(null);
-    void createShare(artifactId, target, role).then((result) => {
-      setBusy(null);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      client.setQueryData<ManageResult<ShareGrant[]>>(queryKeys.artifact.shares(artifactId), (current) =>
-        current?.ok ? { ...current, value: [...current.value, result.value] } : current,
-      );
-      setEmail("");
-      emailRef.current?.focus({ preventScroll: true });
-      void invalidateShareList(client, artifactId);
-      toast.toast("Invitation sent");
+    setInviteError(null);
+    const settled = await settleInvite({
+      invite: () => createShare(artifactId, target, inviteRole, SHARE_TIMEOUT),
+      readPeople,
+      email: target,
     });
+    finish();
+    if (settled.kind === "lost") return onLost();
+    if (settled.kind !== "done") {
+      setInviteError(settled.kind === "failed" ? settled.message : SHARE_TEXT.inviteFailed);
+      focusOn("email");
+      return;
+    }
+    const grant = settled.value;
+    updateRows((rows) => (rows.some((row) => row.id === grant.id) ? rows : [...rows, grant]));
+    setEmailValue("");
+    focusOn("email");
+    toast(`${grant.email} now has access`);
   };
 
-  const changeRole = (grant: ShareGrant, role: ShareRole) => {
-    if (busy !== null) return;
-    setBusy(grant.id);
-    setError(null);
-    void updateShareRole(artifactId, grant.id, role).then((result) => {
-      setBusy(null);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      client.setQueryData<ManageResult<ShareGrant[]>>(queryKeys.artifact.shares(artifactId), (current) =>
-        current?.ok
-          ? {
-              ...current,
-              value: current.value.map((row) => (row.id === grant.id ? { ...row, role: result.value.role } : row)),
-            }
-          : current,
-      );
-      void invalidateShareList(client, artifactId);
-      toast.toast("Role changed");
+  const changeRole = async (grant: ShareGrant, role: ShareRole) => {
+    if (role === grant.role || !begin(grant.id)) return;
+    setRoleError(null);
+    const settled = await settleRole({
+      change: () => updateShareRole(artifactId, grant.id, role, SHARE_TIMEOUT),
+      readPeople,
+      grantId: grant.id,
+      role,
     });
+    finish();
+    if (settled.kind === "lost") return onLost();
+    if (settled.kind === "failed") return setRoleError({ grantId: grant.id, message: settled.message });
+    if (settled.kind === "gone") {
+      updateRows((rows) => rows.filter((row) => row.id !== grant.id));
+      focusOn("people-title");
+      toast(SHARE_TEXT.personGone, { tone: "info" });
+      return;
+    }
+    updateRows((rows) => rows.map((row) => (row.id === grant.id ? { ...row, role } : row)));
+    toast("Role changed");
   };
 
-  const removeGrant = (grant: ShareGrant) => {
-    if (busy !== null) return;
-    const rows = shares.kind === "ready" ? shares.rows : [];
-    const index = rows.findIndex((row) => row.id === grant.id);
-    const nextId = index >= 0 ? rows[index + 1]?.id : undefined;
-    setBusy(grant.id);
-    setError(null);
-    void revokeShare(artifactId, grant.id).then((result) => {
-      setBusy(null);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      client.setQueryData<ManageResult<ShareGrant[]>>(queryKeys.artifact.shares(artifactId), (current) =>
-        current?.ok ? { ...current, value: current.value.filter((row) => row.id !== grant.id) } : current,
-      );
-      setFocusAfter(nextId ?? "email");
-      void invalidateShareList(client, artifactId);
-      toast.toast(`Removed ${grant.email}`);
+  const removeGrant = async (grant: ShareGrant): Promise<{ removed: boolean; message: string | null }> => {
+    if (!begin("remove")) return { removed: false, message: null };
+    setRoleError(null);
+    const settled = await settleRemove({
+      remove: () => revokeShare(artifactId, grant.id, SHARE_TIMEOUT),
+      readPeople,
+      grantId: grant.id,
     });
+    finish();
+    if (settled.kind === "lost") {
+      onLost();
+      return { removed: false, message: null };
+    }
+    if (settled.kind === "failed") return { removed: false, message: settled.message };
+    updateRows((rows) => rows.filter((row) => row.id !== grant.id));
+    toast(`${grant.email} no longer has access`);
+    return { removed: true, message: null };
   };
 
   return {
@@ -116,9 +143,9 @@ export function useSharePeople({
     setEmail,
     inviteRole,
     setInviteRole,
-    error,
-    setError,
+    inviteError,
     invite,
+    roleError,
     changeRole,
     removeGrant,
   };

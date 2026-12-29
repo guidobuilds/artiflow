@@ -404,7 +404,7 @@ test("header orders people, comments, suggestions, history, publish and share li
     positions,
   );
   const full = HEADER.slice(HEADER.indexOf("export function DocHeader({"));
-  assert.match(full, /const canShare = canEdit && !embed && \(role === "owner" \|\| role === "editor"\)/);
+  assert.match(full, /const canShare = canEdit && !embed && role === "owner";/);
   assert.match(
     full,
     /const canPublish = canEdit && !embed && onPublish !== undefined && \(role === "owner" \|\| role === "editor"\)/,
@@ -548,14 +548,11 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
     CSS,
     /\[data-doc-suggestions\],\s*\[data-doc-history\] \{[\s\S]*top: 104px;[\s\S]*width: min\(380px, 100vw\);/,
   );
-  const share = read("../apps/dashboard/src/share/share-content.tsx");
-  assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
-  assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
-  assert.match(
-    share,
-    /Add tabs to this link\? Adding \{widenConfirm\.added\.map\(tabNameOf\)\.join\(", "\)\} grants access to/,
-  );
-  assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
+  const share = read("../apps/dashboard/src/share/share-links.tsx");
+  assert.match(share, /The link stops working right away for everyone who has it\./);
+  assert.match(share, /The current address stops working right away for everyone who has it\./);
+  assert.match(share, /Everyone who already has this link will also see/);
+  assert.match(read("../apps/dashboard/src/share/share-root.tsx"), /We could not check who has access/);
   const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.match(history, /Use at most 120 characters\./);
   assert.match(HEADER, /The PDF could not be created\./);
@@ -634,8 +631,8 @@ test("notices and block errors stay friendly and the remaining inventory copy is
   const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.equal(history.includes("Could not restore that version (${code})"), false);
   assert.match(history, /return "Could not restore that version\.";/);
-  const share = read("../apps/dashboard/src/share/share-content.tsx");
-  assert.match(share, /Only people you invite can open it\./);
+  const share = read("../apps/dashboard/src/share/share-model.ts");
+  assert.match(share, /Invite someone, or create a link anyone can view\./);
   const specialized = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
   assert.equal(specialized.includes("Math error (${"), false);
   assert.match(specialized, /This formula is not complete\./);

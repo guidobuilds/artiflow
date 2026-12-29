@@ -1,108 +1,43 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-import type { PublicLinkRow, ShareGrant } from "../lib/auth-client.ts";
-import type { shareRows } from "../query/shares.ts";
+export type ShareFocus = (...keys: string[]) => void;
 
-const NAMED_FOCUS = [
-  "email",
-  "copy-link",
-  "create-link",
-  "turn-off-link",
-  "renew-link",
-  "keep-it",
-  "cancel-renew",
-] as const;
+export const SHARE_TITLE_FOCUS = "title";
 
-type NamedFocus = (typeof NAMED_FOCUS)[number];
+export function useShareFocus(root: RefObject<HTMLElement | null>, title: RefObject<HTMLElement | null>) {
+  const wanted = useRef<string[] | null>(null);
+  const [request, setRequest] = useState(0);
 
-const isNamedFocus = (value: string): value is NamedFocus => (NAMED_FOCUS as readonly string[]).includes(value);
+  const focusNow = useCallback(
+    (keys: readonly string[]) => {
+      for (const key of keys) {
+        const marked =
+          key === SHARE_TITLE_FOCUS
+            ? title.current
+            : root.current?.querySelector<HTMLElement>(`[data-share-focus="${CSS.escape(key)}"]`);
+        const target = marked?.matches("button, input, [tabindex]")
+          ? marked
+          : marked?.querySelector<HTMLElement>("button");
+        if (target === null || target === undefined) continue;
+        target.focus({ preventScroll: key === SHARE_TITLE_FOCUS });
+        if (document.activeElement === target) return;
+      }
+      title.current?.focus({ preventScroll: true });
+    },
+    [root, title],
+  );
 
-export function useFocusTargets() {
-  const [focusAfter, setFocusAfter] = useState<string | null>(null);
-  const emailRef = useRef<HTMLInputElement>(null);
-  const copyLinkRef = useRef<HTMLButtonElement>(null);
-  const createLinkRef = useRef<HTMLButtonElement>(null);
-  const turnOffLinkRef = useRef<HTMLButtonElement>(null);
-  const renewLinkRef = useRef<HTMLButtonElement>(null);
-  const keepItRef = useRef<HTMLButtonElement>(null);
-  const cancelRenewRef = useRef<HTMLButtonElement>(null);
-  const roleSelects = useRef(new Map<string, HTMLButtonElement>());
+  const focusOn = useCallback<ShareFocus>((...keys) => {
+    wanted.current = keys;
+    setRequest((current) => current + 1);
+  }, []);
 
-  return {
-    focusAfter,
-    setFocusAfter,
-    emailRef,
-    copyLinkRef,
-    createLinkRef,
-    turnOffLinkRef,
-    renewLinkRef,
-    keepItRef,
-    cancelRenewRef,
-    roleSelects,
-  };
-}
-
-export function useFocusReturn(
-  {
-    focusAfter,
-    setFocusAfter,
-    emailRef,
-    copyLinkRef,
-    createLinkRef,
-    turnOffLinkRef,
-    renewLinkRef,
-    keepItRef,
-    cancelRenewRef,
-    roleSelects,
-  }: ReturnType<typeof useFocusTargets>,
-  {
-    shares,
-    links,
-    publicOn,
-    linkOptionsOpen,
-    turnOffOpen,
-    renewOpen,
-  }: {
-    shares: ReturnType<typeof shareRows<ShareGrant>>;
-    links: ReturnType<typeof shareRows<PublicLinkRow>>;
-    publicOn: boolean;
-    linkOptionsOpen: boolean;
-    turnOffOpen: boolean;
-    renewOpen: boolean;
-  },
-): void {
   useEffect(() => {
-    if (focusAfter === null) return;
-    if (isNamedFocus(focusAfter)) {
-      const target =
-        focusAfter === "email"
-          ? emailRef.current
-          : focusAfter === "copy-link"
-            ? copyLinkRef.current
-            : focusAfter === "create-link"
-              ? createLinkRef.current
-              : focusAfter === "turn-off-link"
-                ? turnOffLinkRef.current
-                : focusAfter === "renew-link"
-                  ? renewLinkRef.current
-                  : focusAfter === "keep-it"
-                    ? keepItRef.current
-                    : cancelRenewRef.current;
-      if (target === null) return;
-      target.focus({ preventScroll: true });
-      setFocusAfter(null);
-      return;
-    }
-    if (shares.kind !== "ready") return;
-    const target = roleSelects.current.get(focusAfter);
-    if (target !== undefined) {
-      target.focus({ preventScroll: true });
-      setFocusAfter(null);
-      return;
-    }
-    if (!shares.rows.some((row) => row.id === focusAfter)) {
-      emailRef.current?.focus({ preventScroll: true });
-      setFocusAfter(null);
-    }
-  }, [focusAfter, shares, links, publicOn, linkOptionsOpen, turnOffOpen, renewOpen]);
+    const keys = wanted.current;
+    if (keys === null) return;
+    wanted.current = null;
+    focusNow(keys);
+  }, [focusNow, request]);
+
+  return { focusOn, focusNow };
 }

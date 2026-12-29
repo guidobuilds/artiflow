@@ -58,10 +58,10 @@ afterEach(() => {
 
 test("a share failure is reported in the server's own words, verbatim per code", async () => {
   const cases: [number, string, RegExp][] = [
-    [404, "recipient_not_found", /no user with that email/i],
+    [404, "recipient_not_found", /no one with this email has an account here/i],
     [400, "invalid_recipient", /your own account/i],
     [409, "already_shared", /already has access/i],
-    [400, "invalid_email", /valid email/i],
+    [400, "invalid_email", /complete email address/i],
   ];
   for (const [status, code, message] of cases) {
     useFetch(() => json({ error: code }, status));
@@ -74,7 +74,7 @@ test("a share failure is reported in the server's own words, verbatim per code",
   }
   assert.equal(
     shareMessage("already_shared"),
-    "That account already has access. Change its role in the list.",
+    "This person already has access. Change their role in the list.",
     "the duplicate invitation explains where to change the role instead",
   );
   useFetch(() => json({ error: "boom", message: "db password secret-value" }, 500));
