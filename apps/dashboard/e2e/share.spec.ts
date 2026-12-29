@@ -676,6 +676,106 @@ test.describe("share", () => {
     expect(middle!.bottom).toBeLessThanOrEqual(bottom);
   });
 
+  for (const [surface, viewport, keyboard] of [
+    ["640x400", { width: 640, height: 400 }, false],
+    ["phone keyboard", PHONE, true],
+  ] as const) {
+    test(`a long list of people still reaches Create link on ${surface}`, async ({ ownerPage: page }) => {
+      await page.setViewportSize(viewport);
+      const id = await createDoc(page, `Share long list ${surface}`);
+      const shares = Array.from({ length: 25 }, (_, index) => {
+        const number = index + 1;
+        return {
+          id: `grant-${number}`,
+          sharedWith: { email: `person${number}@example.test` },
+          createdAt: "2026-10-19T00:00:00.000Z",
+          role: "reader",
+        };
+      });
+      await page.route(`**/api/artifacts/${id}/shares`, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ shares }),
+        });
+      });
+      await page.goto(`/edit/${id}`);
+      await page.getByRole("button", { name: /^Menu:/ }).click();
+      await page.getByRole("menuitem", { name: "Share" }).click();
+      const dialog = share(page);
+      await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+      await expect(dialog.getByText("You and 25 people can open this")).toBeVisible();
+      if (keyboard) {
+        await page.evaluate(() => {
+          const viewport = window.visualViewport!;
+          Object.defineProperty(viewport, "height", { configurable: true, get: () => 400 });
+          Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => 120 });
+          viewport.dispatchEvent(new Event("resize"));
+        });
+      }
+      const top = keyboard ? 120 : 0;
+      const bottom = keyboard ? 520 : 400;
+      const title = dialog.getByRole("heading", { name: /^Share “/ });
+      const close = dialog.getByRole("button", { name: "Close" });
+      const createLink = dialog.getByRole("button", { name: "Create link", exact: true });
+      const inside = async (control: Locator, name: string) => {
+        const box = await control.boundingBox();
+        expect(box, name).not.toBeNull();
+        expect(box!.x, `${name} left`).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, `${name} right`).toBeLessThanOrEqual(viewport.width);
+        expect(box!.y, `${name} top`).toBeGreaterThanOrEqual(top);
+        expect(box!.y + box!.height, `${name} bottom`).toBeLessThanOrEqual(bottom);
+      };
+      await expect
+        .poll(async () => {
+          const box = await dialog.boundingBox();
+          return box === null ? Number.POSITIVE_INFINITY : Math.round(box.y + box.height);
+        })
+        .toBeLessThanOrEqual(bottom);
+      await inside(title, "title");
+      await inside(close, "Close");
+      const middle = dialog.locator("div.overflow-y-auto").first();
+      const before = await middle.evaluate((node) => ({
+        scrollTop: node.scrollTop,
+        scrollHeight: node.scrollHeight,
+        clientHeight: node.clientHeight,
+      }));
+      expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
+      await createLink.scrollIntoViewIfNeeded();
+      expect(await middle.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      await inside(createLink, "Create link");
+      const centreIsButton = await createLink.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return hit !== null && node.contains(hit);
+      });
+      expect(centreIsButton).toBe(true);
+      await middle.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      const lastPerson = dialog.getByRole("combobox", { name: "Role for person25@example.test" });
+      await lastPerson.evaluate((node) => (node as HTMLElement).focus({ preventScroll: true }));
+      await page.keyboard.press("Tab");
+      await expect(createLink).toBeFocused();
+      await inside(createLink, "Create link after Tab");
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("heading", { name: "Create public link" })).toBeVisible();
+      const createButton = dialog.getByRole("button", { name: "Create link", exact: true });
+      await expect(createButton).toBeVisible();
+      await inside(createButton, "Create link on the create view");
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      const sideways = await dialog.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return { left: box.left, right: box.right, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth };
+      });
+      expect(sideways.left).toBeGreaterThanOrEqual(0);
+      expect(sideways.right).toBeLessThanOrEqual(viewport.width);
+      expect(sideways.scrollWidth).toBeLessThanOrEqual(sideways.clientWidth + 1);
+    });
+  }
+
   test("resizing the window keeps the settings of a new link", async ({ ownerPage: page }) => {
     const id = await createDoc(page, "Share resize");
     const dialog = await openShare(page, id);

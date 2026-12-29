@@ -104,6 +104,8 @@ Preconditions:
   on live links.
 - The preview uses the real public rendering behind the owner session, but it does not draw the
   `Download` control; the sentence above the frame says whether downloads are on.
+- With many people the Share body scrolls; the title and Close stay fixed, and Create link is reachable
+  by scrolling or by Tab from the last person.
 - `Create link` is the name of the button on the first view and of the one that creates the link.
 - Inviting an email that has no account on this server is refused; use a fixture address, never a real
   person's address.
