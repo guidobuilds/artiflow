@@ -92,7 +92,7 @@ const ARTIFACT = "design-1";
 const FRAME = "frame-1";
 const INITIAL = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><main><p style="margin:0;opacity:0.6">Hello</p><p style="margin:0">Other</p><p style="margin:0">Formatted <strong>bold</strong> text</p></main></body></html>';
 const stored = { html: INITIAL, seq: 0 };
-const calls = { puts: [], picks: [] };
+const calls = { puts: [], picks: [], pickBodies: [] };
 let forceConflict = false;
 let networkDown = false;
 let holdReplies = false;
@@ -106,7 +106,9 @@ globalThis.fetch = async (input, init) => {
   if (path === "/__artboard_pick_body__") return nativeFetch(input, init);
   if (path.includes("/api/artifacts/" + ARTIFACT + "/frames/" + FRAME + "/pick")) {
     calls.picks.push(url);
-    return new Response(JSON.stringify(await pickBodyOf({ frameId: FRAME, revisionId: null, html: stored.html })), { status: 200, headers: { "content-type": "application/json" } });
+    const body = await pickBodyOf({ frameId: FRAME, revisionId: null, html: stored.html });
+    calls.pickBodies.push(body.html);
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }
   if (path.endsWith("/api/artifacts/" + ARTIFACT + "/frames/" + FRAME + "/html")) {
     if (method === "PUT") {
@@ -167,8 +169,12 @@ function App() {
   const selectionRef = useRef(null);
   const bindRunRef = useRef(0);
   const stageRef = useRef(null);
-  const [preview, setPreview] = useState({ status: "loading", key: null });
+  const [preview, setPreview] = useState({ status: "loading", key: null, html: null });
   const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const applyPreview = (next) =>
+    setPreview((current) =>
+      current.status === next.status && current.key === next.key && current.html === next.html ? current : next,
+    );
   const writes = useInteriorWrites({
     artifactId: ARTIFACT,
     frame,
@@ -333,6 +339,7 @@ function App() {
       serverSeq: stored.seq,
       puts: calls.puts.slice(),
       picks: calls.picks.slice(),
+      pickBodies: calls.pickBodies.slice(),
       preview,
       selection: interior.interiorSelection,
       snapshotFrame: interior.interiorSnapshotFrame,
@@ -405,8 +412,7 @@ function App() {
               savedVersion: writes.savedVersion(FRAME),
               reloadVersion: typeof writes.reloadVersion === "function" ? writes.reloadVersion(FRAME) : null,
               replaceWhileLoading: true,
-              onPreviewStatusChange: (status, key) =>
-                setPreview((current) => (current.status === status && current.key === key ? current : { status, key })),
+              onPreviewStatusChange: (status, key, html) => applyPreview({ status, key, html }),
             }),
           ),
         ),
@@ -581,7 +587,8 @@ type EditSnapshot = {
     readonly expectedSeq: number;
   }[];
   readonly picks: readonly string[];
-  readonly preview: { readonly status: string; readonly key: string | null };
+  readonly pickBodies: readonly string[];
+  readonly preview: { readonly status: string; readonly key: string | null; readonly html: string | null };
   readonly selection: { readonly frameId: string; readonly hit: { readonly id: string } } | null;
   readonly snapshotFrame: string | null;
   readonly snapshotNode: {
@@ -645,6 +652,27 @@ const until = async <T>(
     if (Date.now() - started > timeoutMs) throw new Error(`timed out waiting for ${message}: ${JSON.stringify(value)}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+};
+
+const waitPreviewReload = async (page: HarnessPage, before: EditSnapshot, message: string) => {
+  await until(
+    async () => {
+      const snapshot = await snapshotOf(page);
+      return {
+        picked: snapshot.pickBodies.length,
+        loaded: snapshot.pickBodies[snapshot.pickBodies.length - 1] ?? null,
+        preview: snapshot.preview,
+        reloadVersion: snapshot.reloadVersion,
+      };
+    },
+    (state) =>
+      state.picked > before.pickBodies.length &&
+      state.reloadVersion !== before.reloadVersion &&
+      state.preview.status === "ready" &&
+      state.preview.html !== null &&
+      state.preview.html === state.loaded,
+    message,
+  );
 };
 
 const selectElement = async (page: HarnessPage, index = 0): Promise<string> => {
@@ -1159,14 +1187,7 @@ test("a structural write reloads the preview and shows it", { skip: NO_BROWSER_R
       (html) => !html.includes("Other"),
       "the removal reaches the server",
     );
-    await until(
-      async () => {
-        const snapshot = await snapshotOf(page);
-        return { picks: snapshot.picks.length, ready: snapshot.preview.status === "ready" };
-      },
-      (state) => state.picks > beforePicks && state.ready,
-      "the preview reloads from the server",
-    );
+    await waitPreviewReload(page, before, "the preview reloads from the server");
     await until(
       async () => (await iframeParagraph(page)).count,
       (count) => count === 2,
@@ -1254,11 +1275,7 @@ test("a missing bridge answer leads to a preview reload", { skip: NO_BROWSER_REA
     await settleHistory(page, async () => {
       await callEdit(page, "undo");
     });
-    await until(
-      async () => (await snapshotOf(page)).picks.length,
-      (count) => count > before.picks.length,
-      "the missing bridge answer reloads the preview",
-    );
+    await waitPreviewReload(page, before, "the missing bridge answer reloads the preview");
     await until(
       async () => (await iframeParagraph(page)).opacity,
       (value) => value === "0.6",
