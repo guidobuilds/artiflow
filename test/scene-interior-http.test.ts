@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 
+import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { canonicalScene, type SceneFrame, type SceneV2 } from "@artiflow/domain/scene";
+import { canonicalScene, type Scene, type SceneFrame, type SceneV2 } from "@artiflow/domain/scene";
 import { applySceneOperations } from "@artiflow/domain/scene-operations";
 import { artboardAttributeOf, parseArtboardDocument } from "@artiflow/domain/artboard-serialize";
 import {
@@ -39,14 +40,19 @@ import {
 } from "../apps/api/src/application/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
-import { releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
+import { fetchArtboardPick } from "../apps/dashboard/src/canvas/artboard-source.ts";
+import { interiorChannel, releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
 import { htmlInspectorPatchesOf } from "../apps/dashboard/src/canvas/inspector/html-inspector-edits.ts";
+import { getScene, saveScene } from "../apps/dashboard/src/canvas/scene-api.ts";
+import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
+import { createSceneSaver } from "../apps/dashboard/src/canvas/scene-html-sync.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 await import("./helpers/register-hook-runtime.ts");
 
 type HookRuntime = {
   readonly mount: (component: (props: never) => unknown, props: unknown) => unknown;
+  readonly render: () => void;
   readonly unmount: () => void;
   value: unknown;
 };
@@ -64,6 +70,12 @@ const { useInteriorWrites } = (await import(new URL("hooks/useInteriorWrites.ts"
       name?: string,
     ) => { readonly settled: Promise<boolean> };
   };
+};
+const { useSceneHistory } = (await import(new URL("hooks/useSceneHistory.ts", CANVAS).href)) as {
+  useSceneHistory: (props: unknown) => unknown;
+};
+const { interiorEditHistoryStep } = (await import(new URL("interior-edit-history.ts", CANVAS).href)) as {
+  interiorEditHistoryStep: (input: unknown) => unknown;
 };
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
@@ -997,6 +1009,298 @@ test("an edit made before the first artboard read lands on the server and the ar
     globalThis.fetch = realFetch;
     canvasHookRuntime.unmount();
     releaseInteriorChannel(DESIGN_ID);
+  }
+});
+
+type RealStep = {
+  readonly frameId: string;
+  readonly undo: () => Promise<boolean | "conflict">;
+  readonly redo: () => Promise<boolean | "conflict">;
+  readonly settled?: Promise<boolean>;
+  readonly forget?: () => void;
+};
+
+type RealHistory = {
+  readonly editScene: (next: Scene) => void;
+  readonly commitEdit: (before: Scene) => void;
+  readonly recordInteriorStep: (step: RealStep) => void;
+  readonly undo: () => Promise<boolean | "conflict">;
+  readonly redo: () => Promise<boolean | "conflict">;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly historyNotice: { readonly message: string; readonly discard: boolean } | null;
+  readonly discardHistoryStep: () => void;
+};
+
+type RealWrites = {
+  readonly enqueue: (
+    ops: readonly ArtboardOp[],
+    fallback?: readonly ArtboardOp[] | null,
+    frameId?: string,
+    name?: string,
+    options?: {
+      readonly recorded?: boolean;
+      readonly retain?: boolean;
+      readonly baseDigest?: string;
+      readonly restores?: string;
+    },
+  ) => {
+    readonly settled: Promise<boolean>;
+    readonly outcome?: Promise<"saved" | "conflict" | "dropped">;
+    readonly digest?: Promise<string | null>;
+    readonly baseDigest?: Promise<string | null>;
+  };
+  readonly bindPick: (frameId: string, htmlSha256: string | null, html: string | null) => void;
+  readonly waitForFrame: (frameId: string) => Promise<boolean>;
+  readonly forgetLineage?: (frameId: string) => void;
+};
+
+type RealEvent = {
+  readonly opId: string;
+  readonly frameId: string;
+  readonly ops: readonly ArtboardOp[];
+  readonly baseDigest: string;
+  readonly source: string | null;
+  readonly result: "saved" | "dropped";
+  readonly reason?: string;
+  readonly htmlDigest?: string;
+};
+
+const mountRealCanvas = (target: World) => {
+  const app = appOf(target);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) =>
+    app.request(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, {
+      ...init,
+      headers: { ...(init?.headers as Record<string, string> | undefined), origin: ORIGIN },
+    });
+  const scene = target.draftScene() as unknown as Scene;
+  const seq = target.drafts.get(DESIGN_ID)?.seq ?? 0;
+  const events: RealEvent[] = [];
+  let session: SceneAutosave;
+  const saver = createSceneSaver({
+    htmlBehind: () => interiorChannel(DESIGN_ID).written.size > 0,
+    savedBase: () => session.savedBase,
+    read: () => getScene(DESIGN_ID),
+    save: (next, expectedSeq, requestId) => saveScene(DESIGN_ID, next, expectedSeq, requestId),
+  });
+  session = new SceneAutosave(
+    { revisionId: target.artifact.revisionId, seq, publishedSeq: 0, scene },
+    saver,
+    () => {},
+    () => {},
+  );
+  const sessionRef = { current: session };
+  const props = {
+    artifactId: DESIGN_ID,
+    sessionRef,
+    onBatchSettled: (event: RealEvent) => events.push(event),
+  };
+  const render = () => canvasHookRuntime.render();
+  const Harness = (given: typeof props) => {
+    const current = given.sessionRef.current;
+    const frame = current.state.scene.frames.find((entry) => entry.id === "f1") ?? null;
+    const writes = useInteriorWrites({
+      artifactId: given.artifactId,
+      frame,
+      session: given.sessionRef,
+      frameOf: (id: string) => current.state.scene.frames.find((entry) => entry.id === id) ?? null,
+      canEdit: () => true,
+      onBatchSettled: given.onBatchSettled,
+    }) as RealWrites;
+    const history = useSceneHistory({
+      session: given.sessionRef,
+      scene: current.state.scene,
+      sceneWrites: true,
+      selectedNode: null,
+      update: (next: Scene) => {
+        current.change(next);
+        render();
+      },
+    }) as RealHistory;
+    return { writes, history };
+  };
+  canvasHookRuntime.mount(Harness as never, props);
+  const view = () => canvasHookRuntime.value as { readonly writes: RealWrites; readonly history: RealHistory };
+  const bind = async () => {
+    const pick = await fetchArtboardPick(DESIGN_ID, "f1");
+    assert.ok(pick !== null, "the real pick route answered");
+    view().writes.bindPick(pick.frameId, pick.htmlSha256, pick.html);
+    return pick;
+  };
+  const edit = async (
+    ops: readonly ArtboardOp[],
+    before: Readonly<Record<string, string | null>>,
+    after: Readonly<Record<string, string | null>>,
+  ) => {
+    const writes = view().writes;
+    const result = writes.enqueue(ops, null, "f1", "<p> in Home", { recorded: true });
+    const step = interiorEditHistoryStep({
+      frameId: "f1",
+      nodeId: PARAGRAPH,
+      queue: writes,
+      name: "<p> in Home",
+      settled: result.settled,
+      digest: result.digest ?? null,
+      beforeDigest: result.baseDigest ?? null,
+      kind: "property",
+      before,
+      after,
+    }) as RealStep;
+    view().history.recordInteriorStep(step);
+    assert.equal(await result.settled, true, "the property edit saved");
+    return result;
+  };
+  const cleanup = () => {
+    session.dispose();
+    canvasHookRuntime.unmount();
+    globalThis.fetch = realFetch;
+    releaseInteriorChannel(DESIGN_ID);
+  };
+  return { view, session: () => session, events, bind, edit, render, cleanup };
+};
+
+const opacityOps = (percent: number): readonly ArtboardOp[] => [
+  { kind: "patch", nodeId: PARAGRAPH, ops: interiorOpacityChange(percent) as never },
+];
+
+const radiusOps = (): readonly ArtboardOp[] => [
+  {
+    kind: "patch",
+    nodeId: PARAGRAPH,
+    ops: interiorRadiusChange(
+      { styles: {}, inline: "" },
+      { topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8 },
+    ) as never,
+  },
+];
+
+const assertSavedSources = (events: readonly RealEvent[], count: number): void => {
+  const saved = events.filter((event) => event.result === "saved");
+  assert.equal(saved.length, count);
+  for (const event of saved) {
+    assert.notEqual(event.source, null, "the saved write reports its exact source");
+    assert.equal(sceneArtboardDigest(event.source ?? ""), event.baseDigest, "the source has the base digest");
+  }
+};
+
+test("three inspector edits undo to the original bytes and redo to the last bytes through the real pick route", async () => {
+  const target = world();
+  const mounted = mountRealCanvas(target);
+  try {
+    const original = String(target.draftHtml());
+    const pick = await mounted.bind();
+    assert.notEqual(pick.html, original, "the pick page is composed");
+    assert.equal(pick.htmlSha256, sceneArtboardDigest(original));
+    await mounted.edit(opacityOps(70), { opacity: null }, { opacity: "0.7" });
+    await mounted.edit(opacityOps(60), { opacity: "0.7" }, { opacity: "0.6" });
+    await mounted.edit(radiusOps(), { "border-radius": null }, { "border-radius": "8px" });
+    const last = String(target.draftHtml());
+    assert.notEqual(last, original);
+    assertSavedSources(mounted.events, 3);
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.undo(), true, `undo ${index + 1}`);
+    assert.equal(target.draftHtml(), original, "undo restores the original bytes");
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.redo(), true, `redo ${index + 1}`);
+    assert.equal(target.draftHtml(), last, "redo restores the last bytes");
+    assertSavedSources(mounted.events, 9);
+  } finally {
+    mounted.cleanup();
+  }
+});
+
+test("the same undo and redo work after the scene reloads mid-sequence", async () => {
+  const target = world();
+  const mounted = mountRealCanvas(target);
+  try {
+    const original = String(target.draftHtml());
+    await mounted.bind();
+    await mounted.edit(opacityOps(70), { opacity: null }, { opacity: "0.7" });
+    const draft = await getScene(DESIGN_ID);
+    assert.equal(draft.ok, true, "the scene read from the real route");
+    if (!draft.ok) return;
+    const reloadedHtml = draft.value.scene.frames.find((entry) => entry.id === "f1")?.html ?? "";
+    assert.equal(reloadedHtml, String(target.draftHtml()));
+    interiorChannel(DESIGN_ID).exact.delete(`f1\u0000${sceneArtboardDigest(reloadedHtml)}`);
+    mounted.session().replace(draft.value as never);
+    mounted.render();
+    await mounted.bind();
+    assert.equal(
+      interiorChannel(DESIGN_ID).exact.get(`f1\u0000${sceneArtboardDigest(reloadedHtml)}`),
+      reloadedHtml,
+      "the reloaded scene fills the exact store",
+    );
+    await mounted.edit(opacityOps(60), { opacity: "0.7" }, { opacity: "0.6" });
+    await mounted.edit(radiusOps(), { "border-radius": null }, { "border-radius": "8px" });
+    const last = String(target.draftHtml());
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.undo(), true, `undo ${index + 1}`);
+    assert.equal(target.draftHtml(), original, "undo restores the original bytes");
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.redo(), true, `redo ${index + 1}`);
+    assert.equal(target.draftHtml(), last, "redo restores the last bytes");
+  } finally {
+    mounted.cleanup();
+  }
+});
+
+test("a native move before the inspector edits keeps exact undo and redo bytes", async () => {
+  const target = world();
+  const mounted = mountRealCanvas(target);
+  try {
+    const original = String(target.draftHtml());
+    await mounted.bind();
+    const scene = mounted.session().state.scene;
+    mounted.view().history.editScene({
+      ...scene,
+      frames: scene.frames.map((entry) => (entry.id === "f1" ? ({ ...entry, x: 40 } as SceneFrame) : entry)),
+    } as Scene);
+    await mounted.session().flush();
+    await mounted.edit(opacityOps(70), { opacity: null }, { opacity: "0.7" });
+    await mounted.edit(opacityOps(60), { opacity: "0.7" }, { opacity: "0.6" });
+    await mounted.edit(radiusOps(), { "border-radius": null }, { "border-radius": "8px" });
+    const last = String(target.draftHtml());
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.undo(), true, `undo ${index + 1}`);
+    assert.equal(target.draftHtml(), original, "undo restores the original bytes");
+    const moved = target.draftScene()?.frames.find((entry) => entry.id === "f1") as { x?: number } | undefined;
+    assert.equal(moved?.x, 40, "the native move stays in the scene");
+    for (let index = 0; index < 3; index += 1)
+      assert.equal(await mounted.view().history.redo(), true, `redo ${index + 1}`);
+    assert.equal(target.draftHtml(), last, "redo restores the last bytes");
+  } finally {
+    mounted.cleanup();
+  }
+});
+
+test("an edit by another person makes a local undo conflict and lose nothing", async () => {
+  const target = world();
+  const mounted = mountRealCanvas(target);
+  try {
+    const original = String(target.draftHtml());
+    await mounted.bind();
+    await mounted.edit(opacityOps(70), { opacity: null }, { opacity: "0.7" });
+    const afterLocal = String(target.draftHtml());
+    assert.notEqual(afterLocal, original);
+    const otherResponse = await write(target, {
+      ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#00ff00" }] }],
+      htmlDigest: sceneArtboardDigest(afterLocal),
+      expectedSeq: target.drafts.get(DESIGN_ID)?.seq ?? 0,
+    });
+    assert.equal(otherResponse.status, 200);
+    const otherBytes = String(target.draftHtml());
+    assert.notEqual(otherBytes, afterLocal);
+    assert.equal(await mounted.view().history.undo(), "conflict", "the undo ends in conflict");
+    assert.equal(target.draftHtml(), otherBytes, "the other person's bytes are kept");
+    assert.equal(mounted.view().history.canUndo, true, "the local step is kept for discard");
+    assert.equal(mounted.view().history.historyNotice?.discard, true, "the conflict offers Discard this step");
+    const dropped = mounted.events.at(-1);
+    assert.equal(dropped?.result, "dropped");
+    assert.equal(dropped?.reason, "conflict");
+    assert.equal(dropped?.source, afterLocal, "the dropped undo keeps its exact source");
+  } finally {
+    mounted.cleanup();
   }
 });
 

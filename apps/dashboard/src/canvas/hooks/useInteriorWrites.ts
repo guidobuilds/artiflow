@@ -4,7 +4,6 @@ import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { applyArtboardOps } from "@artiflow/domain/artboard-ops";
 import { frameHtmlOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { sha256HexOfUtf8 } from "@artiflow/domain/sha256";
 
 import {
   INTERIOR_WRITE_TIMEOUT_MS,
@@ -109,6 +108,33 @@ const keepExactHtml = (channel: InteriorChannel, frameId: string, digest: string
     if (channel.exact.size <= MAX_SOURCES) break;
     channel.exact.delete(oldest);
   }
+};
+
+const MAX_DIGESTS = 64;
+const htmlDigests = new Map<string, string>();
+const frameDigests = new WeakMap<SceneFrame, { readonly html: string; readonly digest: string }>();
+
+const digestOfHtml = (html: string): string => {
+  const known = htmlDigests.get(html);
+  if (known !== undefined) return known;
+  const digest = sceneArtboardDigest(html);
+  htmlDigests.set(html, digest);
+  for (const oldest of htmlDigests.keys()) {
+    if (htmlDigests.size <= MAX_DIGESTS) break;
+    htmlDigests.delete(oldest);
+  }
+  return digest;
+};
+
+const digestOfFrame = (frame: SceneFrame | null): { readonly html: string; readonly digest: string } | null => {
+  if (frame === null) return null;
+  const html = frameHtmlOf(frame);
+  if (html === null) return null;
+  const known = frameDigests.get(frame);
+  if (known !== undefined && known.html === html) return known;
+  const entry = { html, digest: digestOfHtml(html) };
+  frameDigests.set(frame, entry);
+  return entry;
 };
 
 const lineageEpochOf = (channel: InteriorChannel, frameId: string): number => channel.frameEpochs.get(frameId) ?? 0;
@@ -518,9 +544,69 @@ export function useInteriorWrites({
   onBatchSettledRef.current = onBatchSettled;
   const exactDone = useRef<() => void>(() => {});
 
+  const sceneFramesFor = useCallback((frameId: string): SceneFrame[] => {
+    const frames: SceneFrame[] = [];
+    const sessionNow = sessionRef.current?.current ?? null;
+    const stateScene = (sessionNow?.state as { scene?: Scene } | undefined)?.scene;
+    const fromState = stateScene?.frames.find((entry) => entry.id === frameId);
+    if (fromState !== undefined) frames.push(fromState);
+    const saved = (sessionNow as { savedBase?: Scene } | null)?.savedBase;
+    const fromSaved = saved?.frames.find((entry) => entry.id === frameId);
+    if (fromSaved !== undefined) frames.push(fromSaved);
+    const fromFrameOf = frameOfRef.current?.(frameId) ?? null;
+    if (fromFrameOf !== null) frames.push(fromFrameOf);
+    if (frameRef.current?.id === frameId) frames.push(frameRef.current);
+    return frames;
+  }, []);
+
+  const rememberFrameExact = useCallback(
+    (frameId: string, knownDigest: string): string | null => {
+      const existing = exactHtmlOf(channel, frameId, knownDigest);
+      if (existing !== null) return existing;
+      for (const frame of sceneFramesFor(frameId)) {
+        const entry = digestOfFrame(frame);
+        if (entry === null || entry.digest !== knownDigest) continue;
+        keepExactHtml(channel, frameId, knownDigest, entry.html);
+        return entry.html;
+      }
+      return null;
+    },
+    [channel, sceneFramesFor],
+  );
+
+  const rememberSceneExact = useCallback(() => {
+    const candidates = new Map<string, SceneFrame[]>();
+    const add = (candidate: SceneFrame | null): void => {
+      if (candidate === null) return;
+      const list = candidates.get(candidate.id) ?? [];
+      list.push(candidate);
+      candidates.set(candidate.id, list);
+    };
+    const sessionNow = sessionRef.current?.current ?? null;
+    const stateScene = (sessionNow?.state as { scene?: Scene } | undefined)?.scene;
+    if (stateScene !== undefined) for (const entry of stateScene.frames) add(entry);
+    const saved = (sessionNow as { savedBase?: Scene } | null)?.savedBase;
+    if (saved !== undefined) for (const entry of saved.frames) add(entry);
+    add(frameRef.current);
+    for (const frameId of new Set([...channel.written.keys(), ...boundDigests.current.keys()])) {
+      add(frameOfRef.current?.(frameId) ?? null);
+    }
+    for (const [frameId, frames] of candidates) {
+      const known = channel.written.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null;
+      if (known === null) continue;
+      for (const candidate of frames) {
+        const entry = digestOfFrame(candidate);
+        if (entry === null || entry.digest !== known) continue;
+        keepExactHtml(channel, frameId, known, entry.html);
+        break;
+      }
+    }
+  }, [channel]);
+
   useEffect(() => {
     frameRef.current = frame;
-  }, [frame]);
+    rememberSceneExact();
+  });
 
   useEffect(() => {
     setStatus(channel.status);
@@ -598,7 +684,7 @@ export function useInteriorWrites({
           if (batch.baseOverride) breakFrameSequence(channel, batch.frameId);
           return;
         }
-        if (sha256HexOfUtf8(applied.html) !== confirmedDigest) {
+        if (digestOfHtml(applied.html) !== confirmedDigest) {
           if (batch.baseOverride) breakFrameSequence(channel, batch.frameId);
           return;
         }
@@ -766,7 +852,8 @@ export function useInteriorWrites({
       const resolved = resolveInteriorLineage(channel.lineage.get(frameId), batch.baseDigest, localKnown);
       if (resolved === null || resolved !== localKnown) return fail();
       let baseHtml = exactHtmlOf(channel, frameId, localKnown);
-      if (baseHtml === null && typeof batch.baseHtml === "string" && sha256HexOfUtf8(batch.baseHtml) === localKnown) {
+      if (baseHtml === null) baseHtml = rememberFrameExact(frameId, localKnown);
+      if (baseHtml === null && typeof batch.baseHtml === "string" && digestOfHtml(batch.baseHtml) === localKnown) {
         keepExactHtml(channel, frameId, localKnown, batch.baseHtml);
         baseHtml = batch.baseHtml;
       }
@@ -775,7 +862,7 @@ export function useInteriorWrites({
       if (mapped !== undefined) mapped.slot.baseDigest = localKnown;
       return { ...batch, baseDigest: localKnown, baseHtml };
     },
-    [channel, publishNotice, publishStatus],
+    [channel, publishNotice, publishStatus, rememberFrameExact],
   );
 
   const flushFrameWaiters = useCallback(() => {
@@ -969,12 +1056,10 @@ export function useInteriorWrites({
       }
       boundDigests.current.set(frameId, htmlSha256);
       outdatedDigests.current.delete(frameId);
-      if (html !== null) {
-        keepSource(htmlSha256, html);
-        if (sha256HexOfUtf8(html) === htmlSha256) keepExactHtml(channel, frameId, htmlSha256, html);
-      }
+      if (html !== null) keepSource(htmlSha256, html);
+      rememberFrameExact(frameId, htmlSha256);
     },
-    [channel, keepSource],
+    [channel, keepSource, rememberFrameExact],
   );
 
   const bound = useCallback((frameId: string): boolean => boundDigests.current.has(frameId), []);
@@ -1105,12 +1190,9 @@ export function useInteriorWrites({
       const known = conflict === null ? channel.written.get(opened.id) : undefined;
       const baseDigest = conflict !== null ? item.expectedDigest : (item.options.baseDigest ?? known?.to ?? digest);
       const from = conflict !== null ? item.expectedDigest : (known?.from ?? digest);
-      if (
-        item.fixed &&
-        typeof item.options.baseHtml === "string" &&
-        sha256HexOfUtf8(item.options.baseHtml) === baseDigest
-      )
+      if (item.fixed && typeof item.options.baseHtml === "string" && digestOfHtml(item.options.baseHtml) === baseDigest)
         keepExactHtml(channel, opened.id, baseDigest, item.options.baseHtml);
+      rememberFrameExact(opened.id, baseDigest);
       const chunks = interiorChunksOf(item.ops);
       if (item.fixed && chunks.length !== 1) {
         const opId = newOpId();
@@ -1260,7 +1342,9 @@ export function useInteriorWrites({
           baseDigest: Promise.resolve(null),
           failure: new Promise<InteriorWriteFailureInfo>(() => {}),
         };
-      const expectedDigest = sceneArtboardDigest(frameHtmlOf(target) ?? "");
+      const expectedDigest = digestOfFrame(target)?.digest ?? digestOfHtml(frameHtmlOf(target) ?? "");
+      rememberSceneExact();
+      rememberFrameExact(target.id, expectedDigest);
       const fixed = options.baseDigest !== undefined;
       const recorded = options.recorded === true || options.retain === false;
       if (!fixed || !recorded) breakFrameSequence(channel, target.id);
@@ -1300,7 +1384,18 @@ export function useInteriorWrites({
         });
       return { settled, outcome, digest: confirmedDigest, baseDigest, failure };
     },
-    [artifactId, channel, drain, flushFrameWaiters, frameFor, processEdit, publishStatus, settleIdleStatus],
+    [
+      artifactId,
+      channel,
+      drain,
+      flushFrameWaiters,
+      frameFor,
+      processEdit,
+      publishStatus,
+      rememberFrameExact,
+      rememberSceneExact,
+      settleIdleStatus,
+    ],
   );
 
   const sendUnconfirmed = useCallback(

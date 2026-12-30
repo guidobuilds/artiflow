@@ -24,6 +24,7 @@ import {
 import { editScene } from "../apps/api/src/application/scene/edit-scene.ts";
 import { editFrameHtml } from "../apps/api/src/application/scene/edit-frame-html.ts";
 import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 await import("./helpers/register-hook-runtime.ts");
@@ -329,15 +330,6 @@ const fetchProbe = (options: { readonly pick?: "deferred" } = {}) => {
   return controller;
 };
 
-const pickBody = (frameId: string, html: string, htmlSha256 = sceneArtboardDigest(html)) => ({
-  artifactId: "pick-artifact",
-  frameId,
-  revisionId: null,
-  htmlSha256,
-  nonce: "nonce-1",
-  html,
-});
-
 const artifacts: string[] = [];
 let artifactCounter = 0;
 const nextArtifact = () => `artifact-history-${(artifactCounter += 1)}`;
@@ -404,7 +396,10 @@ const mountWrites = (
   const Harness = (given: unknown) => useInteriorWrites(given);
   canvasHookRuntime.mount(Harness as never, props);
   const writes = () => canvasHookRuntime.value as Writes;
-  if (options.bind !== false) writes().bindPick(frameId, sceneArtboardDigest(html), html);
+  if (options.bind !== false) {
+    const pick = pickBodyOf({ frameId, html });
+    writes().bindPick(frameId, pick.htmlSha256, pick.html);
+  }
   return {
     artifactId,
     frameId,
@@ -1901,14 +1896,21 @@ test("a retained rejected batch stays unresolved until its retry succeeds and em
   assert.equal(events[0]?.result, "saved");
 });
 
-test("bindPick rebinds the on-screen base and exact HTML to the server pick", () => {
+test("bindPick takes the exact HTML from the scene and keeps the pick HTML only as the shown source", () => {
   const newerHtml = HTML.replace("width: 10px", "width: 30px");
   const newerDigest = sceneArtboardDigest(newerHtml);
   const run = mountWrites();
-  run.writes().bindPick(run.frameId, newerDigest, newerHtml);
+  const newerFrame = { ...run.frame, html: newerHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [newerFrame] };
+  run.update({ frame: newerFrame, frameOf: (id: string) => (id === run.frameId ? newerFrame : null) });
+  const pick = pickBodyOf({ frameId: run.frameId, html: newerHtml });
+  assert.notEqual(pick.html, newerHtml);
+  assert.equal(pick.htmlSha256, newerDigest);
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
   const channel = interiorChannel(run.artifactId);
   assert.equal(channel.written.get(run.frameId), undefined);
   assert.equal(channel.exact.get(`${run.frameId}\u0000${newerDigest}`), newerHtml);
+  assert.equal(channel.sources.get(newerDigest), pick.html);
 });
 
 test("an edit made before the first artboard read waits for it and then saves with the read digest", async () => {
@@ -1923,7 +1925,7 @@ test("an edit made before the first artboard read waits for it and then saves wi
   });
   await waitFor(() => probe.picks.length === 1, "first read requested");
   assert.equal(probe.puts.length, 0, "nothing is sent before the read answers");
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   await waitFor(() => probe.puts.length === 1, "edit sent after the first read");
   const edited = applyTo(HTML, [patchOp()]);
   assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
@@ -1954,7 +1956,7 @@ test("two edits made during the first read are sent in order and both settle", a
     secondSettled = value;
   });
   await waitFor(() => probe.picks.length === 1, "first read requested");
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   await waitFor(() => probe.puts.length === 1, "first edit sent");
   assert.deepEqual(probe.puts[0]?.call.body?.ops, [firstOp]);
   const editedFirst = applyTo(HTML, [firstOp]);
@@ -1984,15 +1986,17 @@ test("a late first read answer never replaces a newer digest and the waiting edi
   const newerHtml = HTML.replace("color: #111111", "color: #444444");
   const newerDigest = sceneArtboardDigest(newerHtml);
   interiorChannel(run.artifactId).written = new Map([[run.frameId, { from: DIGEST, to: newerDigest }]]);
-  run.writes().bindPick(run.frameId, newerDigest, newerHtml);
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  const newerPick = pickBodyOf({ frameId: run.frameId, html: newerHtml });
+  run.writes().bindPick(run.frameId, newerPick.htmlSha256, newerPick.html);
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   const done = await resultOf(result, "late answer edit settled");
   assert.equal(done.settled, false);
   assert.equal(done.outcome, "conflict");
   assert.equal(probe.puts.length, 0, "nothing is sent on a newer base");
   assert.equal(run.writes().status, "conflict");
   assert.equal(writtenDigestOf(run.artifactId, run.frameId), newerDigest, "the newer digest stays");
-  assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${DIGEST}`), undefined);
+  assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${DIGEST}`), HTML);
+  assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${newerDigest}`), undefined);
   assert.equal(events.at(-1)?.reason, "conflict");
 });
 
@@ -2004,7 +2008,7 @@ test("a remote change during the wait keeps the edit in conflict without sending
   const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
   await waitFor(() => probe.picks.length === 1, "first read requested");
   const remoteHtml = HTML.replace("<main>", "<main><aside>remote</aside>");
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, remoteHtml)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: remoteHtml })));
   const done = await resultOf(result, "remote change edit settled");
   assert.equal(done.settled, false);
   assert.equal(done.outcome, "conflict");
@@ -2040,7 +2044,7 @@ test("a lock, lost permission, removed artboard or reset during the wait sends n
     });
     await waitFor(() => probe.picks.length === 1, `${entry.name}: first read requested`);
     entry.change(run);
-    probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, HTML)));
+    probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: HTML })));
     await waitFor(() => settled !== undefined, `${entry.name}: edit settled`);
     assert.equal(settled, false, `${entry.name}: edit is given up`);
     assert.equal(probe.puts.length, 0, `${entry.name}: nothing is sent`);
@@ -2064,7 +2068,7 @@ test("a lock, lost permission, removed artboard or reset during the wait sends n
   run.writes().reset();
   await waitFor(() => settled !== undefined, "reset: edit settled");
   assert.equal(settled, false);
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, HTML)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: HTML })));
   await flush();
   assert.equal(probe.puts.length, 0);
   assert.equal(events.length, 0);
@@ -2091,7 +2095,7 @@ test("a failed first read keeps the edit and retry reads again and sends it once
   assert.equal(events.length, 0);
   const retryRun = run.writes().retry();
   await waitFor(() => probe.picks.length === 2, "retry reads again");
-  probe.picks[1]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  probe.picks[1]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   await waitFor(() => probe.puts.length === 1, "retry sends the edit");
   assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
   const edited = applyTo(HTML, [patchOp()]);
@@ -2122,7 +2126,7 @@ test("undo of an edit made during the wait uses the confirmed digest", async () 
   });
   run.history().recordInteriorStep(step);
   await waitFor(() => probe.picks.length === 1, "first read requested");
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   await waitFor(() => probe.puts.length === 1, "edit during wait sent");
   const edited = applyTo(HTML, [patchOp(LOGIN, "#222222")]);
   assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
@@ -2172,7 +2176,7 @@ test("history keeps the order of edits during the wait and drops only the step t
     }),
   );
   await waitFor(() => probe.picks.length === 1, "first read requested");
-  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: run.html })));
   await waitFor(() => probe.puts.length === 1, "first edit sent");
   assert.deepEqual(probe.puts[0]?.call.body?.ops, [firstOp]);
   const editedFirst = applyTo(HTML, [firstOp]);
@@ -2599,7 +2603,11 @@ test("a fixed-base write with a restored HTML only differing in declaration orde
   const run = mountWrites({ html: restoresHtml });
   const probe = fetchProbe();
   globalThis.fetch = probe.fetch as typeof fetch;
-  run.writes().bindPick(run.frameId, baseDigest, baseHtml);
+  const baseFrame = { ...run.frame, html: baseHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [baseFrame] };
+  run.update({ frame: baseFrame, frameOf: (id: string) => (id === run.frameId ? baseFrame : null) });
+  const pick = pickBodyOf({ frameId: run.frameId, html: baseHtml });
+  run.writes().bindPick(run.frameId, baseDigest, pick.html);
   const result = run.writes().enqueue(ops, null, run.frameId, "Board", {
     retain: false,
     baseDigest,
@@ -2633,7 +2641,11 @@ test("a whitespace-only style difference records lineage that the next fixed bas
   const run = mountWrites({ html: restoresHtml });
   const probe = fetchProbe();
   globalThis.fetch = probe.fetch as typeof fetch;
-  run.writes().bindPick(run.frameId, baseDigest, baseHtml);
+  const baseFrame = { ...run.frame, html: baseHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [baseFrame] };
+  run.update({ frame: baseFrame, frameOf: (id: string) => (id === run.frameId ? baseFrame : null) });
+  const pick = pickBodyOf({ frameId: run.frameId, html: baseHtml });
+  run.writes().bindPick(run.frameId, baseDigest, pick.html);
   const result = run.writes().enqueue(ops, null, run.frameId, "Board", {
     retain: false,
     baseDigest,
@@ -3073,14 +3085,19 @@ test("two artboards with the same digest do not share exact HTML", async () => {
   });
   const probe = fetchProbe();
   globalThis.fetch = probe.fetch as typeof fetch;
-  const boardB = { ...(run.props().frameOf as (id: string) => SceneFrame)("board-a"), id: "board-b" };
   const otherHtml = HTML.replace("Hi", "Other");
   const otherDigest = sceneArtboardDigest(otherHtml);
+  const boardB = {
+    ...(run.props().frameOf as (id: string) => SceneFrame)("board-a"),
+    id: "board-b",
+    html: otherHtml,
+  } as unknown as SceneFrame;
   run.update({
     frameOf: (id: string) =>
       id === "board-a" || id === "board-b" ? (id === "board-a" ? (run.props().frame as SceneFrame) : boardB) : null,
   });
-  run.writes().bindPick("board-b", otherDigest, otherHtml);
+  const otherPick = pickBodyOf({ frameId: "board-b", html: otherHtml });
+  run.writes().bindPick("board-b", otherDigest, otherPick.html);
   const result = run.writes().enqueue([patchOp()], null, "board-a", "A");
   await waitFor(() => probe.puts.length === 1, "board A write sent");
   const edited = applyTo(HTML, [patchOp()]);
@@ -3493,7 +3510,8 @@ test("a recorded step whose page rebinds to a remote change ends undo in conflic
   });
   const remoteHtml = HTML.replace("width: 10px", "width: 40px");
   const remoteDigest = sceneArtboardDigest(remoteHtml);
-  run.writes().bindPick(run.frameId, remoteDigest, remoteHtml);
+  const remotePick = pickBodyOf({ frameId: run.frameId, html: remoteHtml });
+  run.writes().bindPick(run.frameId, remoteDigest, remotePick.html);
   const putsBefore = probe.puts.length;
   const undoRun = step.undo();
   await flush();

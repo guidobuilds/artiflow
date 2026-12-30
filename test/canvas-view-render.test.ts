@@ -40,6 +40,7 @@ import {
 import { navigationShortcutOf } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
 import { zoomBarItems, zoomMenuItems } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashboard/src/canvas/scene-api.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
@@ -1596,6 +1597,7 @@ import { SceneComments } from "/src/canvas/scene-comments.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { canvasDownloadOf } from "/src/canvas/canvas-access.ts";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const heldListeners = [];
 let holdSceneSelect = false;
 const wrappedBy = new WeakMap();
@@ -1641,8 +1643,8 @@ const frames = {
   two: { id: "frame-1", name: "Board two", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlTwo, mode: "fixed" },
   fail: { id: "frame-fail", name: "Board fail", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlOne, mode: "fixed" },
 };
-const pickResponse = (html) => new Response(
-  JSON.stringify({ frameId: "frame-1", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", htmlSha256: "a".repeat(64), nonce: "nonce-1", html }),
+const pickResponse = async (html) => new Response(
+  JSON.stringify(await pickBodyOf({ frameId: "frame-1", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", html })),
   { status: 200, headers: { "content-type": "application/json" } },
 );
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -1800,6 +1802,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadingCanvas } from "/src/canvas/canvas-reading.tsx";
 import { ToastProvider } from "/src/components/ui/toast.tsx";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const calls = { picks: [], writes: [], draft: [], events: [] };
 globalThis.__readingCalls = calls;
 const heldPicks = [];
@@ -1812,12 +1815,7 @@ const commenterMode = params.get("commenter") === "1";
 if (params.get("css") === "1") await import("/src/styles/globals.css");
 const oldServedStyle = "h1 { color: rgb(1, 1, 1); }";
 let servedStyle = params.get("style") === "old" ? oldServedStyle : "";
-const styledHtml = (raw) =>
-  servedStyle === "" || typeof raw !== "string"
-    ? raw
-    : raw.includes("</body>")
-      ? raw.replace("</body>", "<style>" + servedStyle + "</style></body>")
-      : raw + "<style>" + servedStyle + "</style>";
+const servedDesignOf = () => (servedStyle === "" ? "" : "<style>" + servedStyle + "</style>");
 const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const html = '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Hi</h1></body></html>';
@@ -1941,6 +1939,7 @@ globalThis.fetch = async (input, init) => {
   const url = String(input);
   const method = init && init.method ? init.method : "GET";
   const path = url.split("?")[0];
+  if (path === "/__artboard_pick_body__") return nativeFetch(input, init);
   if (method !== "GET" && url.includes("/api/artifacts/design-1")) calls.writes.push(method + " " + url);
   const parsed = new URL(url, location.href);
   const revision = parsed.searchParams.get("revision");
@@ -1975,9 +1974,11 @@ globalThis.fetch = async (input, init) => {
     }
     if (frameHtml === null || frameHtml === undefined)
       return new Response(JSON.stringify({ error: "unknown_frame" }), { status: 404, headers: { "content-type": "application/json" } });
-    const htmlSha256 = frameHtml === slowHtml ? digestSlow : frameHtml === liveHtml ? digestLive : await digestOf(frameHtml);
-    const respond = () =>
-      new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256, nonce: "nonce-1", html: styledHtml(frameHtml) }), { status: 200, headers: { "content-type": "application/json" } });
+    const respond = async () =>
+      new Response(
+        JSON.stringify(await pickBodyOf({ frameId, revisionId: null, html: frameHtml, design: servedDesignOf() })),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
     if (published && holdNext) {
       holdNext = false;
       return new Promise((resolve) => heldPicks.push(() => resolve(respond())));
@@ -2173,6 +2174,7 @@ import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
 import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { commentsQuery } from "/src/query/comments.ts";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const calls = { picks: [], present: [], interact: [], selects: [] };
 globalThis.__stageCalls = calls;
 const htmlFor = (id) =>
@@ -2187,9 +2189,11 @@ const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], fra
 const layout = surfaceLayout(frames, []);
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 queryClient.setQueryData(commentsQuery("artifact-1", "rev-1").queryKey, { ok: true, value: { canComment: true, comments: [] } });
+const nativeFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const url = String(input);
   const path = url.split("?")[0];
+  if (path === "/__artboard_pick_body__") return nativeFetch(input, init);
   const method = init && init.method ? init.method : "GET";
   if (path.includes("/api/artifacts/artifact-1/comments")) {
     if (method === "POST")
@@ -2200,7 +2204,7 @@ globalThis.fetch = async (input, init) => {
   if (pickMatch !== null) {
     calls.picks.push(url);
     const frameId = decodeURIComponent(pickMatch[1]);
-    return new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256: "a".repeat(64), nonce: "nonce-1", html: htmlFor(frameId) }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(await pickBodyOf({ frameId, revisionId: null, html: htmlFor(frameId) })), { status: 200, headers: { "content-type": "application/json" } });
   }
   return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
 };
@@ -2399,6 +2403,7 @@ const harnessOf = () => {
         if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "/__artboard_pick_helper__.ts") return "\0artboard-pick-helper.ts";
         if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
         return null;
       },
@@ -2408,6 +2413,19 @@ const harnessOf = () => {
         if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0artboard-pick-helper.ts") {
+          return [
+            "const pickBodyOf = async (input) => {",
+            '  const response = await fetch("/__artboard_pick_body__", {',
+            '    method: "POST",',
+            '    headers: { "content-type": "application/json" },',
+            "    body: JSON.stringify(input),",
+            "  });",
+            "  return await response.json();",
+            "};",
+            "export { pickBodyOf };",
+          ].join("\n");
+        }
         if (id === "\0react-router-stub.ts") return "export const useNavigate = () => () => Promise.resolve();";
         return null;
       },
@@ -2416,6 +2434,18 @@ const harnessOf = () => {
         server.middlewares.use((req, res, next) => {
           const requestUrl = req.url ?? "";
           const pathname = requestUrl.split("?")[0] ?? "";
+          if (pathname === "/__artboard_pick_body__") {
+            let raw = "";
+            req.on("data", (chunk: string | Uint8Array) => {
+              raw += String(chunk);
+            });
+            req.on("end", () => {
+              const input = JSON.parse(raw) as Parameters<typeof pickBodyOf>[0];
+              res.setHeader("content-type", "application/json");
+              res.end(JSON.stringify(pickBodyOf(input)));
+            });
+            return;
+          }
           if (pathname === "/__slow_image__") {
             setTimeout(() => {
               res.setHeader("content-type", "image/gif");

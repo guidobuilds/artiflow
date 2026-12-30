@@ -8,6 +8,7 @@ import { applySceneOperations, diffSceneOperations, type SceneOperation } from "
 
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { createSceneSaver } from "../apps/dashboard/src/canvas/scene-html-sync.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 
 await import("./helpers/register-hook-runtime.ts");
 
@@ -370,7 +371,8 @@ const mountFlow = (initial: Scene, session: SceneAutosave, artifactId: string) =
       requestId: snapshotId,
       snapshot: { digest: "d".repeat(16), root: { id: "0", tag: "body", styles: {}, children: [] } },
     });
-    view().writes.bindPick(frame.id, sceneArtboardDigest(HTML), HTML);
+    const pick = pickBodyOf({ frameId: frame.id, html: HTML });
+    view().writes.bindPick(frame.id, pick.htmlSha256, pick.html);
     return { posts, channel };
   };
   return { view, counts, bridgeOf };

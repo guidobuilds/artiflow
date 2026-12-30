@@ -5,6 +5,7 @@ import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import { interiorChannel, releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 
 await import("./helpers/register-hook-runtime.ts");
 
@@ -26,7 +27,7 @@ type BridgePost = { readonly type: string; readonly requestId: string };
 
 type WrittenFrame = {
   readonly enqueue: (ops: readonly unknown[]) => void;
-  readonly bindPick: (frameId: string, htmlSha256: string | null) => void;
+  readonly bindPick: (frameId: string, htmlSha256: string | null, html?: string | null) => void;
   readonly status: string;
   readonly notice: string | null;
 };
@@ -201,7 +202,8 @@ const mounted = (html: string = DOCUMENT) => {
   canvasHookRuntime.mount(Harness, props);
   const view = () => canvasHookRuntime.value as View;
   view().interior.interiorChannel.current = bridgeChannelOf(posts);
-  view().writes.bindPick("board", sceneArtboardDigest(html));
+  const pick = pickBodyOf({ frameId: "board", html });
+  view().writes.bindPick("board", pick.htmlSha256, pick.html);
   const hit = { id: PARAGRAPH, tag: TAG, box: { x: 0, y: 0, w: 100, h: 20 }, role: "text" };
   const report = (requestId: string, inner: string, editing: boolean) =>
     view().interior.onInteriorReply({ kind: "text-state", requestId, state: textStateOf(inner, editing) });
@@ -361,8 +363,10 @@ const twoBoards = () => {
     canvasHookRuntime.mount(Harness, props);
     const view = () => canvasHookRuntime.value as { writes: WrittenFrame; interior: Session };
     view().interior.interiorChannel.current = bridgeChannelOf(posts);
-    view().writes.bindPick("board-a", sceneArtboardDigest(DOCUMENT));
-    view().writes.bindPick("board-b", sceneArtboardDigest(DOCUMENT));
+    const pickA = pickBodyOf({ frameId: "board-a", html: DOCUMENT });
+    const pickB = pickBodyOf({ frameId: "board-b", html: DOCUMENT });
+    view().writes.bindPick("board-a", pickA.htmlSha256, pickA.html);
+    view().writes.bindPick("board-b", pickB.htmlSha256, pickB.html);
     return {
       stored,
       puts,

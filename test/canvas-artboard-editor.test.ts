@@ -13,6 +13,7 @@ import {
   designSystemSignatureOf,
   loadArtboardPreview,
 } from "../apps/dashboard/src/canvas/artboard-preview.ts";
+import { pickBodyOf, pickHtmlOf } from "./helpers/artboard-pick.ts";
 
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -61,15 +62,6 @@ const restyled = (): SceneFrame => ({
     htmlDigest: HOME_DIGEST,
     entries: [{ key: "#hero", selector: "#hero", textHint: "", text: "Start free" }],
   },
-});
-
-const pickBody = (html: string) => ({
-  artifactId: DESIGN,
-  frameId: "frame-1",
-  revisionId: REVISION_ONE,
-  htmlSha256: SHA,
-  nonce: "nonce-1",
-  html,
 });
 
 const cardSource = (): string => {
@@ -169,16 +161,17 @@ test("the design system is signed once per scene, not once per artboard", () => 
 });
 
 test("the preview is the sealed page of the pick endpoint", async () => {
+  const raw = "<!doctype html><p>hi</p>";
   const calls: string[] = [];
   globalThis.fetch = (async (input: unknown) => {
     calls.push(String(input));
-    return json(pickBody("<!doctype html><p>hi</p>"));
+    return json(pickBodyOf({ artifactId: DESIGN, frameId: "frame-1", revisionId: REVISION_ONE, html: raw }));
   }) as typeof fetch;
   const state = await loadArtboardPreview(DESIGN, "frame-1");
   assert.deepEqual(calls, [`/api/artifacts/${DESIGN}/frames/frame-1/pick`]);
   assert.deepEqual(state, {
     status: "ready",
-    preview: { html: "<!doctype html><p>hi</p>", htmlSha256: SHA, revisionId: REVISION_ONE },
+    preview: { html: pickHtmlOf(raw), htmlSha256: sceneArtboardDigest(raw), revisionId: REVISION_ONE },
   });
 });
 

@@ -5,6 +5,7 @@ import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import { releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 
 await import("./helpers/register-hook-runtime.ts");
 
@@ -286,7 +287,8 @@ const mount = (
   canvasHookRuntime.mount(Harness as never, props);
   const view = () => canvasHookRuntime.value as View;
   view().interior.interiorChannel.current = bridgeChannelOf(posts);
-  view().writes.bindPick(BOARD, sceneArtboardDigest(stored.html), stored.html);
+  const pick = pickBodyOf({ frameId: BOARD, html: stored.html });
+  view().writes.bindPick(BOARD, pick.htmlSha256, pick.html);
   const read = (inline = "", digest = "1".repeat(16)) => {
     const before = posts.length;
     view().interior.requestInteriorSnapshot();
