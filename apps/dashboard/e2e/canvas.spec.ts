@@ -4061,41 +4061,130 @@ test.describe("contextual actions", () => {
       expect(await frameHtml(page, id, "orders")).toBe(theirs);
     });
 
-    test("a lost answer to Delete is confirmed once and can still be undone", async ({ page }) => {
-      const id = await open(page, "Undo lost answer");
-      const before = await frameHtml(page, id, "orders");
-      let writes = 0;
-      let release: () => void = () => undefined;
-      let confirmed: Promise<void> = Promise.resolve();
-      await page.route(`**/api/artifacts/${id}/scene**`, async (route) => {
-        if (route.request().method() === "GET") await confirmed;
-        await route.continue();
-      });
+    const FALSE_CONFLICT = "Someone changed the same part";
+    const watchConflict = (page: Page) =>
+      page.evaluate((text) => {
+        const seen = window as unknown as { __conflictSeen?: boolean };
+        const look = () => {
+          if (document.body.textContent?.includes(text)) seen.__conflictSeen = true;
+        };
+        seen.__conflictSeen = false;
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+        look();
+      }, FALSE_CONFLICT);
+    const conflictSeen = (page: Page) =>
+      page.evaluate(() => (window as unknown as { __conflictSeen?: boolean }).__conflictSeen);
+    const cutFirstAnswer = async (page: Page, id: string, beforeCut: () => Promise<void> = async () => {}) => {
+      const seen = { puts: 0, cut: false };
       await page.route(`**/api/artifacts/${id}/frames/orders/html**`, async (route) => {
-        if (route.request().method() !== "PUT") {
-          const answer = await route.fetch();
-          await route.fulfill({ response: answer });
-          setTimeout(() => release(), 100);
-          return;
-        }
-        writes += 1;
-        if (writes > 1) return route.continue();
-        confirmed = new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        if (route.request().method() !== "PUT") return route.continue();
+        seen.puts += 1;
+        if (seen.puts > 1) return route.continue();
         await route.fetch();
+        await beforeCut();
         await route.abort("connectionreset");
+        seen.cut = true;
+      });
+      return seen;
+    };
+    const settled = (page: Page) =>
+      expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled({ timeout: 15_000 });
+
+    for (const via of ["bar", "key"] as const)
+      test(`a lost answer to Delete from the ${via} writes once, shows no conflict, and undoes and redoes`, async ({
+        page,
+      }) => {
+        const id = await open(page, `Lost delete ${via}`);
+        const before = await frameHtml(page, id, "orders");
+        await watchConflict(page);
+        const seen = await cutFirstAnswer(page, id);
+        await remove(page, "h1", via);
+        const removed = await changed(page, id, before);
+        await expect.poll(() => seen.cut).toBe(true);
+        await expect(page.locator(".canvas-stage")).toBeFocused();
+        await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0);
+        await settled(page);
+        await page.waitForTimeout(1_500);
+        expect(seen.puts).toBe(1);
+        expect(await frameHtml(page, id, "orders")).toBe(removed);
+        await undo(page);
+        await isHtml(page, id, before);
+        await redo(page);
+        await isHtml(page, id, removed);
+        await undo(page);
+        await isHtml(page, id, before);
+        expect(seen.puts).toBe(4);
+        expect(await conflictSeen(page)).toBe(false);
+      });
+
+    test("a lost answer to Duplicate writes once and shows no conflict", async ({ page }) => {
+      const id = await open(page, "Lost duplicate");
+      const before = await frameHtml(page, id, "orders");
+      await watchConflict(page);
+      const seen = await cutFirstAnswer(page, id);
+      await pick(page, "h1");
+      await bar(page).getByRole("button", { name: "Duplicate", exact: true }).click();
+      const duplicated = await changed(page, id, before);
+      await expect.poll(() => seen.cut).toBe(true);
+      await page.waitForTimeout(3_000);
+      expect(seen.puts).toBe(1);
+      expect(duplicated.split("<h1").length).toBe(3);
+      expect(await frameHtml(page, id, "orders")).toBe(duplicated);
+      await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(2);
+      expect(await conflictSeen(page)).toBe(false);
+    });
+
+    test("somebody else's change during a lost answer to Delete is never overwritten", async ({ page }) => {
+      const id = await open(page, "Lost delete and change");
+      const before = await frameHtml(page, id, "orders");
+      let theirs = "";
+      const seen = await cutFirstAnswer(page, id, async () => {
+        const current = await sceneOf(page, id);
+        theirs = (await frameHtml(page, id, "orders")).replace("Orders text", "Their text");
+        await saveSceneRevision(page, id, {
+          ...current.scene,
+          frames: current.scene.frames.map((frame) => (frame.id === "orders" ? { ...frame, html: theirs } : frame)),
+        } as SceneShape);
       });
       await remove(page, "h1");
-      await changed(page, id, before);
-      const removed = await frameHtml(page, id, "orders");
-      await page.getByRole("button", { name: "Try again", exact: true }).click();
-      release();
-      await expect(page.getByRole("dialog", { name: /save/ })).toHaveCount(0);
-      expect(await frameHtml(page, id, "orders")).toBe(removed);
-      await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
+      await expect.poll(() => seen.cut).toBe(true);
+      await settled(page);
+      await page.waitForTimeout(1_500);
+      expect(theirs).toContain("Their text");
+      expect(await frameHtml(page, id, "orders")).toBe(theirs);
+      expect(seen.puts).toBe(1);
       await undo(page);
-      await isHtml(page, id, before);
+      await page.waitForTimeout(1_500);
+      const after = await frameHtml(page, id, "orders");
+      expect([theirs, before.replace("Orders text", "Their text")]).toContain(after);
+    });
+
+    test("a draft in another element stays while a lost answer to Delete is confirmed", async ({ page }) => {
+      const id = await open(page, "Lost delete and draft");
+      await propertiesToggle(page).click();
+      const before = await frameHtml(page, id, "orders");
+      await watchConflict(page);
+      let release = () => {};
+      const typed = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const seen = await cutFirstAnswer(page, id, () => typed);
+      await remove(page, "h1");
+      const removed = await changed(page, id, before);
+      await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0);
+      await pick(page, "p");
+      const width = propertiesOf(page).getByRole("textbox", { name: "W", exact: true });
+      await width.fill("333");
+      release();
+      await expect.poll(() => seen.cut).toBe(true);
+      await page.waitForTimeout(2_500);
+      await expect(width).toHaveValue("333");
+      await expect(width).toBeFocused();
+      expect(await frameHtml(page, id, "orders")).toBe(removed);
+      expect(seen.puts).toBe(1);
+      await width.press("Enter");
+      await expect.poll(() => frameHtml(page, id, "orders")).toMatch(/<p [^>]*width: ?333px/);
+      expect(await conflictSeen(page)).toBe(false);
     });
 
     test("a locked artboard keeps its content when Undo is pressed and undoes after unlocking", async ({ page }) => {

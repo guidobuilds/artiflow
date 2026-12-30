@@ -1188,6 +1188,20 @@ export function useInteriorWrites({
     [channel],
   );
 
+  const pendingStructureHtmlOf = useCallback(
+    (frameId: string, sceneHtml: string | null): string | null => {
+      const failed = channel.failed;
+      if (failed === null || failed.frameId !== frameId || !interiorStructural(failed.ops)) return null;
+      const base =
+        exactHtmlOf(channel, frameId, failed.baseDigest) ??
+        (sceneHtml !== null && digestOfHtml(sceneHtml) === failed.baseDigest ? sceneHtml : null);
+      if (base === null) return null;
+      const shown = applyArtboardOps(base, failed.ops);
+      return shown.rejection === null ? shown.html : null;
+    },
+    [channel],
+  );
+
   const hasWritten = useCallback((frameId: string): boolean => channel.written.has(frameId), [channel]);
 
   const forgetLineage = useCallback(
@@ -1829,6 +1843,7 @@ export function useInteriorWrites({
     bindRun,
     bound,
     sourceOf,
+    pendingStructureHtmlOf,
     forgetLineage,
     hasWritten,
     holdsNow,
