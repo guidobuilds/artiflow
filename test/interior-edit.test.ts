@@ -647,24 +647,34 @@ test("the three style merges keep byte-identical results", () => {
 
 const repeatedStyle = (count: number): string => "padding-top:1px;".repeat(count) + "padding:0";
 
-const bestOf = (run: (raw: string) => string, raw: string, attempts = 5): number => {
-  let best = Number.POSITIVE_INFINITY;
-  for (let index = 0; index < attempts; index += 1) {
-    const startedAt = performance.now();
-    run(raw);
-    best = Math.min(best, performance.now() - startedAt);
-  }
-  return best;
+const elapsedOf = (run: (raw: string) => string, raw: string): number => {
+  const startedAt = performance.now();
+  run(raw);
+  return performance.now() - startedAt;
 };
 
-const growthRatio = (run: (raw: string) => string): number => {
+const growthRatio = (run: (raw: string) => string, pairs = 8): number => {
   const short = repeatedStyle(20_000);
   const long = repeatedStyle(160_000);
   run(short);
-  const shortMs = bestOf(run, short);
-  const longMs = bestOf(run, long);
+  let shortMs = Number.POSITIVE_INFINITY;
+  let longMs = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < pairs; index += 1) {
+    shortMs = Math.min(shortMs, elapsedOf(run, short));
+    longMs = Math.min(longMs, elapsedOf(run, long));
+  }
   return longMs / Math.max(shortMs, 0.05);
 };
+
+test("the growth ratio still catches a merge that is not linear", () => {
+  const quadratic = (raw: string): string => {
+    const parts = raw.split(";");
+    let seen = 0;
+    for (let outer = 0; outer < parts.length; outer += 200) for (const part of parts) seen += part.length;
+    return String(seen);
+  };
+  assert.ok(growthRatio(quadratic, 3) >= 20);
+});
 
 test("the bridge, the domain merge and the serializer agree on style attribute presence", () => {
   const cases: [string, string, InteriorPatchOp[], Record<string, string | null>, string, boolean][] = [

@@ -41,6 +41,8 @@ import { navigationShortcutOf } from "../apps/dashboard/src/canvas/canvas-naviga
 import { zoomBarItems, zoomMenuItems } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { pickBodyOf } from "./helpers/artboard-pick.ts";
+import { selectionBarOf } from "../apps/dashboard/src/canvas/selection-actions.ts";
+import type { ArtboardCommands } from "../apps/dashboard/src/canvas/hooks/useArtboardCommands.ts";
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
@@ -81,6 +83,7 @@ let stageModule: Record<string, unknown>;
 let overlayModule: Record<string, unknown>;
 let headerModule: Record<string, unknown>;
 let elementModule: Record<string, unknown>;
+let selectionBarModule: Record<string, unknown>;
 let shimPagesModule: Record<string, unknown>;
 let shimTooltipModule: Record<string, unknown>;
 let pageModule: Record<string, unknown>;
@@ -105,6 +108,7 @@ try {
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   headerModule = await shimServer.ssrLoadModule("/src/canvas/stage/ArtboardHeader.tsx");
   elementModule = await shimServer.ssrLoadModule("/src/canvas/stage/ElementBar.tsx");
+  selectionBarModule = await shimServer.ssrLoadModule("/src/canvas/stage/SelectionBar.tsx");
   inspectorPanelModule = await shimServer.ssrLoadModule("/src/canvas/inspector/InspectorPanel.tsx");
   propertyEditsModule = await shimServer.ssrLoadModule("/src/canvas/property-edits.ts");
   shimPagesModule = await shimServer.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
@@ -138,6 +142,7 @@ const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<st
 const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
 const ElementBar = elementModule.ElementBar as ComponentType<Record<string, unknown>>;
+const SelectionBar = selectionBarModule.SelectionBar as ComponentType<Record<string, unknown>>;
 const InspectorPanel = inspectorPanelModule.InspectorPanel as ComponentType<Record<string, unknown>>;
 const PropertyEditsProvider = propertyEditsModule.PropertyEditsProvider as ComponentType<{
   value: unknown;
@@ -734,7 +739,7 @@ test("arrange narrows an enabled control when the canvas is locked", () => {
   });
 });
 
-test("a multi-selection inspector renders the actions with visible labels and blocked reason", () => {
+test("a multi-selection inspector leaves reorder and delete to the selection bar", () => {
   const frame = {
     id: "frame-1",
     name: "Board",
@@ -776,20 +781,12 @@ test("a multi-selection inspector renders the actions with visible labels and bl
         }),
       ),
     );
-  const enabled = inspector({ kind: "enabled" });
-  assert.match(enabled, />Actions</);
-  const actionLabels = buttonLabels(enabled).filter((label) =>
-    ["Bring to front", "Send to back", "Delete"].includes(label),
-  );
-  assert.deepEqual(actionLabels, ["Bring to front", "Send to back", "Delete"]);
-  for (const label of ["Bring to front", "Send to back", "Delete"])
-    assert.equal(buttonTag(enabled, label).includes('aria-disabled="true"'), false);
-  const blocked = inspector({ kind: "blocked", reason: CANVAS_LOCKED_REASON });
-  for (const label of ["Bring to front", "Send to back", "Delete"]) {
-    assert.equal(buttonTag(blocked, label).includes('aria-disabled="true"'), true);
-    assert.equal(hasNativeDisabled(buttonTag(blocked, label)), false);
+  for (const control of [{ kind: "enabled" }, { kind: "blocked", reason: CANVAS_LOCKED_REASON }] as const) {
+    const html = inspector(control);
+    assert.equal(html.includes(">Actions<"), false);
+    for (const label of ["Bring to front", "Send to back", "Delete"])
+      assert.equal(buttonLabels(html).includes(label), false, `${label} is only in the bar`);
   }
-  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
 });
 
 test("the pages dock opens closed, lists the real pages once with counts and keeps its actions by role", () => {
@@ -1074,25 +1071,148 @@ const inspectorOf = (arrange: ControlState, download: ControlState, pending = fa
 const ENABLED: ControlState = { kind: "enabled" };
 const BLOCKED_OLD: ControlState = { kind: "blocked", reason: OLD_VERSION_REASON };
 
+const elementTarget = {
+  kind: "element",
+  key: "element:frame-1:0/1",
+  name: "Container",
+  title: "Container",
+  detail: "Container · Board",
+  frameId: "frame-1",
+  nodeId: "0/1",
+  state: "ready",
+} as const;
+
+const barSelection = { x: 10, y: 20, w: 100, h: 40 };
+
+const barHandlers = {
+  onEditText: () => {},
+  onInsert: () => {},
+  onStructure: () => {},
+  onSelectParent: () => {},
+  onToggleProperties: () => {},
+  onBringToFront: () => {},
+  onSendToBack: () => {},
+  onDelete: () => {},
+  onFocusStage: () => {},
+};
+
 const elementBarMarkup = (writeReason: string | null, busy = false) =>
   withShim(
     createElement(ElementBar, {
       controls: canvasControlsOf({ access: "edit", readOnly: false }),
-      tag: "div",
-      left: 10,
-      top: 20,
-      anchor: "above",
-      inverse: 1,
+      target: elementTarget,
+      propertiesControl: ENABLED,
+      propertiesVisible: false,
+      tool: "select",
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      stage: { current: null },
       busy,
       writeReason,
       canSelectParent: false,
       canEditText: true,
+      canInsert: true,
       onSelectParent: () => {},
       onEditText: () => {},
       onInsert: () => {},
       onStructure: () => {},
+      onToggleProperties: () => {},
+      onFocusStage: () => {},
     }),
   );
+
+const readerCommands = (patch: Partial<ArtboardCommands> = {}): ArtboardCommands => ({
+  frameId: "frame-1",
+  lock: { control: { kind: "absent" }, pressed: false, run: () => {} },
+  move: {
+    control: { kind: "absent" },
+    pageId: "page-1",
+    pages: [
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ],
+    run: () => {},
+  },
+  copyLink: { control: ENABLED, notice: null, run: async () => {} },
+  download: { control: ENABLED, pending: false, notice: null, error: null, run: () => {} },
+  ...patch,
+});
+
+const selectionBarMarkup = (model: unknown, patch: Record<string, unknown> = {}) =>
+  withShim(
+    createElement(SelectionBar, {
+      model,
+      stage: { current: null },
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      busy: false,
+      commands: null,
+      handlers: barHandlers,
+      ...patch,
+    }),
+  );
+
+const artboardBoard = {
+  id: "frame-1",
+  name: "Board",
+  x: 0,
+  y: 0,
+  w: 400,
+  h: 300,
+  nodes: [],
+} as unknown as SceneFrame;
+
+const artboardBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: {
+      kind: "artboard",
+      key: "artboard:frame-1",
+      name: "Board",
+      title: "Board",
+      detail: "Artboard · Page 1",
+      frame: artboardBoard,
+    },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: false,
+    arrange: { kind: "absent" },
+    writeReason: null,
+    busy: false,
+    canInsert: true,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: readerCommands(),
+    ...patch,
+  });
+
+const itemBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: {
+      kind: "selection",
+      key: "selection:a,b,c",
+      name: "Orders",
+      title: "Orders",
+      detail: "3 objects",
+      count: 3,
+    },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: false,
+    canInsert: true,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: null,
+    ...patch,
+  });
 
 const oldVersionPages = () =>
   withShim(
@@ -1160,8 +1280,7 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   assert.equal(old.includes(">Go to current version<"), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
-  const play = tagBefore(old, "Play", "button");
-  assert.equal(play.includes("aria-disabled"), false, "Play stays available on an old version");
+  assert.equal(old.includes('aria-label="Play"'), false, "Play lives in the artboard header");
   const editable = inspectorOf(ENABLED, ENABLED);
   const freeLock = tagBefore(editable, 'role="switch"', "button");
   assert.equal(/\sdisabled(?:\s|=|>)/.test(freeLock), false, "an editable version leaves Lock artboard usable");
@@ -1220,7 +1339,7 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(ready, /canvas-artboard-name-text[^>]*>Board</);
   assert.equal(ready.includes('aria-label="Play from here"'), true);
   assert.equal(ready.includes("<svg"), true);
-  assert.equal(ready.includes('aria-label="Play"'), false, "Play lives in the artboard panel");
+  assert.equal(ready.includes('aria-label="Play"'), false, "the header names it Play from here");
   const blocked = headerOf({ kind: "blocked", reason: "Wait for the agent to finish" }, ENABLED, true);
   assert.match(tagBefore(blocked, "Interact here", "button"), /aria-disabled="true"/);
   assert.equal(blocked.includes("Wait for the agent to finish"), true);
@@ -1239,7 +1358,115 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
   assert.match(tagBefore(locked, 'role="switch"', "button"), /\sdisabled(?:\s|=|>)/);
   assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[682px\]:h-11/);
-  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[682px\]:min-w-11/);
+});
+
+test("SelectionBar renders blocked and busy element states with their reasons", () => {
+  const target = {
+    kind: "element",
+    key: "element:frame-1:0/1",
+    name: "Container",
+    title: "Container",
+    detail: "Container · Board",
+    frameId: "frame-1",
+    nodeId: "0/1",
+    state: "ready",
+  } as const;
+  const model = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: CANVAS_LOCKED_REASON,
+    busy: false,
+    canInsert: true,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const blocked = selectionBarMarkup(model);
+  for (const label of ["Edit text", "Insert", "Duplicate", "Delete"]) {
+    const tag = buttonTag(blocked, label);
+    assert.match(tag, /aria-disabled="true"/, `${label} is announced blocked`);
+    assert.equal(hasNativeDisabled(tag), false);
+  }
+  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
+  for (const label of ["Select parent", "Properties"]) {
+    assert.equal(buttonTag(blocked, label).includes("aria-disabled"), false, `${label} stays free`);
+  }
+  const busyModel = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: true,
+    canInsert: true,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const busy = selectionBarMarkup(busyModel);
+  assert.equal(busy.includes("Working…"), true);
+  assert.match(buttonTag(busy, "Duplicate"), /aria-disabled="true"/);
+  assert.match(buttonTag(busy, "Properties"), /aria-controls="canvas-properties"/);
+});
+
+test("SelectionBar renders several items with the visible count first", () => {
+  const html = selectionBarMarkup(itemBarModel());
+  assert.match(html, /aria-label="Actions for 3 selected items"/);
+  const countAt = html.indexOf("3 selected");
+  assert.notEqual(countAt, -1);
+  assert.ok(countAt < html.indexOf('aria-label="Bring to front"'), "the count comes before the actions");
+  const labels = buttonLabels(html);
+  for (const label of ["Bring to front", "Send to back", "Delete", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Edit text"), false);
+  assert.equal(labels.includes("Insert"), false);
+});
+
+test("SelectionBar renders a reader artboard with copy link, download and properties only", () => {
+  const model = artboardBarModel();
+  assert.notEqual(model, null);
+  const html = selectionBarMarkup(model, { commands: readerCommands() });
+  assert.match(html, /aria-label="Actions for Board"/);
+  const labels = buttonLabels(html);
+  for (const label of ["Copy link to this artboard", "Download PNG", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Lock artboard"), false);
+  assert.equal(labels.includes("Move to page"), false);
+  const properties = buttonTag(html, "Properties");
+  assert.match(properties, /aria-controls="canvas-properties"/);
+  assert.match(properties, /aria-pressed="false"/);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), {
+    commands: readerCommands(),
+  });
+  assert.match(buttonTag(open, "Properties"), /aria-pressed="true"/);
+});
+
+test("SelectionBar always confirms a copied link and leaves PNG notices to Properties while it is open", () => {
+  const commands = readerCommands({ copyLink: { control: ENABLED, notice: "Link copied", run: async () => {} } });
+  const closed = selectionBarMarkup(artboardBarModel(), { commands });
+  assert.match(closed, /role="status"[^>]*>Link copied</);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands });
+  assert.match(open, /role="status"[^>]*>Link copied</);
+  const downloaded = readerCommands({
+    download: { control: ENABLED, pending: false, notice: "PNG downloaded", error: null, run: () => {} },
+  });
+  assert.match(selectionBarMarkup(artboardBarModel(), { commands: downloaded }), />PNG downloaded</);
+  assert.equal(
+    selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands: downloaded }).includes(
+      ">PNG downloaded<",
+    ),
+    false,
+  );
 });
 
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
@@ -1333,24 +1560,30 @@ test("the rendered editor components narrow editing controls by access", () => {
   );
   assert.equal(pages.includes("Actions for"), false, "a viewer pages dock keeps no editing actions");
   const elementBarBase = {
-    tag: "div",
-    left: 10,
-    top: 20,
-    anchor: "above" as const,
-    inverse: 1,
+    target: elementTarget,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select" as const,
+    selection: barSelection,
+    header: 0,
+    hidden: false,
+    stage: { current: null },
     busy: false,
     writeReason: null,
     canSelectParent: false,
     canEditText: true,
+    canInsert: true,
     onSelectParent: () => {},
     onEditText: () => {},
     onInsert: () => {},
     onStructure: () => {},
+    onToggleProperties: () => {},
+    onFocusStage: () => {},
   };
   assert.equal(withShim(createElement(ElementBar, { ...elementBarBase, controls: view })), "");
   assert.match(
     withShim(createElement(ElementBar, { ...elementBarBase, controls: edit })),
-    /aria-label="Element actions for div"/,
+    /aria-label="Actions for Container"/,
   );
   const box = { x: 0, y: 0, width: 100, height: 60 };
   const hit = { id: "node-1", tag: "div", role: "box", box, styles: {}, inline: "", children: [] };
@@ -2061,8 +2294,10 @@ type HarnessLocator = {
   readonly waitFor: (options?: { state?: string; timeout?: number }) => Promise<void>;
   readonly fill: (value: string) => Promise<void>;
   readonly click: () => Promise<void>;
+  readonly hover: () => Promise<void>;
   readonly inputValue: () => Promise<string>;
   readonly getAttribute: (name: string) => Promise<string | null>;
+  readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
   readonly focus: () => Promise<void>;
   readonly first: () => HarnessLocator;
   readonly count: () => Promise<number>;
@@ -2364,6 +2599,82 @@ function App() {
 }
 const root = createRoot(document.getElementById("root"));
 await runAct(() => root.render(createElement(App)));
+`;
+
+const MENU_HARNESS_SOURCE = String.raw`
+import { createElement, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { SelectionBar } from "/src/canvas/stage/SelectionBar.tsx";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { DropdownMenu, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from "/src/components/ui/dropdown-menu.tsx";
+function App() {
+  const [picked, setPicked] = useState("");
+  globalThis.__menuApi = { state: () => ({ picked }) };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      DropdownMenu,
+      {
+        label: "Actions",
+        trigger: createElement("button", { type: "button", id: "menu-trigger" }, "Open actions"),
+      },
+      createElement(DropdownMenuItem, { onSelect: () => setPicked("first") }, "First action"),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu one"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu one" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("one") }, "One"),
+        ),
+      ),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu two"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu two" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("two") }, "Two"),
+        ),
+      ),
+    ),
+  );
+}
+const barCalls = [];
+const barAction = (id, group, pressed) => ({ id, group, control: { kind: "enabled" }, ...(pressed === undefined ? {} : { pressed }) });
+const barActions = [barAction("edit-text", 0), barAction("insert", 0), barAction("duplicate", 1), barAction("delete", 1), barAction("properties", 2, false)];
+const barHandlers = Object.fromEntries(
+  ["onEditText", "onInsert", "onStructure", "onSelectParent", "onToggleProperties", "onBringToFront", "onSendToBack", "onDelete", "onFocusStage"].map(
+    (name) => [name, () => barCalls.push(name)],
+  ),
+);
+function BarApp() {
+  const stage = useRef(null);
+  const [name, setName] = useState("Heading");
+  globalThis.__barApi = { setName, calls: () => barCalls.slice() };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      "div",
+      { ref: stage, tabIndex: -1, style: { position: "relative", width: 900, height: 600 } },
+      createElement(SelectionBar, {
+        model: { kind: "element", name, count: null, actions: barActions },
+        stage,
+        selection: { x: 200, y: 200, w: 300, h: 100 },
+        commands: null,
+        handlers: barHandlers,
+      }),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(new URL(location.href).searchParams.has("bar") ? BarApp : App));
 `;
 
 const STAGE_HARNESS_SOURCE = String.raw`
@@ -3004,6 +3315,7 @@ const harnessOf = () => {
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
         if (id === "/__canvas_inspect_harness__.ts") return "\0inspect-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "/__menu_harness__.ts") return "\0menu-harness.ts";
         if (id === "/__canvas_inspector_harness__.ts") return "\0inspector-panel-harness.ts";
         if (id === "/__artboard_pick_helper__.ts") return "\0artboard-pick-helper.ts";
         if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
@@ -3016,6 +3328,7 @@ const harnessOf = () => {
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
         if (id === "\0inspect-harness.ts") return NATIVE_INSPECT_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0menu-harness.ts") return MENU_HARNESS_SOURCE;
         if (id === "\0inspector-panel-harness.ts") return INSPECTOR_PANEL_HARNESS_SOURCE;
         if (id === "\0artboard-pick-helper.ts") {
           return [
@@ -3077,6 +3390,7 @@ const harnessOf = () => {
             pathname !== "/__canvas_stage_harness__" &&
             pathname !== "/__canvas_inspect_harness__" &&
             pathname !== "/__canvas_style_harness__" &&
+            pathname !== "/__menu_harness__" &&
             pathname !== "/__canvas_inspector_harness__"
           )
             return next();
@@ -3086,6 +3400,7 @@ const harnessOf = () => {
           const stageHarness = pathname === "/__canvas_stage_harness__";
           const inspectHarness = pathname === "/__canvas_inspect_harness__";
           const styleHarness = pathname === "/__canvas_style_harness__";
+          const menuHarness = pathname === "/__menu_harness__";
           const inspectorHarness = pathname === "/__canvas_inspector_harness__";
           const style = reading
             ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
@@ -3093,7 +3408,7 @@ const harnessOf = () => {
               ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
               : inspectHarness
                 ? "html,body{margin:0;padding:0}.canvas-stage{position:fixed;left:0;top:0;width:700px;height:620px;overflow:hidden;touch-action:none;user-select:none;background:#fff}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-frame{position:absolute;top:0;left:0;background:#fafafa}.canvas-node{position:absolute;box-sizing:border-box}.canvas-frame:not(.canvas-frame-active) .canvas-node{pointer-events:none}.canvas-node-selected{outline:1px solid #2563eb}#layers-host{position:fixed;left:700px;top:0;width:200px;height:620px;overflow:auto;background:#fff}#inspector-host{position:fixed;left:900px;top:0;width:300px;height:620px;overflow:auto;background:#fff}"
-                : styleHarness || inspectorHarness
+                : styleHarness || inspectorHarness || menuHarness
                   ? "html,body{margin:0;padding:0}"
                   : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
           const script = card
@@ -3108,7 +3423,9 @@ const harnessOf = () => {
                     ? "/__canvas_style_harness__.ts"
                     : inspectorHarness
                       ? "/__canvas_inspector_harness__.ts"
-                      : "/__canvas_harness__.ts";
+                      : menuHarness
+                        ? "/__menu_harness__.ts"
+                        : "/__canvas_harness__.ts";
           const html =
             "<!doctype html><html><head><style>" +
             style +
@@ -3559,6 +3876,25 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, mes
     last = await read();
   }
   return last;
+};
+
+const openMenuHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__`);
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __menuApi?: unknown }).__menuApi === "object"),
+      (ready) => ready,
+      "the menu harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
 };
 
 const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: NO_BROWSER_REASON }, run);
@@ -4608,7 +4944,10 @@ testBrowser(
           .querySelector(".canvas-frame [aria-label^='Select ']")
           ?.click(),
       );
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       const ready = await until(
         () =>
           page.evaluate(() => {
@@ -4618,7 +4957,7 @@ testBrowser(
                   querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
                 };
               }
-            ).document.querySelector('button[aria-label="Download PNG"]');
+            ).document.querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]');
             return button !== null && button.getAttribute("aria-disabled") !== "true";
           }),
         (state) => state,
@@ -4631,7 +4970,7 @@ testBrowser(
             document: { querySelector: (selector: string) => { click: () => void } | null };
           }
         ).document
-          .querySelector('button[aria-label="Download PNG"]')
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
           ?.click(),
       );
       const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -4670,8 +5009,11 @@ testBrowser(
     await openReadingHarness(async (page) => {
       await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
       await page.getByRole("button", { name: "Select Live board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
-      const download = page.locator('button[aria-label="Download PNG"]');
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      const download = page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]');
       await until(
         () =>
           page.evaluate(() => {
@@ -4680,7 +5022,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the live-only frame preview and snapshot become ready",
@@ -4839,7 +5185,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the published preview and snapshot become ready again",
@@ -4869,8 +5219,13 @@ testBrowser(
   async () => {
     await openReadingHarness(async (page) => {
       await page.getByRole("button", { name: "Select Board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
-      await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      await page
+        .locator('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+        .waitFor({ timeout: 10_000 });
       const eventsWhileLoading = await until(
         () =>
           page.evaluate(
@@ -4892,7 +5247,14 @@ testBrowser(
           }
         ).document;
         const attributes = (label: string) =>
-          doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+          doc
+            .querySelector(
+              (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                'button[aria-label="' +
+                label +
+                '"]',
+            )
+            ?.getAttribute("aria-disabled") ?? null;
         return {
           interact: attributes("Interact here"),
           play: attributes("Play from here"),
@@ -4923,7 +5285,14 @@ testBrowser(
               }
             ).document;
             const attributes = (label: string) =>
-              doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+              doc
+                .querySelector(
+                  (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                    'button[aria-label="' +
+                    label +
+                    '"]',
+                )
+                ?.getAttribute("aria-disabled") ?? null;
             return {
               interact: attributes("Interact here"),
               play: attributes("Play from here"),
@@ -4955,7 +5324,10 @@ testBrowser(
         "an inactive loaded card requests no snapshot",
       );
       await page.getByRole("button", { name: "Select Mixed board" }).click();
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       await until(
         eventsOf,
         (events) => events.includes("snapshot:complete"),
@@ -4969,7 +5341,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "Download enables for the already loaded mixed card",
@@ -4984,7 +5360,10 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
       page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
     await until(eventsOf, (events) => events.includes("loaded:frame-2"), "the mixed HTML card loads");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await until(
       () =>
         page.evaluate(() => {
@@ -4993,7 +5372,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
               document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
             }
           ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          return (
+            doc
+              .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+              ?.getAttribute("aria-disabled") !== "true"
+          );
         }),
       (ready) => ready,
       "Download becomes ready",
@@ -5004,7 +5387,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
     await page.evaluate(() =>
       (globalThis as unknown as { __readingApi: { holdNextPick: () => void } }).__readingApi.holdNextPick(),
     );
-    await page.locator('button[aria-label="Download PNG"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]').click();
     await until(
       () =>
         page.evaluate(() =>
@@ -5044,7 +5427,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
           document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
         }
       ).document;
-      return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+      return (
+        doc
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+          ?.getAttribute("aria-disabled") !== "true"
+      );
     });
     assert.equal(ready, true, "Download stays enabled after the unrelated load");
   }, "?mixed=1");
@@ -5052,6 +5439,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
 
 testBrowser("copy link confirmation stays with the artboard it copied", async () => {
   await openReadingHarness(async (page) => {
+    await page.setViewportSize({ width: 1900, height: 900 });
     await page.evaluate(() => {
       const host = globalThis as unknown as {
         __copies: { text: string; resolve: () => void; reject: () => void }[];
@@ -5101,10 +5489,13 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       );
 
     await page.getByRole("button", { name: "Select Mixed board" }).click();
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 1, "the first link copy is requested");
     await resolveCopy(0);
     await until(
@@ -5119,7 +5510,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "switching artboards clears the previous confirmation",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 2, "the second link copy starts");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
     await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
@@ -5130,7 +5521,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard completion from the other artboard shows nothing",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
     await page.getByRole("button", { name: "Select Unrelated board" }).click();
     await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
@@ -5141,7 +5532,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard failure from the other artboard shows nothing",
     );
-  }, "?mixed=1");
+  }, "?mixed=1&css=1");
 });
 
 testBrowser("a typed Design draft survives a real pin click", async () => {
@@ -5336,7 +5727,10 @@ testBrowser("the reading viewport stays still while Properties opens and closes"
     const inspector = page.locator("section[aria-label='Properties']");
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.equal(await inspector.count(), 0, "selecting an artboard leaves Properties closed");
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.equal(await readTransform(), before, "opening Properties keeps the viewport transform");
@@ -6682,16 +7076,14 @@ const INSPECT_LAYOUTS: readonly {
   readonly selection: readonly string[];
   readonly targets: readonly string[];
   readonly sections: readonly string[];
-  readonly actions: readonly string[];
   readonly keyInput?: string;
 }[] = [
-  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"], actions: [] },
+  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"] },
   {
     layout: "N2",
     selection: ["rect-1"],
     targets: ["rect-1"],
     sections: ["position", "appearance"],
-    actions: ["Bring to front", "Send to back", "Delete"],
     keyInput: "Radius",
   },
   {
@@ -6699,7 +7091,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["text-1"],
     targets: ["text-1"],
     sections: ["content", "typography", "position"],
-    actions: ["Delete"],
     keyInput: "Content",
   },
   {
@@ -6707,7 +7098,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["note-1"],
     targets: ["note-1"],
     sections: ["content", "typography", "annotation", "position"],
-    actions: ["Delete"],
     keyInput: "Content",
   },
   {
@@ -6715,14 +7105,12 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["image-1"],
     targets: ["image-1"],
     sections: ["image", "position"],
-    actions: ["Bring to front", "Send to back", "Delete"],
   },
   {
     layout: "N5",
     selection: ["path-1"],
     targets: ["path-1"],
     sections: ["stroke", "position"],
-    actions: ["Delete"],
     keyInput: "Stroke width",
   },
   {
@@ -6730,7 +7118,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["rect-1", "rect-2"],
     targets: ["rect-1", "rect-2"],
     sections: ["appearance"],
-    actions: ["Bring to front", "Send to back", "Delete"],
     keyInput: "Radius",
   },
   {
@@ -6738,7 +7125,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["rect-1", "text-1"],
     targets: ["rect-1", "text-1"],
     sections: ["summary"],
-    actions: ["Bring to front", "Send to back", "Delete"],
   },
 ];
 
@@ -6749,14 +7135,16 @@ const selectInspectLayout = async (page: HarnessPage, row: (typeof INSPECT_LAYOU
 
 const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[number], panel: InspectPanel) => {
   const label = `${mode}/${row.layout}`;
-  const editMode = mode === "editor" || mode === "lockedEditor";
   const readOnlyMode = mode === "reader" || mode === "commenter";
   const oldVersionMode = mode === "oldVersion";
-  const sections = [
-    ...row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange")),
-    ...(editMode && row.actions.length > 0 ? ["actions"] : []),
-  ];
+  const sections = row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange"));
   assert.deepEqual(panel.sections, sections, `${label} sections`);
+  for (const action of ["Bring to front", "Send to back", "Delete", "Copy link", "Play"])
+    assert.equal(
+      panel.buttons.some((button) => button.label === action),
+      false,
+      `${label} leaves ${action} to the bar and the header`,
+    );
   if (readOnlyMode) {
     assert.equal(panel.text.includes("Arrange"), false, `${label} has no Arrange section`);
     assert.equal(panel.text.includes("You’re viewing an old version."), false, `${label} has no old version notice`);
@@ -6764,13 +7152,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
     assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
     assert.equal(panel.switches.length, 0, `${label} has no switch`);
     assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
-    for (const action of row.actions) {
-      assert.equal(
-        panel.buttons.some((button) => button.label === action),
-        false,
-        `${label} hides ${action}`,
-      );
-    }
     if (row.layout === "N1") assert.match(panel.text, /Frame · Page 1/, `${label} keeps the page name`);
     return;
   }
@@ -6781,14 +7162,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
     assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
     assert.equal(panel.switches.length, 0, `${label} has no switch`);
     assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
-    assert.equal(panel.sections.includes("actions"), false, `${label} has no actions section`);
-    for (const action of row.actions) {
-      assert.equal(
-        panel.buttons.some((button) => button.label === action),
-        false,
-        `${label} hides ${action}`,
-      );
-    }
     if (row.layout === "N1") {
       assert.equal(panel.text.includes("Arrange"), true, `${label} keeps Arrange`);
       assert.equal(panel.text.includes("Page 1"), true, `${label} shows the page value`);
@@ -6811,11 +7184,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
       false,
       `${label} has no Unlock`,
     );
-  }
-  for (const action of row.actions) {
-    const button = panel.buttons.find((entry) => entry.label === action);
-    assert.ok(button !== undefined, `${label} has ${action}`);
-    assert.equal(button.disabled, mode === "lockedEditor", `${label} ${action} disabled state`);
   }
   if (row.layout === "N1") {
     const page = panel.comboboxes.find((entry) => entry.label === "Page");
@@ -7007,5 +7375,116 @@ testInspectBrowser(
       await until(counts, (value) => value.handles === 4, "unlocking restores the HTML handles");
       assert.deepEqual(await counts(), { outline: 1, handles: 4 });
     });
+  },
+);
+
+testBrowser("two submenus in one menu open one at a time", async () => {
+  await openMenuHarness(async (page) => {
+    const state = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }>;
+            };
+          }
+        ).document;
+        return {
+          menus: Array.from(doc.querySelectorAll('[role="menu"]')).map((node) => ({
+            label: node.getAttribute("aria-label"),
+            state: node.getAttribute("data-state"),
+          })),
+        };
+      });
+    await page.getByRole("button", { name: "Open actions" }).click();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Actions" && menu.state === "open"),
+      (ready) => ready,
+      "the menu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu one" }).hover();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Submenu one" && menu.state === "open"),
+      (ready) => ready,
+      "the first submenu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu two" }).hover();
+    await until(
+      async () => {
+        const open = (await state()).menus.filter((menu) => menu.state === "open" && menu.label?.startsWith("Submenu"));
+        return open.length === 1 && open[0]?.label === "Submenu two";
+      },
+      (ready) => ready,
+      "the second submenu opens and the first closes",
+    );
+    const open = await state();
+    assert.deepEqual(
+      open.menus.filter((menu) => menu.state === "open").map((menu) => menu.label),
+      ["Actions", "Submenu two"],
+      "only one submenu is open in the menu",
+    );
+    await page.getByRole("menuitem", { name: "Two", exact: true }).click();
+    const picked = await page.evaluate(
+      () => (globalThis as unknown as { __menuApi: { state: () => { picked: string } } }).__menuApi.state().picked,
+    );
+    assert.equal(picked, "two");
+  });
+});
+
+test(
+  "a late name changes the bar label and keeps the focused button, its actions and its handlers quiet",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    const shared = await harnessOf();
+    const address = shared.server.httpServer?.address();
+    if (address === null || address === undefined || typeof address === "string")
+      throw new Error("the harness server has no port");
+    const page = await shared.browser.newPage();
+    type Bar = {
+      readonly getAttribute: (name: string) => string | null;
+      readonly querySelector: (selector: string) => Bar | null;
+      readonly querySelectorAll: (selector: string) => Iterable<Bar>;
+      readonly focus: () => void;
+    };
+    type Host = {
+      readonly document: { readonly activeElement: unknown; readonly querySelector: (selector: string) => Bar | null };
+      readonly __barApi: { readonly setName: (name: string) => void; readonly calls: () => string[] };
+      __held?: unknown;
+    };
+    const read = () =>
+      page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const toolbar = host.document.querySelector("[data-selection-bar] [role='toolbar']");
+        return {
+          label: toolbar?.getAttribute("aria-label") ?? null,
+          actions: [...(toolbar?.querySelectorAll("[data-selection-action]") ?? [])].map((button) =>
+            button.getAttribute("data-selection-action"),
+          ),
+          focused: host.__held !== undefined && host.document.activeElement === host.__held,
+          calls: host.__barApi.calls(),
+        };
+      });
+    try {
+      await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__?bar=1`);
+      await page.getByRole("toolbar", { name: "Actions for Heading", exact: true }).waitFor({ timeout: 90_000 });
+      await page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const button = host.document.querySelector("[data-selection-bar] [data-selection-action='duplicate']");
+        button?.focus();
+        host.__held = button;
+      });
+      const before = await read();
+      assert.equal(before.focused, true);
+      assert.deepEqual(before.actions, ["edit-text", "insert", "duplicate", "delete", "properties"]);
+      const next = "Heading “Ride the ridge”";
+      await page.evaluate((name: string) => (globalThis as unknown as Host).__barApi.setName(name), next);
+      const after = await until(read, (state) => state.label !== before.label, "the late name reaches the bar");
+      assert.equal(after.label, `Actions for ${next}`);
+      assert.equal(after.focused, true, "the same button node stays mounted and focused");
+      assert.deepEqual(after.actions, before.actions);
+      assert.deepEqual(after.calls, []);
+    } finally {
+      await page.close();
+    }
   },
 );

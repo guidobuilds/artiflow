@@ -6,7 +6,6 @@ import type { SceneCanvasNode, SceneFrame } from "@artiflow/domain/scene";
 
 import {
   hasOwnTextOf,
-  inspectorActionsOf,
   inspectorLayoutOf,
   type InspectorLayoutInput,
   type InspectorSelection,
@@ -84,14 +83,13 @@ test("nothing selected has no layout and the nothing state", () => {
   assert.deepEqual(layoutOf(), { layout: null, state: "nothing", sections: [] });
 });
 
-test("A1 is an HTML artboard with size, arrange, export and its actions", () => {
+test("A1 is an HTML artboard with size, arrange and export", () => {
   const result = layoutOf({ selection: { kind: "artboard", frame: htmlFrame() } });
   assert.deepEqual(result, {
     layout: "A1",
     state: "ready",
-    sections: ["size", "arrange", "export", "actions"],
+    sections: ["size", "arrange", "export"],
   });
-  assert.deepEqual(inspectorActionsOf("A1"), ["copy-link", "play"]);
 });
 
 test("N1 is a native frame with size and arrange", () => {
@@ -102,24 +100,22 @@ test("N1 is a native frame with size and arrange", () => {
   });
 });
 
-test("N2 is a rectangle with position, appearance and order and delete", () => {
+test("N2 is a rectangle with position, and appearance", () => {
   const result = layoutOf({ selection: { kind: "nodes", nodes: [sceneNode({ type: "rect", fill: "#000" })] } });
   assert.deepEqual(result, {
     layout: "N2",
     state: "ready",
-    sections: ["position", "appearance", "actions"],
+    sections: ["position", "appearance"],
   });
-  assert.deepEqual(inspectorActionsOf("N2"), ["order", "delete"]);
 });
 
-test("N3 is a text node with content, typography, position and delete", () => {
+test("N3 is a text node with content, typography and position", () => {
   const result = layoutOf({ selection: { kind: "nodes", nodes: [sceneNode({ type: "text", text: "Hi" })] } });
   assert.deepEqual(result, {
     layout: "N3",
     state: "ready",
-    sections: ["content", "typography", "position", "actions"],
+    sections: ["content", "typography", "position"],
   });
-  assert.deepEqual(inspectorActionsOf("N3"), ["delete"]);
 });
 
 test("N3a is a text annotation with an annotation section before position", () => {
@@ -133,34 +129,31 @@ test("N3a is a text annotation with an annotation section before position", () =
     assert.deepEqual(result, {
       layout: "N3a",
       state: "ready",
-      sections: ["content", "typography", "annotation", "position", "actions"],
+      sections: ["content", "typography", "annotation", "position"],
     });
-    assert.deepEqual(inspectorActionsOf("N3a"), ["delete"]);
   }
 });
 
-test("N4 is an image with image, position, order and delete", () => {
+test("N4 is an image with image and position", () => {
   const result = layoutOf({
     selection: { kind: "nodes", nodes: [sceneNode({ type: "image", assetId: "asset-1" })] },
   });
   assert.deepEqual(result, {
     layout: "N4",
     state: "ready",
-    sections: ["image", "position", "actions"],
+    sections: ["image", "position"],
   });
-  assert.deepEqual(inspectorActionsOf("N4"), ["order", "delete"]);
 });
 
-test("N5 is a path with stroke then position and delete", () => {
+test("N5 is a path with stroke then position", () => {
   const result = layoutOf({
     selection: { kind: "nodes", nodes: [sceneNode({ type: "path", d: "M0 0L1 1" })] },
   });
   assert.deepEqual(result, {
     layout: "N5",
     state: "ready",
-    sections: ["stroke", "position", "actions"],
+    sections: ["stroke", "position"],
   });
-  assert.deepEqual(inspectorActionsOf("N5"), ["delete"]);
 });
 
 test("N6 is several nodes of one type with that type's editable sections and no content or position", () => {
@@ -170,14 +163,14 @@ test("N6 is several nodes of one type with that type's editable sections and no 
       nodes: [sceneNode({ id: "a", type: "rect", fill: "#000" }), sceneNode({ id: "b", type: "rect", fill: "#fff" })],
     },
   });
-  assert.deepEqual(rects, { layout: "N6", state: "ready", sections: ["appearance", "actions"] });
+  assert.deepEqual(rects, { layout: "N6", state: "ready", sections: ["appearance"] });
   const texts = layoutOf({
     selection: {
       kind: "nodes",
       nodes: [sceneNode({ id: "a", type: "text", text: "One" }), sceneNode({ id: "b", type: "text", text: "Two" })],
     },
   });
-  assert.deepEqual(texts, { layout: "N6", state: "ready", sections: ["typography", "actions"] });
+  assert.deepEqual(texts, { layout: "N6", state: "ready", sections: ["typography"] });
   const images = layoutOf({
     selection: {
       kind: "nodes",
@@ -187,26 +180,24 @@ test("N6 is several nodes of one type with that type's editable sections and no 
       ],
     },
   });
-  assert.deepEqual(images, { layout: "N6", state: "ready", sections: ["image", "actions"] });
+  assert.deepEqual(images, { layout: "N6", state: "ready", sections: ["image"] });
   const paths = layoutOf({
     selection: {
       kind: "nodes",
       nodes: [sceneNode({ id: "a", type: "path", d: "M0 0" }), sceneNode({ id: "b", type: "path", d: "M1 1" })],
     },
   });
-  assert.deepEqual(paths, { layout: "N6", state: "ready", sections: ["stroke", "actions"] });
-  assert.deepEqual(inspectorActionsOf("N6"), ["order", "delete"]);
+  assert.deepEqual(paths, { layout: "N6", state: "ready", sections: ["stroke"] });
 });
 
-test("N7 is several nodes of different types with summary, order and delete", () => {
+test("N7 is several nodes of different types with summary", () => {
   const result = layoutOf({
     selection: {
       kind: "nodes",
       nodes: [sceneNode({ id: "a", type: "rect", fill: "#000" }), sceneNode({ id: "b", type: "text", text: "Hi" })],
     },
   });
-  assert.deepEqual(result, { layout: "N7", state: "ready", sections: ["summary", "actions"] });
-  assert.deepEqual(inspectorActionsOf("N7"), ["order", "delete"]);
+  assert.deepEqual(result, { layout: "N7", state: "ready", sections: ["summary"] });
 });
 
 test("HTML maps html, head, body and anything inside head to A1", () => {
@@ -221,7 +212,7 @@ test("HTML maps html, head, body and anything inside head to A1", () => {
   );
   const result = layoutOf({ selection: elementOf(inner, "0/0/0") });
   assert.equal(result.layout, "A1");
-  assert.deepEqual(result.sections, ["size", "arrange", "export", "actions"]);
+  assert.deepEqual(result.sections, ["size", "arrange", "export"]);
 });
 
 test("a descendant of svg maps to H7 shape inside a vector", () => {
@@ -404,10 +395,9 @@ test("a loading or unavailable HTML element never resolves to A1", () => {
   }
 });
 
-test("read-only drops arrange, order and delete while keeping copy link, play and export", () => {
+test("read-only drops arrange while keeping export", () => {
   const artboard = layoutOf({ selection: { kind: "artboard", frame: htmlFrame() }, access: "view" });
-  assert.deepEqual(artboard.sections, ["size", "export", "actions"]);
-  assert.deepEqual(inspectorActionsOf("A1", "read-only"), ["copy-link", "play"]);
+  assert.deepEqual(artboard.sections, ["size", "export"]);
   const nativeFrame = layoutOf({ selection: { kind: "artboard", frame: frameOf() }, access: "comment" });
   assert.deepEqual(nativeFrame.sections, ["size"]);
   const rect = layoutOf({
@@ -420,7 +410,6 @@ test("read-only drops arrange, order and delete while keeping copy link, play an
     access: "view",
   });
   assert.deepEqual(text.sections, ["content", "typography", "position"]);
-  assert.deepEqual(inspectorActionsOf("N2", "read-only"), []);
 });
 
 test("old-version keeps arrange as values while replacing read-only sections", () => {
@@ -432,7 +421,7 @@ test("old-version keeps arrange as values while replacing read-only sections", (
   assert.deepEqual(artboard, {
     layout: "A1",
     state: "old-version",
-    sections: ["size", "arrange", "export", "actions"],
+    sections: ["size", "arrange", "export"],
   });
   const nativeFrame = layoutOf({ selection: { kind: "artboard", frame: frameOf() }, oldVersion: true });
   assert.deepEqual(nativeFrame.sections, ["size", "arrange"]);

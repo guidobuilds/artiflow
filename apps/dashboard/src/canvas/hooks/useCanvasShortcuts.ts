@@ -9,10 +9,22 @@ import { interiorSiblingMoveOf, type InteriorMoveRequest } from "@artiflow/domai
 import type { Scene } from "@artiflow/domain/scene";
 
 import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canvas-tools.ts";
-import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
+import {
+  interiorElementHasTextOf,
+  interiorMoveRefusalOf,
+  interiorSnapshotNodeAt,
+  type InteriorSelection,
+} from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { frameIsLocked, lockedArtboardHolds, nudgeSelection, removeNode } from "../scene-api.ts";
 import { canvasFocused, chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
+
+const enterTargetBlocked = (target: EventTarget | null): boolean =>
+  typeof HTMLElement !== "undefined" &&
+  target instanceof HTMLElement &&
+  target.closest(
+    'button, a, [role="button"], [role="link"], [role="toolbar"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="dialog"], [role="alertdialog"], [role="textbox"], [role="searchbox"], input, textarea, select, [contenteditable], iframe',
+  ) !== null;
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
@@ -81,6 +93,7 @@ export function useCanvasShortcuts({
   setInteriorMoveRefusal,
   setSelected,
   onLockedAttempt,
+  beginTextEdit,
 }: {
   enabled?: boolean;
   selected: string[];
@@ -101,6 +114,7 @@ export function useCanvasShortcuts({
   setInteriorMoveRefusal: (reason: string | null) => void;
   setSelected: (ids: string[]) => void;
   onLockedAttempt?: () => void;
+  beginTextEdit: (hit: InteriorSelection["hit"]) => void;
 }) {
   useEffect(() => {
     if (!enabled) return;
@@ -162,6 +176,25 @@ export function useCanvasShortcuts({
         editScene(nudgeSelection(current, selected, step));
         return;
       }
+      if (
+        event.key === "Enter" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.repeat &&
+        !enterTargetBlocked(event.target) &&
+        canvasFocused(event.target) &&
+        !readOnly &&
+        sceneWrites &&
+        interiorSelection !== null
+      ) {
+        if (interiorElementHasTextOf(interiorSnapshotNodeAt(interiorSnapshotRef.current, interiorSelection.hit.id))) {
+          event.preventDefault();
+          beginTextEdit(interiorSelection.hit);
+          return;
+        }
+      }
       if (event.key === "Delete" || event.key === "Backspace") {
         if (selected.length === 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
@@ -213,5 +246,8 @@ export function useCanvasShortcuts({
     setInteriorMoveRefusal,
     setSelected,
     onLockedAttempt,
+    interiorSnapshotRef,
+    interiorStructureRef,
+    beginTextEdit,
   ]);
 }

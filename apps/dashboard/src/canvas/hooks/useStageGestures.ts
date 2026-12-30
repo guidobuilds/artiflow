@@ -184,6 +184,7 @@ export function useStageGestures({
   const marqueeDragged = useRef(false);
   const nodeDragged = useRef(false);
   const [tool, setTool] = useState<CanvasTool>("select");
+  const [dragging, setDragging] = useState(false);
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const beginNoteEdit = useCallback((id: string) => setNoteEdit(id), []);
   const endNoteEdit = useCallback(() => setNoteEdit(null), []);
@@ -221,6 +222,7 @@ export function useStageGestures({
   };
   const gestureOf = (): SceneGesture | null => activeGesture.current?.gesture ?? null;
   const settleGesture = (): void => {
+    setDragging(false);
     const active = activeGesture.current;
     activeGesture.current = null;
     if (active === null) return;
@@ -229,6 +231,7 @@ export function useStageGestures({
     active.targets.restoreOffsets();
   };
   const cancelGesture = (): void => {
+    setDragging(false);
     const active = activeGesture.current;
     activeGesture.current = null;
     if (active === null) return;
@@ -314,6 +317,7 @@ export function useStageGestures({
     const dy = (event.clientY - current.startY) / unit;
     if (!nodeDragged.current && (Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD)) {
       nodeDragged.current = true;
+      setDragging(true);
       freezeView();
       if (current.locked === true) {
         onLockedAttempt?.();
@@ -830,6 +834,7 @@ export function useStageGestures({
     if (!frameDragged.current) {
       if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return;
       frameDragged.current = true;
+      setDragging(true);
       freezeView();
       if (pending.locked === true) {
         onLockedAttempt?.();
@@ -907,6 +912,7 @@ export function useStageGestures({
   return {
     tool,
     setTool,
+    dragging,
     noteEdit,
     beginNoteEdit,
     endNoteEdit,

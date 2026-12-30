@@ -1457,9 +1457,9 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /const startGroupDrag =/);
   assert.match(page, /bringToFront\(/);
   assert.match(page, /sendToBack\(/);
-  assert.match(page, /label="Bring to front"/);
-  assert.match(page, /label="Send to back"/);
-  assert.match(page, /label="Delete"/);
+  assert.match(page, /"?front"?: "Bring to front"/);
+  assert.match(page, /"?back"?: "Send to back"/);
+  assert.match(page, /"?delete"?: "Delete"/);
   assert.match(page, /canvas-marquee/);
   assert.match(page, /event\.shiftKey/);
   assert.match(page, /reorderNodeTo\(/);
@@ -2208,9 +2208,23 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
   assert.match(page, /className="canvas-interior-handle"/, "the selection draws its corner handles on the overlay");
   assert.equal((page.match(/<ElementBar\b/g) ?? []).length, 1, "a selection shows one element bar");
   assert.doesNotMatch(page, /InteriorInsertToolbar|canvas-interior-quickbar/, "no second floating bar");
-  const bar = between(page, "export function ElementBar(", "\n}\n");
-  for (const label of ["Select parent", "Edit text", "Insert", "Duplicate", "Delete"]) {
-    assert.match(bar, new RegExp(`label="${label}"`), `${label} is a toolbar button`);
+  const bar = between(page, "export function SelectionBar(", "\n}\n");
+  for (const label of [
+    "Select parent",
+    "Edit text",
+    "Insert",
+    "Duplicate",
+    "Delete",
+    "Properties",
+    "Lock artboard",
+    "Move to page",
+    "Copy link to this artboard",
+    "Download PNG",
+    "Bring to front",
+    "Send to back",
+    "More",
+  ]) {
+    assert.equal(page.includes(`"${label}"`), true, `${label} is in the action bar inventory`);
   }
   assert.match(bar, /<ToolbarButton/, "the bar is built from the shared toolbar buttons");
   assert.doesNotMatch(bar, /title=/, "no native title tooltips");

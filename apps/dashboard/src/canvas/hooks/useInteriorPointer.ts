@@ -183,7 +183,11 @@ export function useInteriorPointer({
     interiorMoveDragged.current = false;
     setInteriorMoveOffset(null);
     if (pending.locked) return dragged;
-    if (!dragged) return true;
+    if (!dragged) {
+      selectInteriorAtPress();
+      return true;
+    }
+    interiorPressPoint.current = null;
     const target = artboardFrame;
     const channel = interiorChannel.current;
     if (target === null || channel === null) return true;

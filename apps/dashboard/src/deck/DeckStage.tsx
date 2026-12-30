@@ -15,6 +15,7 @@ export function quietGestures(dragged: RefObject<boolean>): StageGestures {
   return {
     tool: "select",
     setTool: quiet,
+    dragging: false,
     noteEdit: null,
     beginNoteEdit: quiet,
     endNoteEdit: quiet,

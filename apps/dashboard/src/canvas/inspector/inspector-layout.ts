@@ -58,15 +58,10 @@ export const INSPECTOR_SECTIONS = [
   "annotation",
   "summary",
   "explanation",
-  "actions",
   "technical",
 ] as const;
 
 export type InspectorSectionId = (typeof INSPECTOR_SECTIONS)[number];
-
-export const INSPECTOR_ACTIONS = ["copy-link", "play", "order", "delete"] as const;
-
-export type InspectorActionId = (typeof INSPECTOR_ACTIONS)[number];
 
 export type InspectorUnavailableReason = InteriorFailure | "timeout" | "limit" | "deleted";
 
@@ -221,26 +216,6 @@ export const htmlLayoutAt = (located: LocatedHtmlNode | null): InspectorLayoutCo
 export const htmlLayoutOf = (snapshot: InteriorSnapshot | null, nodeId: string | null): InspectorLayoutCode | null =>
   htmlLayoutAt(htmlNodeAt(snapshot, nodeId));
 
-const ACTIONS_BY_LAYOUT: Partial<Record<InspectorLayoutCode, readonly InspectorActionId[]>> = {
-  A1: ["copy-link", "play"],
-  N2: ["order", "delete"],
-  N3: ["delete"],
-  N3a: ["delete"],
-  N4: ["order", "delete"],
-  N5: ["delete"],
-  N6: ["order", "delete"],
-  N7: ["order", "delete"],
-};
-
-export const inspectorActionsOf = (
-  layout: InspectorLayoutCode,
-  state: InspectorState = "ready",
-): readonly InspectorActionId[] => {
-  const actions = ACTIONS_BY_LAYOUT[layout] ?? [];
-  if (state !== "read-only" && state !== "old-version") return actions;
-  return actions.filter((action) => action !== "order" && action !== "delete");
-};
-
 const nodeSectionsOf = (type: SceneNode["type"]): readonly InspectorSectionId[] => {
   if (type === "rect") return ["appearance"];
   if (type === "text") return ["typography"];
@@ -294,17 +269,6 @@ const baseSectionsOf = (
     case "H7":
       return ["size", "explanation", "technical"];
   }
-};
-
-const withActions = (
-  sections: InspectorSectionId[],
-  layout: InspectorLayoutCode,
-  state: InspectorState,
-): InspectorSectionId[] => {
-  if (inspectorActionsOf(layout, state).length === 0) return sections;
-  const technical = sections.indexOf("technical");
-  if (technical === -1) return [...sections, "actions"];
-  return [...sections.slice(0, technical), "actions", ...sections.slice(technical)];
 };
 
 const layoutFactsOf = (
@@ -394,6 +358,6 @@ export const inspectorLayoutOf = (input: InspectorLayoutInput): InspectorLayout 
   return {
     layout: facts.layout,
     state,
-    sections: withActions(kept, facts.layout, state),
+    sections: kept,
   };
 };

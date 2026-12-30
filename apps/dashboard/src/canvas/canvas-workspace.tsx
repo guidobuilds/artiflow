@@ -41,9 +41,10 @@ import {
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 import { interactionHeldOn } from "./artboard-interaction.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
-import { frameIsLocked, layerRows, locateNode } from "./scene-api.ts";
-import { nodesEditControlOf } from "./canvas-lock.ts";
+import { frameCarriesInlineArtboard, frameIsLocked, layerRows, locateNode } from "./scene-api.ts";
+import { ARTBOARD_LOCKED_REASON, nodesEditControlOf } from "./canvas-lock.ts";
 import {
+  htmlLayoutOf,
   inspectorUnavailableReasonOf,
   type InspectorLoadStatus,
   type InspectorSelection,
@@ -75,7 +76,10 @@ import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { PropertiesPanel } from "./inspector/PropertiesPanel.tsx";
 import { PropertiesToggle } from "./chrome/PropertiesToggle.tsx";
 import { propertiesTargetExists, propertiesTargetOf, propertiesVisibilityOf } from "./properties-target.ts";
-import { interiorSnapshotNodeAt } from "./interior-selection.ts";
+import { interiorElementHasTextOf, interiorParentSelectionOf, interiorSnapshotNodeAt } from "./interior-selection.ts";
+import { ARTBOARD_HEADER_SCREEN_PX, selectionBarRectOf } from "./selection-rect.ts";
+import { CanvasSelectionBar } from "./stage/CanvasSelectionBar.tsx";
+import type { SelectionBarHandlers } from "./stage/SelectionBar.tsx";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
@@ -274,8 +278,6 @@ export function CanvasWorkspace({
     toggle,
     add,
     removeSelected,
-    bringSelectedToFront,
-    sendSelectedToBack,
     showFrame,
   } = navigation;
   const {
@@ -858,6 +860,43 @@ export function CanvasWorkspace({
     onExport: (request) => runInteriorExport.runInteriorExport(request),
   });
   const arrangeControl = canvasArrangeOf(topControls.arrange, controls.editLocked);
+  const barSelection = selectionBarRectOf({
+    target: propertiesTarget,
+    scene,
+    selected,
+    placementOf,
+    origin: layout.origin,
+    interiorSelection: interior.interiorSelection,
+  });
+  const barHeader =
+    propertiesTarget.kind === "artboard" && frameCarriesInlineArtboard(propertiesTarget.frame)
+      ? ARTBOARD_HEADER_SCREEN_PX
+      : 0;
+  const barElementNode =
+    propertiesTarget.kind === "element"
+      ? interiorSnapshotNodeAt(interior.interiorSnapshot, propertiesTarget.nodeId)
+      : null;
+  const barHasText = interiorElementHasTextOf(barElementNode);
+  const barCanInsert =
+    interior.interiorSelection === null ||
+    htmlLayoutOf(interior.interiorSnapshot, interior.interiorSelection.hit.id) !== "H7";
+  const barHasParent =
+    propertiesTarget.kind === "element" &&
+    interior.interiorSelection !== null &&
+    interiorParentSelectionOf(interior.interiorSnapshot, interior.interiorSelection) !== null;
+  const selectionHandlers: SelectionBarHandlers = {
+    onEditText: () => {
+      if (interior.interiorSelection !== null) interior.beginTextEdit(interior.interiorSelection.hit);
+    },
+    onInsert: (kind) => edits?.applyInteriorInsert(kind),
+    onStructure: (op) => edits?.applyInteriorStructure(op),
+    onSelectParent: () => edits?.selectInteriorParent(),
+    onToggleProperties: toggleProperties,
+    onBringToFront: navigation.bringSelectedToFront,
+    onSendToBack: navigation.sendSelectedToBack,
+    onDelete: removeFromProperties,
+    onFocusStage: focusCanvas,
+  };
   const statusReservations = (agent?.reservations ?? []).filter(
     (reservation) => reservation.announcement === undefined,
   );
@@ -955,15 +994,11 @@ export function CanvasWorkspace({
         locked={inspectorLocked}
         load={inspectorLoad}
         scene={scene}
-        removeSelected={removeFromProperties}
-        bringToFront={bringSelectedToFront}
-        sendToBack={sendSelectedToBack}
         interior={interior}
         edits={edits}
         commands={commands}
         arrange={arrangeControl}
         runInteriorExport={runInteriorExport.runInteriorExport}
-        onPlay={enterPlay}
         editScene={editScene}
         liveScene={() => session.current?.state.scene ?? scene}
         elementSize={inspectorElementSize}
@@ -1009,6 +1044,29 @@ export function CanvasWorkspace({
         setInteriorSelection={interior.setInteriorSelection}
       />
     );
+  const selectionBar = designChrome ? (
+    <CanvasSelectionBar
+      target={propertiesTarget}
+      propertiesControl={properties.control}
+      propertiesVisible={properties.visible}
+      tool={shownTool}
+      canEdit={controls.elementBar}
+      arrange={nodesEditControlOf(arrangeControl, scene, inspectorNodeIds)}
+      writeReason={writeReason ?? (inspectorLocked ? ARTBOARD_LOCKED_REASON : null)}
+      busy={interior.interiorInsertPending}
+      canInsert={barCanInsert}
+      hasText={barHasText}
+      hasParent={barHasParent}
+      textEditing={interior.interiorText !== null}
+      artboardCommands={propertiesTarget.kind === "artboard" ? commands : null}
+      stage={stage}
+      selection={barSelection}
+      header={barHeader}
+      hidden={gestures.dragging || interior.interiorMoveOffset !== null}
+      controls={controls}
+      handlers={selectionHandlers}
+    />
+  ) : null;
   return (
     <SceneComments value={sceneComments}>
       <ArtifactFrame
@@ -1166,7 +1224,6 @@ export function CanvasWorkspace({
               artboardSelected={artboardSelected}
               interaction={interaction}
               readOnly={controls.editLocked}
-              writeReason={writeReason}
               onPresent={enterPlay}
               toggleInteraction={toggleInteraction}
               selectArtboard={selectArtboard}
@@ -1187,6 +1244,7 @@ export function CanvasWorkspace({
               liveFrameDigests={liveFrameDigests}
               agent={agent ?? null}
               onPreviewStatusChange={reportPreviewStatus}
+              selectionBar={selectionBar}
             />
             {barOverlayOpen && designChrome ? (
               <div

@@ -423,7 +423,8 @@ function App() {
               { style: { position: "fixed", left: "420px", top: "320px", zIndex: 10 } },
               createElement(InteriorTextToolbar, {
                 edit: interior.interiorText,
-                geometry: { left: 0, top: 0, anchor: "above", inverse: 1 },
+                stage: stageRef,
+                selection: { x: 0, y: 60, w: 200, h: 40 },
                 onFormat: () => {},
                 onStop: () => interior.stopInteriorText({ restoreFocus: true }),
               }),

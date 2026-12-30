@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { interiorElementHasTextOf, interiorOverlayOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
+import { interiorOverlayOf } from "../interior-selection.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -21,6 +21,7 @@ import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { artboardPreviewKeyOf } from "../artboard-preview.ts";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
+import { InteriorTextToolbar } from "../interior-text-toolbar.tsx";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
 import { interiorCommentPickingOf, interiorSnapshotMissingOf } from "../interior-comments.ts";
@@ -28,9 +29,7 @@ import { FrameScenePins } from "../scene-frame-pins.tsx";
 import { SceneCommentChrome } from "../scene-comment-chrome.tsx";
 import { useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
-import { ElementBar } from "./ElementBar.tsx";
 import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";
-import { ARTBOARD_LOCKED_REASON } from "../canvas-lock.ts";
 import {
   CANVAS_COMMENT_DRAFT_REASON,
   CANVAS_NOTHING_TO_SHOW_REASON,
@@ -80,7 +79,6 @@ export function CanvasStage({
   artboardSelected,
   interaction,
   readOnly,
-  writeReason,
   onPresent,
   toggleInteraction,
   selectArtboard,
@@ -101,6 +99,7 @@ export function CanvasStage({
   liveFrameDigests,
   agent = null,
   onPreviewStatusChange,
+  selectionBar = null,
 }: {
   stageRef?: React.RefObject<HTMLDivElement | null>;
   controls: CanvasControls;
@@ -119,7 +118,6 @@ export function CanvasStage({
   artboardSelected: string | null;
   interaction: ArtboardInteraction | null;
   readOnly: boolean;
-  writeReason?: string | null;
   onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
   selectArtboard: (id: string) => void;
@@ -144,20 +142,16 @@ export function CanvasStage({
     key: string | null,
     html: string | null,
   ) => void;
+  selectionBar?: React.ReactNode;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
-    textGeometry = null,
     textOutline = null,
     interiorGeometry = null,
     interiorUnit = 1,
     interiorSelectedBox = null,
     interiorFocusBox = null,
     textEditingHere = false,
-    interiorParent = null,
-    selectInteriorParent = noop,
-    applyInteriorInsert = noop,
-    applyInteriorStructure = noop,
   } = editSource;
   const readOnlyOverlay = edits === undefined;
   const readSelectedBox =
@@ -207,9 +201,7 @@ export function CanvasStage({
     pendingTextStopFrames,
     onInteriorReply,
     interiorMoveOffset,
-    interiorInsertPending,
     interiorSnapshot,
-    beginTextEdit,
   } = interior;
   const selectionFrameId = overlaySelectedBox?.frameId ?? artboardFrame?.id ?? null;
   const selectionLocked =
@@ -217,6 +209,16 @@ export function CanvasStage({
   const held = usePointerHold();
   const scenePins = useScenePins();
   const commentSerial = useRef(0);
+  const localStageRef = useRef<HTMLDivElement | null>(null);
+  const stageElementRef = stageRef ?? localStageRef;
+  const textBarSelection =
+    textEditingHere && textOutline !== null && interiorText !== null && controls.textBar
+      ? (() => {
+          const at = placementOf(interiorText.frameId);
+          const box = interiorText.hit.box;
+          return { x: at.x + box.x, y: at.y + box.y, w: box.width, h: box.height };
+        })()
+      : null;
   const [commentRequest, setCommentRequest] = useState<InteriorCommentRequest | null>(null);
   const canCreateComments = scenePins?.permission.create === true;
   const commentPicking = interiorCommentPickingOf({
@@ -334,7 +336,7 @@ export function CanvasStage({
       : { ...agent, reservations: announcementReservations };
   return (
     <div
-      ref={stageRef}
+      ref={stageElementRef}
       className="canvas-stage"
       tabIndex={-1}
       data-tool={tool}
@@ -349,6 +351,16 @@ export function CanvasStage({
       onPointerUp={onStagePointerUp}
       onPointerCancel={onStagePointerCancel}
     >
+      {selectionBar}
+      {textBarSelection !== null && interiorText !== null ? (
+        <InteriorTextToolbar
+          edit={interiorText}
+          stage={stageElementRef}
+          selection={textBarSelection}
+          onFormat={applyTextFormat}
+          onStop={stopTextEdit}
+        />
+      ) : null}
       {hasSurface ? (
         <div
           className="canvas-surface"
@@ -471,15 +483,8 @@ export function CanvasStage({
               </div>
             );
           })}
-          {textGeometry === null || textOutline === null || interiorText === null || !controls.textBar ? null : (
-            <TextEditOverlay
-              frameId={artboardFrame?.id}
-              edit={interiorText}
-              geometry={textGeometry}
-              outline={textOutline}
-              onFormat={applyTextFormat}
-              onStop={stopTextEdit}
-            />
+          {textOutline === null || interiorText === null || !controls.textBar ? null : (
+            <TextEditOverlay frameId={artboardFrame?.id} edit={interiorText} outline={textOutline} />
           )}
           {announcementAgent === null ? null : (
             <AgentReservations
@@ -515,28 +520,7 @@ export function CanvasStage({
               focusBox={overlayFocusBox}
               moveOffset={interiorMoveOffset}
               showHandles={overlaySelectedBox !== null && !textEditingHere && !selectionLocked}
-            >
-              {overlaySelectedBox === null || textEditingHere || !controls.elementBar ? null : (
-                <ElementBar
-                  controls={controls}
-                  tag={overlaySelectedBox.hit.tag}
-                  left={overlayGeometry.quickBar.left}
-                  top={overlayGeometry.quickBar.top}
-                  anchor={overlayGeometry.quickBar.anchor}
-                  inverse={1 / interiorUnit}
-                  busy={interiorInsertPending}
-                  writeReason={frameIsLocked(artboardFrame) ? ARTBOARD_LOCKED_REASON : (writeReason ?? null)}
-                  canSelectParent={interiorParent !== null}
-                  canEditText={interiorElementHasTextOf(
-                    interiorSnapshotNodeAt(interiorSnapshot, overlaySelectedBox.hit.id),
-                  )}
-                  onSelectParent={selectInteriorParent}
-                  onEditText={() => beginTextEdit(overlaySelectedBox.hit)}
-                  onInsert={applyInteriorInsert}
-                  onStructure={applyInteriorStructure}
-                />
-              )}
-            </SelectionOverlay>
+            />
           )}
         </div>
       ) : (

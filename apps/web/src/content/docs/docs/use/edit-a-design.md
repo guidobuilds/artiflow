@@ -39,36 +39,43 @@ moving through the list with the keyboard.
 ## Change something
 
 1. Click a screen name to select the screen, then click inside it to select an element.
-2. Choose **Properties** at the top right of the canvas, or press I, to see its settings. Change what
-   you need in the sections that apply, such as **Content**, **Typography**, **Size**,
-   **Position and size**, **Layout**, **Padding**, **Appearance**, **Stroke**, **Arrange** or
+2. When you select a screen, an element or several items, a bar of actions appears next to the
+   selection. Use it to edit text (Enter), insert a piece, duplicate (Ctrl or Cmd + D), select the
+   parent, delete (Del), lock or move a screen, copy its link, download it as a PNG, or bring items to
+   the front or send them to the back. Choose **More** when an action does not fit on a narrow screen.
+3. Choose **Properties** at the top right of the canvas, or press I, to see the settings of what you
+   selected. Change what you need in the sections that apply, such as **Content**, **Typography**,
+   **Size**, **Position and size**, **Layout**, **Padding**, **Appearance**, **Stroke**, **Arrange** or
    **Export**.
-3. To retype text where it sits, double-click it. A small bar lets you change weight, color, links,
-   lists and alignment.
-4. Use the bar next to the selection to insert a piece, duplicate it or delete it.
+4. To retype text where it sits, double-click it. A bar lets you change style, bold, italic, color,
+   links, alignment, lists and **Done**; on a narrow screen some actions move to **More**.
 
-**Properties** stays open and follows what you select until you close it. It is closed each time you
-open a Design. A value you typed is saved on the element where you typed it, even if you select
-something else before pressing Enter. If someone deletes that element while your change is being saved,
-the change is dropped and a message tells you.
+**Properties** opens only when you ask for it. It never opens by itself when you select something, and
+it starts closed each time you open a Design. Once open, it follows what you select until you close it.
+A value you typed is saved on the element where you typed it, even if you select something else before
+pressing Enter. If someone deletes that element while your change is being saved, the change is
+dropped and a message tells you.
 
 Your changes save and publish on their own. Open the status button in the top bar to check. If it
 reads **Saved and published**, everyone with access sees your version. If it reads **Couldn't save**,
 your change is still there: choose **Try again**.
 
 The tool bar at the bottom also has **Undo**, **Redo**, **Artboard**, **Note**, **Pencil**, **Text**,
-**Rectangle** and **Add comment**. See [Keyboard shortcuts](/docs/use/shortcuts/).
+**Rectangle** and **Add comment**. **Undo** brings back a deleted element; it does not undo inserting,
+duplicating or moving an element. When the editor loads a version that somebody else saved, it clears the
+**Undo** and **Redo** history. If you press **Undo** before that version loads, you may see a message that
+the artboard changed and the step could not be undone. See [Keyboard shortcuts](/docs/use/shortcuts/).
 
 ## What Properties shows
 
 | What you select          | What Properties shows                                                                                                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An artboard              | **Size** and **Arrange**. A screen also shows **Export** and **Actions** such as **Copy link** and **Play**.                                                                    |
-| A rectangle              | **Position and size**, **Appearance** and **Actions**.                                                                                                                          |
-| Text or a note           | **Content**, **Typography**, **Position and size** and **Actions**. A note also shows **Annotation**.                                                                           |
-| An image                 | **Image**, **Position and size** and **Actions**.                                                                                                                               |
-| A line                   | **Stroke**, **Position and size** and **Actions**.                                                                                                                              |
-| Several objects          | The settings they share when they are the same type, or **Summary** when they have nothing in common, and **Actions** to reorder or delete them.                                |
+| An artboard              | **Size** and **Arrange**. A screen also shows **Export**.                                                                                                                       |
+| A rectangle              | **Position and size** and **Appearance**.                                                                                                                                       |
+| Text or a note           | **Content**, **Typography** and **Position and size**. A note also shows **Annotation**.                                                                                        |
+| An image                 | **Image** and **Position and size**.                                                                                                                                            |
+| A line                   | **Stroke** and **Position and size**.                                                                                                                                           |
+| Several objects          | The settings they share when they are the same type, or **Summary** when they have nothing in common. Reorder or delete them from the bar next to the selection.                |
 | An element of a screen   | The sections that apply, such as **Content**, **Typography**, **Size**, **Layout**, **Padding**, **Appearance**, **Export** and **Technical details**.                          |
 | A form field             | **Size**, **Padding**, **Appearance**, **Export** and **Technical details**.                                                                                                    |
 | Part of a vector graphic | **Size**, **Explanation** and **Technical details**. Properties calls it **Vector part** and says which graphic it belongs to. Use **Explanation** to select the whole graphic. |
