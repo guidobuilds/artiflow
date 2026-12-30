@@ -280,17 +280,23 @@ export class SceneAutosave {
     if (this.state.publish !== "failed") return;
     void this.flush(true);
   }
-  adoptSeq(seq: number) {
+  private raiseBase(seq: number, seenSeq: number) {
     if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
     if (this.state.status === "conflict" || this.state.status === "readonly") return;
+    this.publish({
+      seq,
+      seenSeq,
+      headSeq: Math.max(seq, this.state.headSeq),
+      ...(this.state.publish === "failed" ? {} : { publish: publishStateOf(seq, this.state.publishedSeq) }),
+    });
+  }
+  raiseWriteBase(seq: number) {
+    this.raiseBase(seq, this.state.seenSeq);
+  }
+  adoptSeq(seq: number) {
     const next = seq;
     const seenSeq = next === this.state.seenSeq + 1 ? next : this.state.seenSeq;
-    this.publish({
-      seq: next,
-      seenSeq,
-      headSeq: Math.max(next, this.state.headSeq),
-      ...(this.state.publish === "failed" ? {} : { publish: publishStateOf(next, this.state.publishedSeq) }),
-    });
+    this.raiseBase(seq, seenSeq);
   }
   reject(code: string) {
     clearTimeout(this.timer);

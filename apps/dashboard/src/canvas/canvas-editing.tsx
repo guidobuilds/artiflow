@@ -481,7 +481,7 @@ export function EditingCanvas({
   const reload = async () => {
     const controller = session.current;
     if (controller === null || busy) return;
-    const pending = controller.state.dirty || writes.holdsEdits;
+    const pending = controller.state.dirty || writes.holdsEditsNow();
     await discardToServer(pending ? "Load the server version and discard the changes kept in this tab?" : null);
   };
   const loadFromServer = () => {
@@ -603,7 +603,7 @@ export function EditingCanvas({
       return;
     }
     removalDraft.current = newest;
-    session.current?.adoptSeq(newest.seq);
+    session.current?.raiseWriteBase(newest.seq);
     setCatchingUp(true);
   };
   const fetchCatchUp = useRef<() => Promise<void>>(async () => {});
@@ -706,7 +706,7 @@ export function EditingCanvas({
     });
     if (verdict.kind !== "absorb") return false;
     const tries = agentDraft.current?.draft === draft ? agentDraft.current.tries + 1 : 0;
-    if (controller.settledBase === null || writes.holdsEdits || stageBusy()) {
+    if (controller.settledBase === null || writes.holdsEditsNow() || stageBusy()) {
       if (tries >= AGENT_ABSORB_TRIES) {
         agentDraft.current = null;
         return false;
@@ -738,7 +738,7 @@ export function EditingCanvas({
     void resolveReconnect({
       channels: {
         scene: controller,
-        interiorPending: () => writes.holdsEdits,
+        interiorPending: writes.holdsEditsNow,
         interiorResolve: writes.resolvePending,
       },
       answer: next,

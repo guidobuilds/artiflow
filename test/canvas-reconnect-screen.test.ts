@@ -6,10 +6,30 @@ import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { resolveReconnect } from "../apps/dashboard/src/canvas/scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "../apps/dashboard/src/canvas/scene-reconcile.ts";
 import { releaseCanvas } from "../apps/dashboard/src/canvas/canvas-retention.ts";
+import { interiorChannel, releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
 import { retryInteriorWrite, type InteriorWriteTransport } from "../apps/dashboard/src/canvas/interior-write.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import { DIGEST, TAB, draft, failure, flush, saved, scene, textBatch } from "./helpers/reconnect-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
+
+await import("./helpers/register-hook-runtime.ts");
+
+type Runtime = {
+  readonly mount: (component: (props: never) => unknown, props: unknown) => unknown;
+  readonly unmount: () => void;
+  props: unknown;
+  value: unknown;
+};
+
+const RUNTIME = new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href;
+const { canvasHookRuntime } = (await import(RUNTIME)) as { canvasHookRuntime: Runtime };
+const WRITES = new URL("../apps/dashboard/src/canvas/hooks/useInteriorWrites.ts", import.meta.url).href;
+const { useInteriorWrites } = (await import(WRITES)) as {
+  useInteriorWrites: (input: unknown) => {
+    readonly holdsEdits: boolean;
+    readonly holdsEditsNow: () => boolean;
+  };
+};
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -243,7 +263,7 @@ test("the screen keeps a remote head waiting while an interior draft is held, th
   assert.match(catchUp, /newestRemoteDraft\(removalDraft\.current, document\)/);
   assert.match(catchUp, /if \(newest\.seq >= seq && settledForServer\(\)\) \{[\s\S]*?adoptRemote\(newest\)/);
   assert.match(catchUp, /removalDraft\.current = newest;[\s\S]*?setCatchingUp\(true\);/);
-  assert.match(catchUp, /session\.current\?\.adoptSeq\(newest\.seq\)/);
+  assert.match(catchUp, /session\.current\?\.raiseWriteBase\(newest\.seq\)/);
 });
 
 test("two remote versions while a draft is held keep the waiting draft with the highest sequence", () => {
@@ -299,4 +319,61 @@ test("no draft still adopts a newer head at once", () => {
     /if \(removalDraft\.current === null && !holdsInteriorEdits\(\)\) adoptRemote\(decision\.draft\);/,
     "a clean tab with no open draft adopts the newest head immediately",
   );
+});
+
+test("the screen asks the live artboard queue after the receipt settles", async () => {
+  const page = canvasEditorSource();
+  assert.match(page, /interiorPending: writes\.holdsEditsNow\b/, "the screen passes the live check");
+  assert.doesNotMatch(
+    page,
+    /interiorPending: \(\) => writes\.holdsEdits\b/,
+    "the screen does not pass the value of one render",
+  );
+  const channel = interiorChannel(TAB);
+  channel.batches = [textBatch()];
+  const { writer } = sceneWriter(() => ({ ok: true, value: saved() }));
+  const MountWrites = (given: { readonly session: { readonly current: SceneAutosave | null } }) =>
+    useInteriorWrites({ artifactId: TAB, frame: null, session: given.session });
+  try {
+    canvasHookRuntime.mount(MountWrites as never, { session: { current: writer } });
+    const writes = () =>
+      canvasHookRuntime.value as {
+        readonly holdsEdits: boolean;
+        readonly holdsEditsNow: () => boolean;
+      };
+    assert.equal(writes().holdsEdits, true, "the render sees the pending edit");
+    assert.equal(writes().holdsEditsNow(), true, "the live check sees the pending edit");
+    const decision = await resolveReconnect({
+      channels: {
+        scene: writer,
+        interiorPending: writes().holdsEditsNow,
+        interiorResolve: async () => {
+          channel.batches = [];
+          return "settled";
+        },
+      },
+      answer: advanced,
+    });
+    assert.equal(writes().holdsEdits, true, "the render value is still the old one");
+    assert.equal(writes().holdsEditsNow(), false, "the live check sees the settled receipt");
+    assert.equal(decision.kind, "adopt", "the first read with both changes is adopted after the receipt settles");
+    channel.batches = [textBatch({ opId: "op-text-2" })];
+    const second = await resolveReconnect({
+      channels: {
+        scene: writer,
+        interiorPending: writes().holdsEditsNow,
+        interiorResolve: async () => {
+          channel.batches = [textBatch({ opId: "op-text-3" })];
+          return "settled";
+        },
+      },
+      answer: advanced,
+    });
+    assert.equal(second.kind, "decide", "a second own edit that is still pending keeps the decision");
+  } finally {
+    canvasHookRuntime.unmount();
+    channel.batches = [];
+    releaseInteriorChannel(TAB);
+    writer.dispose();
+  }
 });

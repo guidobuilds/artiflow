@@ -41,6 +41,7 @@ import {
   type SurfaceLayout,
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
+import { createSceneSaver } from "../apps/dashboard/src/canvas/scene-html-sync.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import {
   SCENE_FORMAT_VERSION,
@@ -1272,6 +1273,97 @@ test("replace and absorb set the seen version to the document they take", () => 
     assert.equal(session.absorb(absorbed, absorbed.scene), true);
     assert.equal(session.state.seq, 12);
     assert.equal(session.state.seenSeq, 12);
+  } finally {
+    session.dispose();
+  }
+});
+
+test("raiseWriteBase moves the write base and leaves the seen version alone", () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    assert.equal(session.state.seenSeq, 4, "the seen version starts at the document");
+    session.raiseWriteBase(5);
+    assert.equal(session.state.seq, 5, "a remote version that is next moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a remote version that is next is not marked seen");
+    session.raiseWriteBase(7);
+    assert.equal(session.state.seq, 7, "a remote version over a gap moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a remote version over a gap does not move the seen version");
+    session.raiseWriteBase(6);
+    session.raiseWriteBase(7);
+    session.raiseWriteBase(3);
+    assert.equal(session.state.seq, 7, "an older or equal sequence does not move the write base");
+    assert.equal(session.state.seenSeq, 4, "an older or equal sequence does not move the seen version");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("raiseWriteBase leaves a conflicting or read-only writer where it is", () => {
+  const conflicting = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  const readOnly = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    conflicting.reject("concurrent_edit");
+    conflicting.raiseWriteBase(5);
+    assert.deepEqual(
+      [conflicting.state.status, conflicting.state.seq, conflicting.state.seenSeq],
+      ["conflict", 4, 4],
+      "a conflicting writer keeps the position the person has to reconcile",
+    );
+    readOnly.withdraw("forbidden");
+    readOnly.raiseWriteBase(5);
+    assert.deepEqual(
+      [readOnly.state.status, readOnly.state.seq, readOnly.state.seenSeq],
+      ["readonly", 4, 4],
+      "a read-only writer does not take a remote version",
+    );
+  } finally {
+    conflicting.dispose();
+    readOnly.dispose();
+  }
+});
+
+test("the scene saver sees the gap that raiseWriteBase leaves behind", async () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  let saves = 0;
+  const saver = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => session.state.seenSeq,
+    savedBase: () => session.savedBase,
+    read: async () => ({
+      ok: true as const,
+      value: { ...draft(), seq: 5, scene: { ...scene(), nodes: [textNode("note-2", 280, 520)] } },
+    }),
+    save: async () => {
+      saves += 1;
+      return { ok: true as const, value: saved };
+    },
+  });
+  try {
+    session.raiseWriteBase(5);
+    const result = await saver(scene(), session.state.seq, "save-1");
+    assert.equal(result.ok, false);
+    assert.equal(result.ok ? "" : result.code, "concurrent_edit", "the save sees the unseen version");
+    assert.equal(saves, 0, "the conflicting save is not sent");
   } finally {
     session.dispose();
   }

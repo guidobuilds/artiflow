@@ -873,7 +873,8 @@ export function useInteriorWrites({
             keepSource(outcome.htmlDigest, legacy);
         }
         remember(batch.frameId, batch.from, outcome.htmlDigest);
-        session.current?.adoptSeq(outcome.seq);
+        if (outcome.status === "written") session.current?.adoptSeq(outcome.seq);
+        else session.current?.raiseWriteBase(outcome.seq);
         channel.failed = null;
         channel.notice = null;
         publishNotice(null);
@@ -1283,6 +1284,11 @@ export function useInteriorWrites({
       channel.lineage.clear();
       for (const frame of frames) channel.frameEpochs.set(frame, lineageEpochOf(channel, frame) + 1);
     },
+    [channel],
+  );
+
+  const holdsEditsNow = useCallback(
+    (): boolean => interiorChannelHoldsEdits(channel) || waiting.current.length > 0,
     [channel],
   );
 
@@ -1912,6 +1918,7 @@ export function useInteriorWrites({
     written,
     suppressed,
     holdsEdits: interiorChannelHoldsEdits(channel) || waiting.current.length > 0,
+    holdsEditsNow,
     paused: channel.paused,
     enqueue,
     retry,
