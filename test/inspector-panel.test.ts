@@ -762,7 +762,7 @@ test("unavailable explains timeout, size limit or deleted and offers the right b
   assert.equal(deleted.includes(">Try again<"), false);
 });
 
-test("old version shows its notice and keeps values and available commands", () => {
+test("old version shows its notice, read-only Arrange values and available commands", () => {
   const selection: InspectorSelection = { kind: "artboard", frame: htmlFrame };
   const html = renderPanel(selection, {
     oldVersion: true,
@@ -773,10 +773,30 @@ test("old version shows its notice and keeps values and available commands", () 
   });
   assert.match(html, /You’re viewing an old version\./);
   assert.match(html, />Go to current version</);
-  assert.equal(tagBefore(html, 'aria-label="Page"', "button").includes("disabled"), true);
-  assert.match(tagBefore(html, 'role="switch"', "button"), /disabled/);
+  assert.match(html, />Arrange</);
+  assert.match(html, />Page</);
+  assert.match(html, />Page 1</);
+  assert.match(html, />Lock artboard</);
+  assert.match(html, />Not locked</);
+  assert.equal(hasLabel(html, "Page"), false, "an old version has no page select");
+  assert.equal(html.includes('role="switch"'), false, "an old version has no lock switch");
+  assert.equal(html.includes('role="combobox"'), false);
+  assert.equal(/<input|<textarea|<select/.test(html), false, "an old version has no edit field");
   assert.equal(tagBefore(html, "Download PNG", "button").includes("aria-disabled"), false);
   assert.equal(tagBefore(html, "Play", "button").includes("aria-disabled"), false);
+});
+
+test("old version native objects show no edit controls and hide order and delete", () => {
+  const html = renderPanel({ kind: "nodes", nodes: [rectA as SceneCanvasNode] }, { oldVersion: true });
+  assert.match(html, /You’re viewing an old version\./);
+  assert.match(html, />Go to current version</);
+  assert.match(html, />Read only</);
+  assert.equal(html.includes('role="group" aria-label="Actions"') || html.includes(">Actions<"), false);
+  assert.equal(hasLabel(html, "Bring to front"), false);
+  assert.equal(hasLabel(html, "Send to back"), false);
+  assert.equal(hasLabel(html, "Delete"), false);
+  assert.equal(/<input|<textarea|<select/.test(html), false);
+  assert.match(html, />#ff0000</);
 });
 
 test("locked shows the notice and Unlock artboard for editors, and blocks actions", () => {

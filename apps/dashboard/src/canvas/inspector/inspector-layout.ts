@@ -237,7 +237,7 @@ export const inspectorActionsOf = (
   state: InspectorState = "ready",
 ): readonly InspectorActionId[] => {
   const actions = ACTIONS_BY_LAYOUT[layout] ?? [];
-  if (state !== "read-only") return actions;
+  if (state !== "read-only" && state !== "old-version") return actions;
   return actions.filter((action) => action !== "order" && action !== "delete");
 };
 

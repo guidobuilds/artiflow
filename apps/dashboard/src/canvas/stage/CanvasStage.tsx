@@ -211,6 +211,9 @@ export function CanvasStage({
     interiorSnapshot,
     beginTextEdit,
   } = interior;
+  const selectionFrameId = overlaySelectedBox?.frameId ?? artboardFrame?.id ?? null;
+  const selectionLocked =
+    selectionFrameId !== null && frames.some((entry) => entry.id === selectionFrameId && frameIsLocked(entry));
   const held = usePointerHold();
   const scenePins = useScenePins();
   const commentSerial = useRef(0);
@@ -511,7 +514,7 @@ export function CanvasStage({
               selectedBox={overlaySelectedBox}
               focusBox={overlayFocusBox}
               moveOffset={interiorMoveOffset}
-              showHandles={overlaySelectedBox !== null && !textEditingHere}
+              showHandles={overlaySelectedBox !== null && !textEditingHere && !selectionLocked}
             >
               {overlaySelectedBox === null || textEditingHere || !controls.elementBar ? null : (
                 <ElementBar

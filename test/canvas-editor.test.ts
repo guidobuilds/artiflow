@@ -1377,8 +1377,8 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   assert.ok(startDrag, "the node pointer path is still one function");
   assert.match(
     startDrag,
-    /if \(readOnly \|\| event\.button !== 0\) return;/,
-    "a read-only canvas and a non-left button still end the gesture before anything else",
+    /if \(readOnly \|\| !allowEdits\) \{[\s\S]*?if \(event\.button === 1 \|\| \(event\.button === 0 && spaceHeld\.current\)\) return;[\s\S]*?event\.stopPropagation\(\);/,
+    "a read-only press still selects the node while middle and space presses pan first",
   );
   assert.match(startDrag, /event\.stopPropagation\(\);/, "a node press never reaches the stage marquee");
   const shiftBranch = /if \(event\.shiftKey\) \{[\s\S]*?\}/.exec(startDrag)?.[0];

@@ -1149,14 +1149,15 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
 
   const old = inspectorOf(BLOCKED_OLD, ENABLED, false, true);
   assert.match(old, />Page</);
-  const pageSelect = tagBefore(old, 'aria-label="Page"', "button");
-  assert.match(pageSelect, /role="combobox"/);
-  assert.match(pageSelect, /\sdisabled(?:\s|=|>)/, "the page field is disabled for an old version");
-  const lock = tagBefore(old, 'role="switch"', "button");
-  assert.match(lock, /\sdisabled(?:\s|=|>)/, "Lock artboard is disabled while blocked");
+  assert.match(old, />Web</);
   assert.match(old, />Lock artboard</);
+  assert.match(old, />Not locked</);
+  assert.equal(old.includes('role="combobox"'), false, "an old version has no page select");
+  assert.equal(old.includes('role="switch"'), false, "an old version has no lock switch");
+  assert.equal(old.includes("<input"), false, "an old version has no edit field");
   assert.equal(old.includes(OLD_VERSION_REASON), true);
   assert.equal(old.includes("You’re viewing an old version."), true);
+  assert.equal(old.includes(">Go to current version<"), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
   const play = tagBefore(old, "Play", "button");
@@ -2078,10 +2079,24 @@ type HarnessPage = {
   readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
   readonly getByText: (text: string) => HarnessLocator;
   readonly evaluate: <T, A = undefined>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
-  readonly mouse: { readonly click: (x: number, y: number) => Promise<void> };
-  readonly keyboard: { readonly press: (key: string) => Promise<void>; readonly type: (text: string) => Promise<void> };
+  readonly mouse: {
+    readonly click: (x: number, y: number, options?: Record<string, unknown>) => Promise<void>;
+    readonly move: (x: number, y: number) => Promise<void>;
+    readonly down: (options?: Record<string, unknown>) => Promise<void>;
+    readonly up: (options?: Record<string, unknown>) => Promise<void>;
+  };
+  readonly keyboard: {
+    readonly press: (key: string) => Promise<void>;
+    readonly type: (text: string) => Promise<void>;
+    readonly down: (key: string) => Promise<void>;
+    readonly up: (key: string) => Promise<void>;
+  };
+  readonly touchscreen: { readonly tap: (x: number, y: number) => Promise<void> };
 };
-type HarnessBrowser = { readonly newPage: () => Promise<HarnessPage>; readonly close: () => Promise<void> };
+type HarnessBrowser = {
+  readonly newPage: (options?: Record<string, unknown>) => Promise<HarnessPage>;
+  readonly close: () => Promise<void>;
+};
 
 let sharedHarness: Promise<{
   readonly browser: HarnessBrowser;
@@ -2347,6 +2362,7 @@ import { canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
 import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
+import { interiorOverlayOf } from "/src/canvas/interior-selection.ts";
 import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { commentsQuery } from "/src/query/comments.ts";
@@ -2357,12 +2373,15 @@ const htmlFor = (id) =>
   id === "board-1"
     ? '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board one</h1></body></html>'
     : '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board two</h1></body></html>';
-const frames = [
+const baseFrames = [
   { id: "board-1", name: "Board 1", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-1"), mode: "fixed" },
   { id: "board-2", name: "Board 2", x: 480, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-2"), mode: "fixed" },
 ];
-const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames, nodes: [] };
-const layout = surfaceLayout(frames, []);
+const interiorSelected = {
+  frameId: "board-1",
+  pageId: "page-1",
+  hit: { id: "0/1", tag: "h1", role: "text", text: "Board one", box: { x: 30, y: 25, width: 100, height: 20 }, styles: {}, inline: "", children: [] },
+};
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 queryClient.setQueryData(commentsQuery("artifact-1", "rev-1").queryKey, { ok: true, value: { canComment: true, comments: [] } });
 const nativeFetch = globalThis.fetch.bind(globalThis);
@@ -2394,6 +2413,10 @@ const runAct = async (fn) => {
 };
 function App() {
   const stage = useRef(null);
+  const [locked, setLocked] = useState(false);
+  const frames = useMemo(() => baseFrames.map((entry) => (entry.id === "board-1" ? { ...entry, locked } : entry)), [locked]);
+  const scene = useMemo(() => ({ formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames, nodes: [] }), [frames]);
+  const layout = useMemo(() => surfaceLayout(frames, []), [frames]);
   const [activeFrame, setActiveFrame] = useState("board-1");
   const [artboardSelected, setArtboardSelected] = useState("board-1");
   const [selected, setSelected] = useState([]);
@@ -2498,22 +2521,23 @@ function App() {
     setArtboardSelected(null);
     setInteraction({ frameId, pageId: "page-1" });
   };
-  const edits = useMemo(
-    () => ({
-      interiorSelectedBox: {
-        frameId: "board-1",
-        pageId: "page-1",
-        hit: { id: "0/1", tag: "h1", role: "text", text: "Board one", box: { x: 30, y: 25, width: 100, height: 20 }, styles: {}, inline: "", children: [] },
-      },
-      interiorUnit: 1,
-    }),
-    [],
-  );
+  const interiorGeometry = interiorOverlayOf({
+    box: interiorSelected.hit.box,
+    placement: placementOf("board-1"),
+    scale: 1,
+  });
+  const edits = {
+    interiorSelectedBox: interiorSelected,
+    interiorFocusBox: interiorSelected,
+    interiorGeometry,
+    interiorUnit: 1,
+  };
   globalThis.__stageApi = {
     state: () => ({
       activeFrame,
       artboardSelected,
       interaction,
+      locked,
       selecting: sceneComments.selecting,
       draft: sceneComments.draft !== null,
       interiorComposing: sceneComments.interiorComposing,
@@ -2521,6 +2545,7 @@ function App() {
       snapshotFrame: interior.interiorSnapshotFrame,
     }),
     calls: () => calls,
+    setFrameLocked: (next) => runAct(() => setLocked(next)),
   };
   return createElement(
     SceneComments,
@@ -2568,6 +2593,390 @@ const root = createRoot(document.getElementById("root"));
 root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(App)));
 `;
 
+const NATIVE_INSPECT_HARNESS_SOURCE = String.raw`
+import { act, createElement, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { frameNodesOf, surfaceLayout } from "@artiflow/domain/scene";
+import { ScenePinsSuppressed } from "/src/canvas/scene-comments.tsx";
+import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
+import { LayersPanel } from "/src/canvas/chrome/LayersPanel.tsx";
+import { PropertiesPanel } from "/src/canvas/inspector/PropertiesPanel.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
+import { propertiesTargetOf } from "/src/canvas/properties-target.ts";
+import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
+import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
+import { useNodeRenderers } from "/src/canvas/stage/useNodeRenderers.tsx";
+import { useArtboardCommands } from "/src/canvas/hooks/useArtboardCommands.ts";
+import { useArtboardSelection } from "/src/canvas/hooks/useArtboardSelection.ts";
+import { canvasArrangeOf, canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access.ts";
+import { layerRows, locateNode } from "/src/canvas/scene-api.ts";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+const mode = new URL(location.href).searchParams.get("mode") ?? "editor";
+const configs = {
+  editor: { access: "edit", readOnly: false, allowEdits: true, oldVersion: false, locked: false, role: "owner" },
+  lockedEditor: { access: "edit", readOnly: false, allowEdits: true, oldVersion: false, locked: true, role: "owner" },
+  reader: { access: "view", readOnly: true, allowEdits: false, oldVersion: false, locked: false, role: "reader" },
+  commenter: { access: "comment", readOnly: true, allowEdits: false, oldVersion: false, locked: false, role: "commenter" },
+  oldVersion: { access: "view", readOnly: true, allowEdits: false, oldVersion: true, locked: false, role: "owner" },
+};
+const config = configs[mode] ?? configs.editor;
+const calls = { updates: 0, commits: 0, edits: 0, lockedAttempts: 0, pans: 0, current: 0, selects: [] };
+const frameBase = {
+  id: "frame-1",
+  name: "Frame",
+  x: 0,
+  y: 0,
+  w: 320,
+  h: 240,
+  page: "page-1",
+  nodes: [
+    { id: "rect-1", type: "rect", x: 10, y: 10, w: 60, h: 40, fill: "#ff0000", radius: 2 },
+    { id: "rect-2", type: "rect", x: 90, y: 10, w: 60, h: 40, fill: "#00ff00", radius: 6 },
+    { id: "text-1", type: "text", x: 10, y: 70, w: 120, h: 30, text: "Hello" },
+    { id: "note-1", type: "text", x: 150, y: 70, w: 120, h: 30, text: "Note text", annotation: { kind: "note" } },
+    { id: "image-1", type: "image", x: 10, y: 110, w: 80, h: 50, assetId: "asset-1234567890" },
+    { id: "path-1", type: "path", x: 110, y: 110, w: 80, h: 50, d: "M0 0L10 10", stroke: "#123456", strokeWidth: 3 },
+  ],
+};
+const looseNodes = [
+  { id: "loose-rect", type: "rect", x: 40, y: 280, w: 60, h: 40, fill: "#3366ff" },
+  { id: "loose-note", type: "text", x: 140, y: 280, w: 120, h: 40, text: "Loose note", annotation: { kind: "note" } },
+];
+function App() {
+  const stage = useRef(null);
+  const panelRef = useRef(null);
+  const spaceHeld = useRef(false);
+  const [scene, setScene] = useState(() => ({
+    formatVersion: 2,
+    pages: [
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ],
+    frames: [{ ...frameBase, locked: config.locked }],
+    nodes: looseNodes,
+  }));
+  const [selected, setSelected] = useState([]);
+  const [artboardSelected, setArtboardSelected] = useState(null);
+  const [activeFrame, setActiveFrame] = useState("frame-1");
+  const [marquee, setMarquee] = useState(null);
+  const [interaction, setInteraction] = useState(null);
+  const [propertyEdits] = useState(createPropertyEdits);
+  const frame = scene.frames.find((entry) => entry.id === activeFrame) ?? scene.frames[0] ?? null;
+  const visibleNotes = scene.nodes ?? [];
+  const layout = useMemo(() => surfaceLayout(scene.frames, visibleNotes), [scene, visibleNotes]);
+  const placementOf = (id) => {
+    const placement = layout.placements.find((entry) => entry.frameId === id);
+    return placement === undefined ? { x: 0, y: 0 } : { x: placement.x, y: placement.y };
+  };
+  const interior = useInteriorSession({
+    interiorKey: null,
+    frame,
+    artboardView: { frameId: frame === null ? null : frame.id, pageId: "page-1" },
+    interaction,
+    writesSettled: true,
+  });
+  const controls = canvasControlsOf({ access: config.access, readOnly: config.readOnly });
+  const topControls = canvasTopControlsOf({
+    role: config.role,
+    agentWorking: false,
+    comparing: false,
+    oldVersion: config.oldVersion,
+    frames: scene.frames.length,
+    looseNodes: visibleNotes.length,
+    playable: false,
+    anchorable: true,
+  });
+  const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
+  const arrange = canvasArrangeOf(topControls.arrange, controls.editLocked);
+  const showFrame = (id) => setActiveFrame(id);
+  const selectArtboard = useArtboardSelection({
+    showFrame,
+    clearInteriorSelection: interior.clearInteriorSelection,
+    stopInteriorText: interior.stopInteriorText,
+    setArtboardSelected,
+    setInteraction,
+  });
+  const isSelected = (id) => selected.includes(id);
+  const toggle = (id) =>
+    setSelected((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  const selectedNode = selected.length === 1 ? (locateNode(scene, selected[0] ?? "")?.node ?? null) : null;
+  const update = () => {
+    calls.updates += 1;
+  };
+  const commitEdit = () => {
+    calls.commits += 1;
+  };
+  const endTextEdit = () => {};
+  const onLockedAttempt = () => {
+    calls.lockedAttempts += 1;
+  };
+  const freezeView = () => {};
+  const startPan = () => {
+    calls.pans += 1;
+  };
+  const gestures = useStageGestures({
+    stage,
+    scale: 1,
+    placementOf,
+    view: { x: 0, y: 0 },
+    layout,
+    visibleNotes,
+    frame,
+    readOnly: config.readOnly,
+    allowEdits: config.allowEdits,
+    sceneWrites,
+    endTextEdit,
+    isSelected,
+    selected,
+    setSelected,
+    session: { current: null },
+    scene,
+    update,
+    commitEdit,
+    spaceHeld,
+    startPan,
+    panDrag: { current: null },
+    onPanMove: () => {},
+    endPan: () => {},
+    setMarquee,
+    setArtboardSelected,
+    artboardSelected,
+    selectArtboard,
+    interaction,
+    setInteraction,
+    showFrame,
+    freezeView,
+    interior,
+    onLockedAttempt,
+  });
+  const { layerRow, nodeMarkup } = useNodeRenderers({
+    scene,
+    isSelected,
+    toggle,
+    setSelected,
+    selectedNode,
+    gestures,
+    controls,
+    layerDrag: false,
+    sceneWrites,
+    update,
+    session: { current: null },
+    trackTextEdit: () => {},
+    endTextEdit,
+    onLockedAttempt,
+  });
+  const target = propertiesTargetOf({
+    scene,
+    frames: scene.frames,
+    notes: visibleNotes,
+    selected,
+    element: null,
+    elementRead: "ready",
+    artboardSelected,
+    snapshot: null,
+    artboardName: null,
+  });
+  const inspectorNodes = selected.flatMap((id) => {
+    const located = locateNode(scene, id);
+    return located === null ? [] : [located.node];
+  });
+  const selection = inspectorNodes.length > 0
+    ? { kind: "nodes", nodes: inspectorNodes }
+    : target.kind === "artboard"
+      ? { kind: "artboard", frame: target.frame }
+      : { kind: "none" };
+  const lockedFrame = scene.frames.find((entry) =>
+    entry.locked === true &&
+    (artboardSelected === entry.id || selected.some((id) => frameNodesOf(entry).some((node) => node.id === id))),
+  ) ?? null;
+  const inspectorLocked = lockedFrame !== null;
+  const editScene = (next) => {
+    calls.edits += 1;
+    setScene(next);
+  };
+  const commandFrame = target.kind === "artboard" ? target.frame : lockedFrame;
+  const commands = useArtboardCommands({
+    frame: commandFrame,
+    access: config.access,
+    oldVersion: config.oldVersion,
+    editLocked: controls.editLocked,
+    pages: scene.pages ?? [],
+    pageId: commandFrame?.page ?? "page-1",
+    revisionId: null,
+    previews: {},
+    previewKey: null,
+    activeArtboardId: null,
+    snapshotReady: false,
+    exportState: { pending: false, notice: null, error: null },
+    onToggleLock: (frameId) => {
+      const current = scene.frames.find((entry) => entry.id === frameId);
+      if (current === undefined) return;
+      editScene({
+        ...scene,
+        frames: scene.frames.map((entry) => (entry.id === frameId ? { ...entry, locked: entry.locked !== true } : entry)),
+      });
+    },
+    onMoveToPage: () => {},
+    onExport: () => {},
+  });
+  const layerRowList = layerRows({ nodes: frame === null ? [] : frameNodesOf(frame) });
+  const looseRowList = layerRows({ nodes: visibleNotes });
+  globalThis.__inspectHarness = {
+    state: () => ({
+      selected: selected.slice(),
+      artboardSelected,
+      activeFrame,
+      locked: scene.frames[0]?.locked === true,
+      updates: calls.updates,
+      commits: calls.commits,
+      edits: calls.edits,
+      lockedAttempts: calls.lockedAttempts,
+      pans: calls.pans,
+      current: calls.current,
+      selects: calls.selects.slice(),
+    }),
+    setFrameLocked: (locked) =>
+      runAct(() =>
+        setScene((current) => ({
+          ...current,
+          frames: current.frames.map((entry) => (entry.id === "frame-1" ? { ...entry, locked } : entry)),
+        })),
+      ),
+    setSpaceHeld: (held) => {
+      spaceHeld.current = held;
+    },
+    clear: () =>
+      runAct(() => {
+        setSelected([]);
+        setArtboardSelected(null);
+      }),
+    resetCalls: () => {
+      calls.updates = 0;
+      calls.commits = 0;
+      calls.edits = 0;
+      calls.lockedAttempts = 0;
+      calls.pans = 0;
+      calls.current = 0;
+      calls.selects.splice(0);
+    },
+  };
+  return createElement(
+    ScenePinsSuppressed,
+    null,
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(CanvasStage, {
+        stageRef: stage,
+        controls,
+        topControls,
+        hasSurface: true,
+        tool: "select",
+        onTool: () => {},
+        view: { x: 0, y: 0 },
+        scale: 1,
+        guidesVisible: false,
+        scene,
+        layout,
+        frames: scene.frames,
+        placementOf,
+        frame,
+        artboardSelected,
+        interaction,
+        readOnly: config.readOnly,
+        writeReason: null,
+        onPresent: () => {},
+        toggleInteraction: () => {},
+        selectArtboard,
+        nodeMarkup,
+        artifactId: "artifact-1",
+        visibleNotes,
+        interior,
+        gestures,
+        edits: undefined,
+        systemSignature: "",
+        publishedArtboards: false,
+        publishedRevision: null,
+        agent: null,
+      }),
+      createElement(
+        "div",
+        { id: "layers-host" },
+        createElement(LayersPanel, {
+          layerDrag: false,
+          layerRowList,
+          looseRowList,
+          layerRow,
+          artboard:
+            frame === null
+              ? null
+              : {
+                  id: frame.id,
+                  name: frame.name,
+                  selected: artboardSelected === frame.id,
+                  onSelect: () => selectArtboard(frame.id),
+                },
+          interiorMoveRefusal: null,
+          interiorLayersShown: false,
+          interiorKey: null,
+          interiorSnapshot: null,
+          interiorSelection: null,
+          interiorView: { current: { frameId: null, pageId: null } },
+          requestInteriorMove: () => {},
+          setInteriorMoveRefusal: () => {},
+          setInteriorSelection: () => {},
+        }),
+      ),
+      createElement(
+        "div",
+        { id: "inspector-host" },
+        createElement(
+          PropertyEditsProvider,
+          { value: propertyEdits },
+          createElement(
+            PropertiesPanel,
+            { target, panelRef, onClose: () => {}, onLeave: () => {} },
+            createElement(InspectorPanel, {
+              selection,
+              scene,
+              access: config.access,
+              oldVersion: config.oldVersion,
+              locked: inspectorLocked,
+              load: { status: "ready" },
+              commands,
+              arrange,
+              editScene,
+              liveScene: () => scene,
+              onGoToCurrentVersion: () => {
+                calls.current += 1;
+              },
+              onTryAgain: () => {},
+              onSelectArtboard: () => {},
+              onPlay: () => {},
+              onBringToFront: () => {},
+              onSendToBack: () => {},
+              onDelete: () => {},
+              interior,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+await runAct(() => root.render(createElement(App)));
+`;
+
 const harnessOf = () => {
   if (sharedHarness !== null) return sharedHarness;
   sharedHarness = (async () => {
@@ -2578,6 +2987,7 @@ const harnessOf = () => {
         if (id === "/__canvas_card_harness__.ts") return "\0card-harness.ts";
         if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
+        if (id === "/__canvas_inspect_harness__.ts") return "\0inspect-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
         if (id === "/__canvas_inspector_harness__.ts") return "\0inspector-panel-harness.ts";
         if (id === "/__artboard_pick_helper__.ts") return "\0artboard-pick-helper.ts";
@@ -2589,6 +2999,7 @@ const harnessOf = () => {
         if (id === "\0card-harness.ts") return CARD_HARNESS_SOURCE;
         if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
+        if (id === "\0inspect-harness.ts") return NATIVE_INSPECT_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
         if (id === "\0inspector-panel-harness.ts") return INSPECTOR_PANEL_HARNESS_SOURCE;
         if (id === "\0artboard-pick-helper.ts") {
@@ -2649,6 +3060,7 @@ const harnessOf = () => {
             pathname !== "/__canvas_card_harness__" &&
             pathname !== "/__canvas_reading_harness__" &&
             pathname !== "/__canvas_stage_harness__" &&
+            pathname !== "/__canvas_inspect_harness__" &&
             pathname !== "/__canvas_style_harness__" &&
             pathname !== "/__canvas_inspector_harness__"
           )
@@ -2657,26 +3069,31 @@ const harnessOf = () => {
           const card = pathname === "/__canvas_card_harness__";
           const reading = pathname === "/__canvas_reading_harness__";
           const stageHarness = pathname === "/__canvas_stage_harness__";
+          const inspectHarness = pathname === "/__canvas_inspect_harness__";
           const styleHarness = pathname === "/__canvas_style_harness__";
           const inspectorHarness = pathname === "/__canvas_inspector_harness__";
           const style = reading
             ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
             : stageHarness
               ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
-              : styleHarness || inspectorHarness
-                ? "html,body{margin:0;padding:0}"
-                : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
+              : inspectHarness
+                ? "html,body{margin:0;padding:0}.canvas-stage{position:fixed;left:0;top:0;width:700px;height:620px;overflow:hidden;touch-action:none;user-select:none;background:#fff}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-frame{position:absolute;top:0;left:0;background:#fafafa}.canvas-node{position:absolute;box-sizing:border-box}.canvas-frame:not(.canvas-frame-active) .canvas-node{pointer-events:none}.canvas-node-selected{outline:1px solid #2563eb}#layers-host{position:fixed;left:700px;top:0;width:200px;height:620px;overflow:auto;background:#fff}#inspector-host{position:fixed;left:900px;top:0;width:300px;height:620px;overflow:auto;background:#fff}"
+                : styleHarness || inspectorHarness
+                  ? "html,body{margin:0;padding:0}"
+                  : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
           const script = card
             ? "/__canvas_card_harness__.ts"
             : reading
               ? "/__canvas_reading_harness__.ts"
               : stageHarness
                 ? "/__canvas_stage_harness__.ts"
-                : styleHarness
-                  ? "/__canvas_style_harness__.ts"
-                  : inspectorHarness
-                    ? "/__canvas_inspector_harness__.ts"
-                    : "/__canvas_harness__.ts";
+                : inspectHarness
+                  ? "/__canvas_inspect_harness__.ts"
+                  : styleHarness
+                    ? "/__canvas_style_harness__.ts"
+                    : inspectorHarness
+                      ? "/__canvas_inspector_harness__.ts"
+                      : "/__canvas_harness__.ts";
           const html =
             "<!doctype html><html><head><style>" +
             style +
@@ -2832,6 +3249,32 @@ const openStageHarness = async (run: (page: HarnessPage) => Promise<void>) => {
       () => page.evaluate(() => typeof (globalThis as unknown as { __stageApi?: unknown }).__stageApi === "object"),
       (ready) => ready,
       "the stage harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const openInspectHarness = async (
+  run: (page: HarnessPage) => Promise<void>,
+  options: { readonly mode?: string; readonly touch?: boolean } = {},
+) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage(options.touch === true ? { hasTouch: true } : undefined);
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_inspect_harness__?mode=${options.mode ?? "editor"}`);
+    await page.locator(".canvas-frame[data-frame-id='frame-1']").waitFor({ timeout: 90_000 });
+    await until(
+      () =>
+        page.evaluate(
+          () => typeof (globalThis as unknown as { __inspectHarness?: unknown }).__inspectHarness === "object",
+        ),
+      (ready) => ready,
+      "the inspect harness mounts",
     );
     await run(page);
   } finally {
@@ -5432,3 +5875,474 @@ testBrowser("a non-Design card keeps its previous iframe while uncached replacem
     );
   });
 });
+
+type InspectMode = "reader" | "commenter" | "oldVersion" | "lockedEditor" | "editor";
+
+type InspectLayout = "N1" | "N2" | "N3" | "N3a" | "N4" | "N5" | "N6" | "N7";
+
+type InspectState = {
+  readonly selected: readonly string[];
+  readonly artboardSelected: string | null;
+  readonly activeFrame: string | null;
+  readonly locked: boolean;
+  readonly updates: number;
+  readonly commits: number;
+  readonly edits: number;
+  readonly lockedAttempts: number;
+  readonly pans: number;
+  readonly current: number;
+  readonly selects: readonly string[];
+};
+
+type InspectControl = { readonly label: string; readonly disabled: boolean };
+
+type InspectPanel = {
+  readonly sections: readonly string[];
+  readonly text: string;
+  readonly inputs: readonly InspectControl[];
+  readonly switches: readonly InspectControl[];
+  readonly comboboxes: readonly InspectControl[];
+  readonly buttons: readonly InspectControl[];
+};
+
+const inspectState = (page: HarnessPage) =>
+  page.evaluate(() =>
+    (globalThis as unknown as { __inspectHarness: { state: () => InspectState } }).__inspectHarness.state(),
+  );
+
+const inspectCall = (page: HarnessPage, method: string, ...args: unknown[]) =>
+  page.evaluate(
+    (input: { readonly method: string; readonly args: readonly unknown[] }) => {
+      const api = (globalThis as unknown as { __inspectHarness: Record<string, (...values: unknown[]) => unknown> })
+        .__inspectHarness;
+      api[input.method]?.(...input.args);
+    },
+    { method, args },
+  );
+
+const inspectPanel = (page: HarnessPage) =>
+  page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (query: string) => {
+            readonly textContent: string | null;
+            querySelectorAll: (query: string) => ArrayLike<{
+              getAttribute: (name: string) => string | null;
+              hasAttribute: (name: string) => boolean;
+              textContent: string | null;
+            }>;
+          } | null;
+        };
+      }
+    ).document;
+    const panel = doc.querySelector("[data-artifact-floating-panel]");
+    if (panel === null) throw new Error("missing panel");
+    const disabledOf = (node: {
+      hasAttribute: (name: string) => boolean;
+      getAttribute: (name: string) => string | null;
+    }) => node.hasAttribute("disabled") || node.getAttribute("aria-disabled") === "true";
+    const controls = (query: string) =>
+      Array.from(panel.querySelectorAll(query)).map((node) => ({
+        label: node.getAttribute("aria-label") ?? (node.textContent ?? "").trim(),
+        disabled: disabledOf(node),
+      }));
+    return {
+      sections: Array.from(panel.querySelectorAll("[data-inspector-section]")).map(
+        (node) => node.getAttribute("data-inspector-section") ?? "",
+      ),
+      text: panel.textContent ?? "",
+      inputs: controls("input, textarea, select"),
+      switches: controls('[role="switch"]'),
+      comboboxes: controls('[role="combobox"]'),
+      buttons: controls("button"),
+    };
+  });
+
+const inspectBox = (page: HarnessPage, selector: string) =>
+  page.evaluate((query: string) => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (
+            q: string,
+          ) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null;
+        };
+      }
+    ).document;
+    const element = doc.querySelector(query);
+    if (element === null) throw new Error("missing " + query);
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  }, selector);
+
+const inspectClickFrame = async (page: HarnessPage) => {
+  const box = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+  await page.mouse.click(box.left + box.width - 20, box.top + box.height - 20);
+};
+
+const inspectClickNode = async (page: HarnessPage, id: string, options: { readonly shift?: boolean } = {}) => {
+  const box = await inspectBox(page, `[data-node-id="${id}"]`);
+  if (options.shift === true) await page.keyboard.down("Shift");
+  await page.mouse.click(box.left + box.width / 2, box.top + box.height / 2);
+  if (options.shift === true) await page.keyboard.up("Shift");
+};
+
+const inspectDrag = async (page: HarnessPage, x: number, y: number) => {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 12);
+  await page.mouse.up();
+};
+
+const inspectLayerRow = async (page: HarnessPage, label: string) => {
+  await page.evaluate((text: string) => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelectorAll: (query: string) => ArrayLike<{
+            textContent: string | null;
+            click: () => void;
+          }>;
+        };
+      }
+    ).document;
+    const rows = Array.from(doc.querySelectorAll('[aria-label="Artboard layers"] [role="button"]'));
+    const row = rows.find((node) => (node.textContent ?? "").trim() === text);
+    if (row === undefined) throw new Error("missing layer row " + text);
+    row.click();
+  }, label);
+};
+
+const INSPECT_LAYOUTS: readonly {
+  readonly layout: InspectLayout;
+  readonly selection: readonly string[];
+  readonly targets: readonly string[];
+  readonly sections: readonly string[];
+  readonly actions: readonly string[];
+  readonly keyInput?: string;
+}[] = [
+  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"], actions: [] },
+  {
+    layout: "N2",
+    selection: ["rect-1"],
+    targets: ["rect-1"],
+    sections: ["position", "appearance"],
+    actions: ["Bring to front", "Send to back", "Delete"],
+    keyInput: "Radius",
+  },
+  {
+    layout: "N3",
+    selection: ["text-1"],
+    targets: ["text-1"],
+    sections: ["content", "typography", "position"],
+    actions: ["Delete"],
+    keyInput: "Content",
+  },
+  {
+    layout: "N3a",
+    selection: ["note-1"],
+    targets: ["note-1"],
+    sections: ["content", "typography", "annotation", "position"],
+    actions: ["Delete"],
+    keyInput: "Content",
+  },
+  {
+    layout: "N4",
+    selection: ["image-1"],
+    targets: ["image-1"],
+    sections: ["image", "position"],
+    actions: ["Bring to front", "Send to back", "Delete"],
+  },
+  {
+    layout: "N5",
+    selection: ["path-1"],
+    targets: ["path-1"],
+    sections: ["stroke", "position"],
+    actions: ["Delete"],
+    keyInput: "Stroke width",
+  },
+  {
+    layout: "N6",
+    selection: ["rect-1", "rect-2"],
+    targets: ["rect-1", "rect-2"],
+    sections: ["appearance"],
+    actions: ["Bring to front", "Send to back", "Delete"],
+    keyInput: "Radius",
+  },
+  {
+    layout: "N7",
+    selection: ["rect-1", "text-1"],
+    targets: ["rect-1", "text-1"],
+    sections: ["summary"],
+    actions: ["Bring to front", "Send to back", "Delete"],
+  },
+];
+
+const selectInspectLayout = async (page: HarnessPage, row: (typeof INSPECT_LAYOUTS)[number]) => {
+  await inspectClickFrame(page);
+  for (const [index, id] of row.targets.entries()) await inspectClickNode(page, id, { shift: index > 0 });
+};
+
+const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[number], panel: InspectPanel) => {
+  const label = `${mode}/${row.layout}`;
+  const editMode = mode === "editor" || mode === "lockedEditor";
+  const readOnlyMode = mode === "reader" || mode === "commenter";
+  const oldVersionMode = mode === "oldVersion";
+  const sections = [
+    ...row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange")),
+    ...(editMode && row.actions.length > 0 ? ["actions"] : []),
+  ];
+  assert.deepEqual(panel.sections, sections, `${label} sections`);
+  if (readOnlyMode) {
+    assert.equal(panel.text.includes("Arrange"), false, `${label} has no Arrange section`);
+    assert.equal(panel.text.includes("You’re viewing an old version."), false, `${label} has no old version notice`);
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    assert.equal(panel.switches.length, 0, `${label} has no switch`);
+    assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
+    for (const action of row.actions) {
+      assert.equal(
+        panel.buttons.some((button) => button.label === action),
+        false,
+        `${label} hides ${action}`,
+      );
+    }
+    if (row.layout === "N1") assert.match(panel.text, /Frame · Page 1/, `${label} keeps the page name`);
+    return;
+  }
+  if (oldVersionMode) {
+    assert.equal(panel.text.includes("You’re viewing an old version."), true, `${label} keeps the reason`);
+    assert.equal(panel.text.includes("Go to current version"), true, `${label} keeps Go to current version`);
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    assert.equal(panel.switches.length, 0, `${label} has no switch`);
+    assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
+    assert.equal(panel.sections.includes("actions"), false, `${label} has no actions section`);
+    for (const action of row.actions) {
+      assert.equal(
+        panel.buttons.some((button) => button.label === action),
+        false,
+        `${label} hides ${action}`,
+      );
+    }
+    if (row.layout === "N1") {
+      assert.equal(panel.text.includes("Arrange"), true, `${label} keeps Arrange`);
+      assert.equal(panel.text.includes("Page 1"), true, `${label} shows the page value`);
+      assert.equal(panel.text.includes("Lock artboard"), true, `${label} shows Lock artboard`);
+      assert.equal(panel.text.includes("Not locked"), true, `${label} shows the lock value`);
+    }
+    return;
+  }
+  if (mode === "lockedEditor") {
+    assert.equal(panel.text.includes("This artboard is locked."), true, `${label} keeps the locked notice`);
+    assert.equal(
+      panel.buttons.some((button) => button.label === "Unlock artboard"),
+      true,
+      `${label} keeps Unlock`,
+    );
+  } else {
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(
+      panel.buttons.some((button) => button.label === "Unlock artboard"),
+      false,
+      `${label} has no Unlock`,
+    );
+  }
+  for (const action of row.actions) {
+    const button = panel.buttons.find((entry) => entry.label === action);
+    assert.ok(button !== undefined, `${label} has ${action}`);
+    assert.equal(button.disabled, mode === "lockedEditor", `${label} ${action} disabled state`);
+  }
+  if (row.layout === "N1") {
+    const page = panel.comboboxes.find((entry) => entry.label === "Page");
+    assert.ok(page !== undefined, `${label} has the Page select`);
+    assert.equal(page.disabled, mode === "lockedEditor", `${label} Page disabled state`);
+    assert.equal(panel.switches.length, 1, `${label} has the Lock artboard switch`);
+    return;
+  }
+  if (row.keyInput === undefined) {
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    return;
+  }
+  const input = panel.inputs.find((entry) => entry.label === row.keyInput);
+  assert.ok(input !== undefined, `${label} has ${row.keyInput}`);
+  assert.equal(input.disabled, mode === "lockedEditor", `${label} ${row.keyInput} disabled state`);
+};
+
+const testInspectBrowser = (name: string, run: () => Promise<void>) =>
+  test(name, { skip: NO_BROWSER_REASON, timeout: 60_000 }, run);
+
+testInspectBrowser(
+  "every role selects the same native object by click, sends no inspection write and shows the same controls",
+  async () => {
+    const modes: readonly InspectMode[] = ["reader", "commenter", "oldVersion", "lockedEditor", "editor"];
+    for (const mode of modes) {
+      await openInspectHarness(
+        async (page) => {
+          for (const row of INSPECT_LAYOUTS) {
+            await inspectCall(page, "resetCalls");
+            await selectInspectLayout(page, row);
+            const expectedSelection = row.selection;
+            const state = await until(
+              () => inspectState(page),
+              (value) =>
+                value.selected.join(",") === expectedSelection.join(",") &&
+                (row.layout !== "N1" || value.artboardSelected === "frame-1"),
+              `${mode}/${row.layout} selects ${expectedSelection.join(",")}`,
+            );
+            assert.deepEqual(state.selected, expectedSelection, `${mode}/${row.layout} selection`);
+            if (row.layout === "N1") assert.equal(state.artboardSelected, "frame-1");
+            const panel = await inspectPanel(page);
+            assertInspectControls(mode, row, panel);
+            await inspectCall(page, "resetCalls");
+            if (row.layout === "N1") {
+              const frameBox = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+              await inspectDrag(page, frameBox.left + frameBox.width - 20, frameBox.top + frameBox.height - 20);
+            } else {
+              const first = row.targets[0] as string;
+              const box = await inspectBox(page, `[data-node-id="${first}"]`);
+              await inspectDrag(page, box.left + box.width / 2, box.top + box.height / 2);
+            }
+            const afterDrag = await inspectState(page);
+            if (mode === "editor") {
+              assert.ok(afterDrag.updates > 0, `${mode}/${row.layout} editor drag updates`);
+              assert.ok(afterDrag.commits > 0, `${mode}/${row.layout} editor drag commits`);
+            } else {
+              assert.equal(afterDrag.updates, 0, `${mode}/${row.layout} drag sends no update`);
+              assert.equal(afterDrag.commits, 0, `${mode}/${row.layout} drag sends no commit`);
+              assert.equal(afterDrag.edits, 0, `${mode}/${row.layout} drag sends no edit`);
+            }
+          }
+          for (const entry of ["loose-rect", "loose-note"]) {
+            await inspectClickFrame(page);
+            await inspectClickNode(page, entry);
+            const loose = await until(
+              () => inspectState(page),
+              (value) => value.selected.length === 1 && value.selected[0] === entry,
+              `${mode} selects ${entry}`,
+            );
+            assert.deepEqual(loose.selected, [entry], `${mode} loose selection`);
+          }
+          await inspectClickFrame(page);
+          await inspectLayerRow(page, "Rectangle 1");
+          const layered = await until(
+            () => inspectState(page),
+            (value) => value.selected.join(",") === "rect-1",
+            `${mode} selects a layer row`,
+          );
+          assert.deepEqual(layered.selected, ["rect-1"], `${mode} layer selection`);
+        },
+        { mode },
+      );
+    }
+  },
+);
+
+testInspectBrowser("touch selects the frame and then the object and note for every role", async () => {
+  const modes: readonly InspectMode[] = ["reader", "commenter", "oldVersion", "lockedEditor", "editor"];
+  for (const mode of modes) {
+    await openInspectHarness(
+      async (page) => {
+        const frameBox = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+        await page.touchscreen.tap(frameBox.left + frameBox.width - 20, frameBox.top + frameBox.height - 20);
+        const frameState = await until(
+          () => inspectState(page),
+          (value) => value.artboardSelected === "frame-1",
+          `${mode} touch selects the frame`,
+        );
+        assert.deepEqual(frameState.selected, [], `${mode} frame selection`);
+        const nodeBox = await inspectBox(page, '[data-node-id="rect-1"]');
+        await page.touchscreen.tap(nodeBox.left + nodeBox.width / 2, nodeBox.top + nodeBox.height / 2);
+        const objectState = await until(
+          () => inspectState(page),
+          (value) => value.selected.join(",") === "rect-1",
+          `${mode} touch selects the rectangle`,
+        );
+        assert.deepEqual(objectState.selected, ["rect-1"], `${mode} touch object selection`);
+        const noteBox = await inspectBox(page, '[data-node-id="loose-note"]');
+        await page.touchscreen.tap(noteBox.left + noteBox.width / 2, noteBox.top + noteBox.height / 2);
+        const noteState = await until(
+          () => inspectState(page),
+          (value) => value.selected.join(",") === "loose-note",
+          `${mode} touch selects the note`,
+        );
+        assert.deepEqual(noteState.selected, ["loose-note"], `${mode} touch note selection`);
+      },
+      { mode, touch: true },
+    );
+  }
+});
+
+testInspectBrowser("a locked native artboard hides the object handles and restores them after Unlock", async () => {
+  await openInspectHarness(
+    async (page) => {
+      await inspectClickNode(page, "rect-1");
+      await until(
+        () => inspectState(page),
+        (value) => value.selected.join(",") === "rect-1",
+        "the rectangle is selected",
+      );
+      const counts = () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: {
+                querySelector: (query: string) => unknown;
+                querySelectorAll: (query: string) => ArrayLike<unknown>;
+              };
+            }
+          ).document;
+          return {
+            outline: doc.querySelector(".canvas-node-selected") !== null,
+            handles: Array.from(doc.querySelectorAll("[data-handle]")).length,
+          };
+        });
+      assert.deepEqual(await counts(), { outline: true, handles: 3 });
+      await inspectCall(page, "setFrameLocked", true);
+      await until(counts, (value) => value.handles === 0, "locking hides the native handles");
+      assert.deepEqual(await counts(), { outline: true, handles: 0 });
+      await inspectCall(page, "setFrameLocked", false);
+      await until(counts, (value) => value.handles === 3, "unlocking restores the native handles");
+      assert.deepEqual(await counts(), { outline: true, handles: 3 });
+      assert.deepEqual((await inspectState(page)).selected, ["rect-1"], "the selection survives Unlock");
+    },
+    { mode: "editor" },
+  );
+});
+
+testInspectBrowser(
+  "a locked HTML artboard keeps the interior outline and restores its handles after Unlock",
+  async () => {
+    await openStageHarness(async (page) => {
+      const counts = () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelectorAll: (query: string) => ArrayLike<unknown> };
+            }
+          ).document;
+          return {
+            outline: Array.from(doc.querySelectorAll(".canvas-interior-outline")).length,
+            handles: Array.from(doc.querySelectorAll(".canvas-interior-handle")).length,
+          };
+        });
+      await until(counts, (value) => value.handles === 4, "the HTML selection starts with four handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 4 });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __stageApi: { setFrameLocked: (locked: boolean) => Promise<void> } }
+        ).__stageApi.setFrameLocked(true),
+      );
+      await until(counts, (value) => value.handles === 0, "locking hides the HTML handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 0 });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __stageApi: { setFrameLocked: (locked: boolean) => Promise<void> } }
+        ).__stageApi.setFrameLocked(false),
+      );
+      await until(counts, (value) => value.handles === 4, "unlocking restores the HTML handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 4 });
+    });
+  },
+);

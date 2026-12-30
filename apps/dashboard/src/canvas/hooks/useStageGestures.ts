@@ -262,8 +262,20 @@ export function useStageGestures({
       event.stopPropagation();
       return;
     }
-    if (!allowEdits) return;
-    if (readOnly || event.button !== 0) return;
+    if (readOnly || !allowEdits) {
+      if (event.button === 1 || (event.button === 0 && spaceHeld.current)) return;
+      if (event.button !== 0) return;
+      event.stopPropagation();
+      nodeDragged.current = false;
+      frameDragged.current = false;
+      if (event.shiftKey) {
+        event.preventDefault();
+        return;
+      }
+      setSelected([node.id]);
+      return;
+    }
+    if (event.button !== 0) return;
     event.stopPropagation();
     nodeDragged.current = false;
     frameDragged.current = false;

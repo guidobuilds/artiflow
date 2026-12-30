@@ -109,7 +109,7 @@ export function useNodeRenderers({
     );
   };
   const handles = (node: SceneNode) =>
-    controls.dragResize && selectedNode?.id === node.id ? (
+    controls.dragResize && !nodeLockedOf(node.id) && selectedNode?.id === node.id ? (
       <>
         <span
           aria-hidden="true"

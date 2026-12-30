@@ -158,7 +158,8 @@ const focusNeedsScroll = (target: HTMLElement): boolean => {
   return hit !== null && !target.contains(hit) && !hit.contains(target);
 };
 
-const readOnlySectionOf = (access: CanvasAccess): boolean => access !== "edit";
+const readOnlySectionOf = (access: CanvasAccess, state: InspectorState): boolean =>
+  access !== "edit" || state === "old-version";
 
 function WeightSelect({
   value,
@@ -312,6 +313,7 @@ function ArtboardSections({
   state,
   sections,
   frame,
+  scene,
   commands,
   arrange,
   onPlay,
@@ -320,6 +322,7 @@ function ArtboardSections({
   readonly state: InspectorState;
   readonly sections: readonly InspectorSectionId[];
   readonly frame: SceneFrame;
+  readonly scene: Scene;
   readonly commands: ArtboardCommands | null;
   readonly arrange: ControlState;
   readonly onPlay?: (frameId: string) => void;
@@ -338,6 +341,12 @@ function ArtboardSections({
   const copyReason = blockedReasonOf(copyControl);
   const actions = inspectorActionsOf(layout, state);
   const playable = frameArtboardModeOf(frame) !== null && onPlay !== undefined;
+  const pageName =
+    commands?.move.pages.find((entry) => entry.id === commands.move.pageId)?.name ??
+    scene.pages?.find((entry) => entry.id === frame.page)?.name ??
+    scene.pages?.[0]?.name ??
+    "Page 1";
+  const lockValue = (commands?.lock.pressed ?? frame.locked === true) ? "Locked" : "Not locked";
   return (
     <>
       {sections.includes("size") ? (
@@ -353,32 +362,43 @@ function ArtboardSections({
         </InspectorSection>
       ) : null}
       {sections.includes("arrange") ? (
-        <InspectorSection id="arrange" title={SECTION_TITLES.arrange}>
-          <div className="flex flex-col gap-3">
-            {moveControl.kind === "absent" ? null : (
+        <InspectorSection id="arrange" title={SECTION_TITLES.arrange} readOnly={state === "old-version"}>
+          {state === "old-version" ? (
+            <PropertyGrid>
               <PropertyRow label="Page">
-                <Select
-                  label="Page"
-                  value={commands?.move.pageId ?? ""}
-                  options={(commands?.move.pages ?? []).map((entry) => ({ value: entry.id, label: entry.name }))}
-                  search={(commands?.move.pages.length ?? 0) > 8 ? "Search pages" : undefined}
-                  disabled={commands === null || moveControl.kind !== "enabled" || commands.move.pages.length < 2}
-                  onChange={(next) => {
-                    if (commands !== null && moveControl.kind === "enabled") commands.move.run(next);
-                  }}
-                />
-                {moveReason === null ? null : <p className="mt-1 mb-0 text-[12px] text-fg-subtle">{moveReason}</p>}
+                <ReadOnlyValue value={pageName} />
               </PropertyRow>
-            )}
-            <LockSwitch
-              checked={commands?.lock.pressed ?? false}
-              disabled={!canToggleLock}
-              reason={lockReason}
-              onChange={() => {
-                if (canToggleLock && commands !== null) commands.lock.run();
-              }}
-            />
-          </div>
+              <PropertyRow label="Lock artboard">
+                <ReadOnlyValue value={lockValue} />
+              </PropertyRow>
+            </PropertyGrid>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {moveControl.kind === "absent" ? null : (
+                <PropertyRow label="Page">
+                  <Select
+                    label="Page"
+                    value={commands?.move.pageId ?? ""}
+                    options={(commands?.move.pages ?? []).map((entry) => ({ value: entry.id, label: entry.name }))}
+                    search={(commands?.move.pages.length ?? 0) > 8 ? "Search pages" : undefined}
+                    disabled={commands === null || moveControl.kind !== "enabled" || commands.move.pages.length < 2}
+                    onChange={(next) => {
+                      if (commands !== null && moveControl.kind === "enabled") commands.move.run(next);
+                    }}
+                  />
+                  {moveReason === null ? null : <p className="mt-1 mb-0 text-[12px] text-fg-subtle">{moveReason}</p>}
+                </PropertyRow>
+              )}
+              <LockSwitch
+                checked={commands?.lock.pressed ?? false}
+                disabled={!canToggleLock}
+                reason={lockReason}
+                onChange={() => {
+                  if (canToggleLock && commands !== null) commands.lock.run();
+                }}
+              />
+            </div>
+          )}
         </InspectorSection>
       ) : null}
       {sections.includes("export") && layout === "A1" && downloadControl.kind !== "absent" ? (
@@ -628,11 +648,13 @@ function RectSections({
   nodes,
   write,
   access,
+  state,
   control,
 }: {
   readonly nodes: readonly SceneCanvasNode[];
   readonly write: (edit: (scene: Scene, control: ControlState) => Scene | null) => void;
   readonly access: CanvasAccess;
+  readonly state: InspectorState;
   readonly control: ControlState;
 }) {
   const rects = nodes.filter((node): node is SceneCanvasNode & { type: "rect" } => node.type === "rect");
@@ -641,7 +663,7 @@ function RectSections({
   const ids = rects.map((node) => node.id);
   const fieldPrefix = ids.join(",");
   const maxRadius = Math.min(...rects.map((node) => Math.min(node.w, node.h) / 2));
-  const readOnly = readOnlySectionOf(access);
+  const readOnly = readOnlySectionOf(access, state);
   const disabled = control.kind !== "enabled";
   return (
     <InspectorSection id="appearance" title={SECTION_TITLES.appearance} readOnly={readOnly}>
@@ -686,14 +708,16 @@ function ContentSection({
   texts,
   write,
   access,
+  state,
   control,
 }: {
   readonly texts: readonly (SceneCanvasNode & { type: "text" })[];
   readonly write: (edit: (scene: Scene, control: ControlState) => Scene | null) => void;
   readonly access: CanvasAccess;
+  readonly state: InspectorState;
   readonly control: ControlState;
 }) {
-  const readOnly = readOnlySectionOf(access);
+  const readOnly = readOnlySectionOf(access, state);
   const single = texts.length === 1 ? (texts[0] as SceneCanvasNode & { type: "text" }) : null;
   if (single === null) return null;
   const ids = texts.map((node) => node.id);
@@ -723,17 +747,19 @@ function TypographySection({
   nodes,
   write,
   access,
+  state,
   control,
 }: {
   readonly nodes: readonly SceneCanvasNode[];
   readonly write: (edit: (scene: Scene, control: ControlState) => Scene | null) => void;
   readonly access: CanvasAccess;
+  readonly state: InspectorState;
   readonly control: ControlState;
 }) {
   const texts = nodes.filter((node): node is SceneCanvasNode & { type: "text" } => node.type === "text");
   const ids = texts.map((node) => node.id);
   const fieldPrefix = ids.join(",");
-  const readOnly = readOnlySectionOf(access);
+  const readOnly = readOnlySectionOf(access, state);
   const defaults = defaultsLabelOf(nodes);
   const disabled = control.kind !== "enabled";
   return (
@@ -782,11 +808,13 @@ function PathSections({
   nodes,
   write,
   access,
+  state,
   control,
 }: {
   readonly nodes: readonly SceneCanvasNode[];
   readonly write: (edit: (scene: Scene, control: ControlState) => Scene | null) => void;
   readonly access: CanvasAccess;
+  readonly state: InspectorState;
   readonly control: ControlState;
 }) {
   const paths = nodes.filter((node): node is SceneCanvasNode & { type: "path" } => node.type === "path");
@@ -796,7 +824,7 @@ function PathSections({
   const widths = sharedValueOf(paths.map((node) => node.strokeWidth ?? STROKE_WIDTH));
   const hasFill = paths.some((node) => node.fill !== undefined);
   const fill = sharedValueOf(paths.map((node) => node.fill ?? "None"));
-  const readOnly = readOnlySectionOf(access);
+  const readOnly = readOnlySectionOf(access, state);
   const disabled = control.kind !== "enabled";
   return (
     <InspectorSection id="stroke" title={SECTION_TITLES.stroke} readOnly={readOnly}>
@@ -985,6 +1013,7 @@ export function InspectorPanel({
           state={layout.state}
           sections={layout.sections}
           frame={selection.frame as SceneFrame}
+          scene={scene}
           commands={commands}
           arrange={arrange}
           onPlay={onPlay}
@@ -1029,14 +1058,37 @@ export function InspectorPanel({
         {sections.map((section) => {
           if (section === "position") return <PositionSection key={section} nodes={nodes} />;
           if (section === "appearance")
-            return <RectSections key={section} nodes={nodes} access={access} control={nodeControl} write={nodeWrite} />;
+            return (
+              <RectSections
+                key={section}
+                nodes={nodes}
+                access={access}
+                state={layout.state}
+                control={nodeControl}
+                write={nodeWrite}
+              />
+            );
           if (section === "content")
             return (
-              <ContentSection key={section} texts={texts} access={access} control={nodeControl} write={nodeWrite} />
+              <ContentSection
+                key={section}
+                texts={texts}
+                access={access}
+                state={layout.state}
+                control={nodeControl}
+                write={nodeWrite}
+              />
             );
           if (section === "typography")
             return (
-              <TypographySection key={section} nodes={nodes} access={access} control={nodeControl} write={nodeWrite} />
+              <TypographySection
+                key={section}
+                nodes={nodes}
+                access={access}
+                state={layout.state}
+                control={nodeControl}
+                write={nodeWrite}
+              />
             );
           if (section === "annotation")
             return singleText !== null && annotationKindOf(singleText) !== null ? (
@@ -1044,7 +1096,16 @@ export function InspectorPanel({
             ) : null;
           if (section === "image") return <ImageSections key={section} nodes={nodes} />;
           if (section === "stroke")
-            return <PathSections key={section} nodes={nodes} access={access} control={nodeControl} write={nodeWrite} />;
+            return (
+              <PathSections
+                key={section}
+                nodes={nodes}
+                access={access}
+                state={layout.state}
+                control={nodeControl}
+                write={nodeWrite}
+              />
+            );
           if (section === "summary")
             return (
               <InspectorSection key={section} id="summary" title={SECTION_TITLES.summary} readOnly>
