@@ -1,6 +1,7 @@
 import {
   INTERIOR_TEXT_LIMIT,
   interiorPathOf,
+  type InteriorFailure,
   type InteriorNode,
   type InteriorSnapshot,
 } from "@artiflow/domain/interior-protocol";
@@ -67,7 +68,26 @@ export const INSPECTOR_ACTIONS = ["copy-link", "play", "order", "delete"] as con
 
 export type InspectorActionId = (typeof INSPECTOR_ACTIONS)[number];
 
-export type InspectorUnavailableReason = "timeout" | "limit" | "deleted";
+export type InspectorUnavailableReason = InteriorFailure | "timeout" | "limit" | "deleted";
+
+export const INSPECTOR_UNAVAILABLE_MESSAGES: Record<InspectorUnavailableReason, string> = {
+  timeout: "Reading this element timed out.",
+  limit: "This element is over the size limit.",
+  "too-large": "This element is over the size limit.",
+  deleted: "This element no longer exists",
+  unsupported: "This element does not support reading its properties.",
+  "out-of-frame": "This element is outside the artboard frame.",
+  stale: "This artboard changed while the element was being read.",
+  "missing-node": "This element could not be found in the artboard.",
+  "invalid-edit": "This element could not be read safely.",
+};
+
+export const inspectorUnavailableMessageOf = (reason: InspectorUnavailableReason): string =>
+  INSPECTOR_UNAVAILABLE_MESSAGES[reason];
+
+export const inspectorUnavailableReasonOf = (
+  failure: InteriorFailure | "timeout" | null,
+): InspectorUnavailableReason => (failure === null ? "deleted" : failure);
 
 export type InspectorLoadStatus =
   | { readonly status: "ready" }

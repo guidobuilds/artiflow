@@ -1,7 +1,23 @@
-@container (width < 681px) {
+@container frame (width < 681px) {
   [data-artifact-floating-panel] :is(button, input, select, textarea) {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+[data-artifact-frame] {
+  container: frame / inline-size;
+}
+.inspector-property-grid-box {
+  container-type: inline-size;
+}
+.inspector-property-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@container (width < 18rem) {
+  .inspector-property-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .canvas-interior-hover,
@@ -40,30 +56,6 @@
 }
 .canvas-element-bar[aria-busy="true"] {
   opacity: 0.6;
-}
-.canvas-interior-panel {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--bg-sunken, transparent);
-}
-.canvas-interior-panel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.canvas-interior-panel-title {
-  margin: 0 0 4px;
-  color: var(--fg);
-  font:
-    600 11px/1.2 system-ui,
-    sans-serif;
-}
-.canvas-interior-panel-note {
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: 11px;
-  line-height: 1.4;
 }
 .canvas-interior-appearance {
   display: grid;
@@ -154,7 +146,6 @@
 .canvas-artboard-inspector-head h3 {
   margin: 0;
 }
-.canvas-artboard-inspector-close,
 .canvas-artboard-inspector-discard {
   padding: 2px 6px;
   border: 1px solid var(--line-strong);

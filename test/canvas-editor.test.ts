@@ -1278,10 +1278,10 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.key === "ArrowRight"/);
   assert.match(page, /event\.key === "ArrowLeft"/);
   assert.match(page, /event\.key === "Delete"/);
-  assert.match(page, /aria-label="Text content"/);
-  assert.match(page, /aria-label="Font size"/);
-  assert.match(page, /aria-label="Font weight"/);
-  assert.match(page, /aria-label="Text colour"/);
+  assert.match(page, /label="Content"/);
+  assert.match(page, /label="Size"/);
+  assert.match(page, /label="Weight"/);
+  assert.match(page, /label="Color"/);
   assert.match(page, /useState<CanvasSelection>\(NO_SELECTION\)/);
   assert.match(page, /selectNodesInRect\(frame/);
   assert.match(page, /MARQUEE_THRESHOLD/);
@@ -1291,9 +1291,9 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /const startGroupDrag =/);
   assert.match(page, /bringToFront\(/);
   assert.match(page, /sendToBack\(/);
-  assert.match(page, /label="Bring selection to front"/);
-  assert.match(page, /label="Send selection to back"/);
-  assert.match(page, /label="Delete selection"/);
+  assert.match(page, /label="Bring to front"/);
+  assert.match(page, /label="Send to back"/);
+  assert.match(page, /label="Delete"/);
   assert.match(page, /canvas-marquee/);
   assert.match(page, /event\.shiftKey/);
   assert.match(page, /reorderNodeTo\(/);
@@ -1575,7 +1575,11 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     /textEdit\.current = \{ id: selected\.id, snapshot: liveScene\(\) \}/,
     "the burst snapshots the scene before its first keystroke",
   );
-  assert.match(page, /trackTextEdit\(\);\s*update\(updateTextNode\(/, "the inspector tracks a burst before it writes");
+  assert.match(
+    page,
+    /setTextContent\(sc, ids, value, editControl\)/,
+    "the text inspector writes through the guarded scene edit",
+  );
   assert.match(page, /onLeave=\{endTextEdit\}/, "focus leaving Properties closes the burst on the canvas screen");
   assert.match(
     between(page, "export function PropertiesPanel(", "\n}\n"),

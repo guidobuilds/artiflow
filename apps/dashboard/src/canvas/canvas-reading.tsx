@@ -284,6 +284,7 @@ export function ReadingCanvas({
           selectArtboard={selectArtboard}
           session={noSession}
           update={noScene}
+          editScene={noScene}
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}

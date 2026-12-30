@@ -753,6 +753,7 @@ export function EditingCanvas({
       selectArtboard={selectArtboard}
       session={session}
       update={update}
+      editScene={editScene}
       trackTextEdit={trackTextEdit}
       endTextEdit={endTextEdit}
       commitOverrides={commitOverrides}

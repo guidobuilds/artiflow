@@ -72,8 +72,8 @@ const shimServer = await createServer({
 let barModule: Record<string, unknown>;
 let zoomModule: Record<string, unknown>;
 let pagesModule: Record<string, unknown>;
-let inspectorModule: Record<string, unknown>;
-let artboardInspectorModule: Record<string, unknown>;
+let inspectorPanelModule: Record<string, unknown>;
+let propertyEditsModule: Record<string, unknown>;
 let interiorModule: Record<string, unknown>;
 let stagePillModule: Record<string, unknown>;
 let stageModule: Record<string, unknown>;
@@ -92,7 +92,6 @@ try {
   barModule = await server.ssrLoadModule("/src/canvas/chrome/CanvasBar.tsx");
   zoomModule = await server.ssrLoadModule("/src/canvas/chrome/ZoomControl.tsx");
   pagesModule = await server.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
-  inspectorModule = await server.ssrLoadModule("/src/canvas/inspector/ArrangeSection.tsx");
   stageModule = await server.ssrLoadModule("/src/canvas/stage/CanvasStage.tsx");
   overlayModule = await server.ssrLoadModule("/src/canvas/stage/SelectionOverlay.tsx");
   pageModule = await server.ssrLoadModule("/src/canvas/CanvasEditorPage.tsx");
@@ -105,7 +104,8 @@ try {
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   headerModule = await shimServer.ssrLoadModule("/src/canvas/stage/ArtboardHeader.tsx");
   elementModule = await shimServer.ssrLoadModule("/src/canvas/stage/ElementBar.tsx");
-  artboardInspectorModule = await shimServer.ssrLoadModule("/src/canvas/inspector/ArtboardInspector.tsx");
+  inspectorPanelModule = await shimServer.ssrLoadModule("/src/canvas/inspector/InspectorPanel.tsx");
+  propertyEditsModule = await shimServer.ssrLoadModule("/src/canvas/property-edits.ts");
   shimPagesModule = await shimServer.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
   shimTooltipModule = await shimServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
 } catch (error) {
@@ -133,12 +133,16 @@ after(async () => {
 const CanvasBar = barModule.CanvasBar as ComponentType<Record<string, unknown>>;
 const ZoomControl = zoomModule.ZoomControl as ComponentType<Record<string, unknown>>;
 const PagesPanel = pagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
-const ArrangeSection = inspectorModule.ArrangeSection as ComponentType<Record<string, unknown>>;
 const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<string, unknown>>;
 const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
 const ElementBar = elementModule.ElementBar as ComponentType<Record<string, unknown>>;
-const ArtboardInspector = artboardInspectorModule.ArtboardInspector as ComponentType<Record<string, unknown>>;
+const InspectorPanel = inspectorPanelModule.InspectorPanel as ComponentType<Record<string, unknown>>;
+const PropertyEditsProvider = propertyEditsModule.PropertyEditsProvider as ComponentType<{
+  value: unknown;
+  children?: ReactNode;
+}>;
+const createPropertyEdits = propertyEditsModule.createPropertyEdits as () => unknown;
 const InteriorCommentLayer = interiorModule.InteriorCommentLayer as ComponentType<Record<string, unknown>>;
 const StagePill = stagePillModule.StagePill as ComponentType<Record<string, unknown>>;
 const ShimPagesPanel = shimPagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
@@ -729,45 +733,62 @@ test("arrange narrows an enabled control when the canvas is locked", () => {
   });
 });
 
-test("a multi-selection inspector renders the Arrange section with the count, actions and blocked reason", () => {
-  const enabled = withProvider(
-    createElement(ArrangeSection, {
-      count: 2,
-      control: { kind: "enabled" },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-    }),
+test("a multi-selection inspector renders the actions with visible labels and blocked reason", () => {
+  const frame = {
+    id: "frame-1",
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 300,
+    page: "page-1",
+    nodes: [
+      { id: "a", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#000" },
+      { id: "b", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#000" },
+    ],
+  } as unknown as SceneFrame;
+  const scene: Scene = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Web" }],
+    frames: [frame],
+    nodes: [],
+  };
+  const selection = { kind: "nodes", nodes: frame.nodes } as never;
+  const inspector = (arrange: ControlState) =>
+    withProvider(
+      createElement(
+        PropertyEditsProvider,
+        { value: createPropertyEdits() },
+        createElement(InspectorPanel, {
+          selection,
+          scene,
+          access: "edit",
+          oldVersion: false,
+          locked: false,
+          load: { status: "ready" },
+          commands: null,
+          arrange,
+          editScene: () => {},
+          onBringToFront: () => {},
+          onSendToBack: () => {},
+          onDelete: () => {},
+        }),
+      ),
+    );
+  const enabled = inspector({ kind: "enabled" });
+  assert.match(enabled, />Actions</);
+  const actionLabels = buttonLabels(enabled).filter((label) =>
+    ["Bring to front", "Send to back", "Delete"].includes(label),
   );
-  assert.match(enabled, /aria-label="Arrange"/);
-  assert.match(enabled, />Arrange</);
-  assert.match(enabled, />2 selected</);
-  assert.deepEqual(buttonLabels(enabled), ["Bring selection to front", "Send selection to back", "Delete selection"]);
-  for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
+  assert.deepEqual(actionLabels, ["Bring to front", "Send to back", "Delete"]);
+  for (const label of ["Bring to front", "Send to back", "Delete"])
     assert.equal(buttonTag(enabled, label).includes('aria-disabled="true"'), false);
-  const blocked = withProvider(
-    createElement(ArrangeSection, {
-      count: 3,
-      control: { kind: "blocked", reason: CANVAS_LOCKED_REASON },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-    }),
-  );
-  assert.match(blocked, />3 selected</);
-  for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
+  const blocked = inspector({ kind: "blocked", reason: CANVAS_LOCKED_REASON });
+  for (const label of ["Bring to front", "Send to back", "Delete"]) {
     assert.equal(buttonTag(blocked, label).includes('aria-disabled="true"'), true);
-  assert.equal(/\sdisabled(?:\s|=|>)/.test(blocked), false);
-  const absent = withProvider(
-    createElement(ArrangeSection, {
-      count: 2,
-      control: { kind: "absent" },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-    }),
-  );
-  assert.equal(absent.includes('aria-label="Arrange"'), false);
+    assert.equal(hasNativeDisabled(buttonTag(blocked, label)), false);
+  }
+  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
 });
 
 test("the pages dock opens closed, lists the real pages once with counts and keeps its actions by role", () => {
@@ -988,35 +1009,66 @@ const headerOf = (interact: ControlState, play: ControlState, ready: boolean, li
     }),
   );
 
-const inspectorOf = (arrange: ControlState, download: ControlState, pending = false) =>
-  withShim(
-    createElement(ArtboardInspector, {
-      width: 1280,
-      height: 800,
-      onPlay: () => {},
-      commands: {
-        frameId: "frame-1",
-        lock: { control: arrange, pressed: false, run: () => {} },
-        move: {
-          control: arrange,
-          pageId: "page-1",
-          pages: [
-            { id: "page-1", name: "Web" },
-            { id: "page-2", name: "Mobile" },
-          ],
-          run: () => {},
+const inspectorOf = (arrange: ControlState, download: ControlState, pending = false, oldVersion = false) => {
+  const frame = {
+    id: "frame-1",
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 1280,
+    h: 800,
+    page: "page-1",
+    html: "<!doctype html><html><body><p>Hi</p></body></html>",
+    mode: "fixed",
+  } as unknown as SceneFrame;
+  const scene: Scene = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [
+      { id: "page-1", name: "Web" },
+      { id: "page-2", name: "Mobile" },
+    ],
+    frames: [frame],
+    nodes: [],
+  };
+  return withShim(
+    createElement(
+      PropertyEditsProvider,
+      { value: createPropertyEdits() },
+      createElement(InspectorPanel, {
+        selection: { kind: "artboard", frame },
+        scene,
+        access: "edit",
+        oldVersion,
+        locked: false,
+        load: { status: "ready" },
+        arrange,
+        editScene: () => {},
+        onPlay: () => {},
+        commands: {
+          frameId: "frame-1",
+          lock: { control: arrange, pressed: false, run: () => {} },
+          move: {
+            control: arrange,
+            pageId: "page-1",
+            pages: [
+              { id: "page-1", name: "Web" },
+              { id: "page-2", name: "Mobile" },
+            ],
+            run: () => {},
+          },
+          copyLink: { control: { kind: "enabled" }, notice: null, run: async () => {} },
+          download: {
+            control: download,
+            pending,
+            notice: null,
+            error: null,
+            run: () => {},
+          },
         },
-        copyLink: { control: { kind: "enabled" }, notice: null, run: async () => {} },
-        download: {
-          control: download,
-          pending,
-          notice: null,
-          error: null,
-          run: () => {},
-        },
-      },
-    }),
+      }),
+    ),
   );
+};
 
 const ENABLED: ControlState = { kind: "enabled" };
 const BLOCKED_OLD: ControlState = { kind: "blocked", reason: OLD_VERSION_REASON };
@@ -1094,23 +1146,23 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   }
   assert.equal(waiting.includes("Not ready yet"), true);
 
-  const old = inspectorOf(BLOCKED_OLD, ENABLED);
-  const page = tagBefore(old, ">Page<", "span");
-  assert.match(page, /text-fg-muted/);
+  const old = inspectorOf(BLOCKED_OLD, ENABLED, false, true);
+  assert.match(old, />Page</);
   const pageSelect = tagBefore(old, 'aria-label="Page"', "button");
   assert.match(pageSelect, /role="combobox"/);
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/, "the page field is disabled for an old version");
-  const lock = tagBefore(old, "Lock position", "button");
-  assert.match(lock, /aria-disabled="true"/, "Lock position is announced blocked");
-  assert.equal(hasNativeDisabled(lock), false, "Lock position is not natively disabled");
+  const lock = tagBefore(old, 'role="switch"', "button");
+  assert.match(lock, /\sdisabled(?:\s|=|>)/, "Lock artboard is disabled while blocked");
+  assert.match(old, />Lock artboard</);
   assert.equal(old.includes(OLD_VERSION_REASON), true);
+  assert.equal(old.includes("You’re viewing an old version."), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
   const play = tagBefore(old, "Play", "button");
   assert.equal(play.includes("aria-disabled"), false, "Play stays available on an old version");
   const editable = inspectorOf(ENABLED, ENABLED);
-  const freeLock = tagBefore(editable, "Lock position", "button");
-  assert.equal(freeLock.includes("aria-disabled"), false, "an editable version leaves Lock free");
+  const freeLock = tagBefore(editable, 'role="switch"', "button");
+  assert.equal(/\sdisabled(?:\s|=|>)/.test(freeLock), false, "an editable version leaves Lock artboard usable");
   const freePage = tagBefore(editable, 'aria-label="Page"', "button");
   assert.match(freePage, /role="combobox"/);
   assert.equal(/\sdisabled(?:\s|=|>)/.test(freePage), false);
@@ -1182,9 +1234,8 @@ test("the rendered header and inspector expose their control states and reasons"
   const pageSelect = tagBefore(locked, 'aria-label="Page"', "button");
   assert.match(pageSelect, /role="combobox"/);
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/);
-  assert.equal(locked.includes(`Page: ${CANVAS_LOCKED_REASON}`), true);
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
-  assert.match(tagBefore(locked, "Lock position", "button"), /aria-disabled="true"/);
+  assert.match(tagBefore(locked, 'role="switch"', "button"), /\sdisabled(?:\s|=|>)/);
   assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
   assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
 });
@@ -1539,7 +1590,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ArtboardCard } from "/src/canvas/artboard-frame.tsx";
 import { ArtboardHeader } from "/src/canvas/stage/ArtboardHeader.tsx";
 import { DeckSlide } from "/src/deck/DeckStage.tsx";
-import { ArtboardInspector } from "/src/canvas/inspector/ArtboardInspector.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
 import { SceneComments } from "/src/canvas/scene-comments.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
@@ -1706,23 +1758,34 @@ function App() {
         }),
       ),
       createElement("div", { id: "card-inspector" },
-        createElement(ArtboardInspector, {
-          width: frame.w, height: frame.h,
-          onPlay: () => {},
-          commands: {
-            frameId: frame.id,
-            lock: { control: enabled, pressed: false, run: () => {} },
-            move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
-            copyLink: { control: enabled, notice: null, run: async () => {} },
-            download: {
-              control: download,
-              pending: false,
-              notice: null,
-              error: null,
-              run: () => { if (download.kind === "enabled") calls.export += 1; },
+        createElement(
+          PropertyEditsProvider,
+          { value: createPropertyEdits() },
+          createElement(InspectorPanel, {
+            selection: { kind: "artboard", frame },
+            scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [frame], nodes: [] },
+            access: "edit",
+            oldVersion: false,
+            locked: false,
+            load: { status: "ready" },
+            arrange: enabled,
+            editScene: () => {},
+            onPlay: () => {},
+            commands: {
+              frameId: frame.id,
+              lock: { control: enabled, pressed: false, run: () => {} },
+              move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+              copyLink: { control: enabled, notice: null, run: async () => {} },
+              download: {
+                control: download,
+                pending: false,
+                notice: null,
+                error: null,
+                run: () => { if (download.kind === "enabled") calls.export += 1; },
+              },
             },
-          },
-        }),
+          }),
+        ),
       ),
     ),
   );
@@ -4165,7 +4228,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
     await page.getByRole("button", { name: "Properties", exact: true }).click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
     await until(copies, (count) => count === 1, "the first link copy is requested");
     await resolveCopy(0);
     await until(
@@ -4180,7 +4243,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "switching artboards clears the previous confirmation",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
     await until(copies, (count) => count === 2, "the second link copy starts");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
     await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
@@ -4191,7 +4254,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard completion from the other artboard shows nothing",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link to this artboard"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
     await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
     await page.getByRole("button", { name: "Select Unrelated board" }).click();
     await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
