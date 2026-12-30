@@ -1,10 +1,9 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-import { format } from "prettier";
 
 import {
   adaptHarnessText,
@@ -130,12 +129,17 @@ function withNote(body, note) {
   return [...lines.slice(0, heading + 1), "", note, "", rest].join("\n");
 }
 
-async function provideSkill(harness, name, text, relative) {
-  try {
-    return await format(text, { filepath: path.join(SCRIPT_ROOT, relative) });
-  } catch (error) {
-    throw new Error(`${harness.label}: prettier could not format ${relative}: ${error.message}`);
+function provideSkill(harness, name, text, relative) {
+  const result = spawnSync("bun", ["fmt", "--no-script", `--stdin-filepath=${relative}`], {
+    cwd: SCRIPT_ROOT,
+    input: text,
+    encoding: "utf8",
+  });
+  if (result.status !== 0) {
+    const reason = result.error?.message ?? result.stderr.trim();
+    throw new Error(`${harness.label}: bun fmt could not format ${relative}: ${reason}`);
   }
+  return result.stdout;
 }
 
 async function buildSkill(harness, name, canonical, nativeNames, map) {

@@ -78,7 +78,7 @@ test("root scripts delegate to the web workspace without replacing the dashboard
   assert.equal(scriptsUnderTest["dev:web"], "vite --config apps/dashboard/vite.config.ts");
   assert.equal(
     scriptsUnderTest.build,
-    "bun run check:docs && bun run check:boundaries && bun run check:comments && bun run check:effects && vite build --config apps/dashboard/vite.config.ts && tsc -p tsconfig.api.json --noEmit",
+    "bun run check:docs && bun run check:boundaries && bun run check:comments && bun run check:effects && vite build --config apps/dashboard/vite.config.ts && bun check -p tsconfig.api.json",
   );
   assert.equal(scriptsUnderTest.test, "bun test --parallel --timeout 60000 ./test/*.test.ts");
 });

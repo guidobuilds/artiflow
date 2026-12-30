@@ -50,18 +50,10 @@ function chunk(values, size) {
   return chunks;
 }
 
-function binary(name) {
-  return path.join(root, "node_modules", ".bin", process.platform === "win32" ? `${name}.cmd` : name);
-}
-
-function run(label, name, args) {
-  const result = spawnSync(binary(name), args, {
-    cwd: root,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
+function run(command, args) {
+  const result = spawnSync("bun", [command, "--no-script", ...args], { cwd: root, stdio: "inherit" });
   if (result.error) {
-    console.error(`check-changed: ${label} failed to start: ${result.error.message}`);
+    console.error(`check-changed: bun ${command} failed to start: ${result.error.message}`);
     return false;
   }
   return result.status === 0;
@@ -89,10 +81,10 @@ console.log(
 
 let ok = true;
 for (const batch of chunk(formatFiles, CHUNK_SIZE)) {
-  ok = run("prettier", "prettier", ["--check", ...batch]) && ok;
+  ok = run("fmt", ["--check", ...batch]) && ok;
 }
 for (const batch of chunk(lintFiles, CHUNK_SIZE)) {
-  ok = run("oxlint", "oxlint", ["--deny-warnings", ...batch]) && ok;
+  ok = run("lint", ["--max-warnings=0", ...batch]) && ok;
 }
 
 if (!ok) {

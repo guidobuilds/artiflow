@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pre-push gate: the cheap half of the CI "verify" workflow.
 # Runs the repository checks over the whole tree (comments only over the files
-# changed since origin/main), oxlint over the .ts/.tsx/.mjs files added or
+# changed since origin/main), bun lint over the .ts/.tsx/.mjs files added or
 # modified relative to the push target, then the workspace typecheck.
 # No tests, no Docker. A push that only deletes refs runs nothing.
 # Skip it once with: git push --no-verify

@@ -35,7 +35,6 @@
     "@types/markdown-it": "^14.2.0",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
-    "@types/ws": "^8.18.2",
-    "typescript": "6.0.3"
+    "@types/ws": "^8.18.2"
   }
 }
