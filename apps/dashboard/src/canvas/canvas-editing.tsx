@@ -568,7 +568,6 @@ export function EditingCanvas({
       const currentFailed = failedEditRef.current;
       if (currentFailed !== failedEdit && !(outcome === "landed" && currentFailed === null)) return;
       if (outcome === "landed") {
-        setEditLost(false);
         const currentSelection = selectionRef.current;
         if (
           selectionRemoved &&
