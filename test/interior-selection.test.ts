@@ -5,6 +5,8 @@ import {
   INTERIOR_CHANNEL,
   INTERIOR_VERSION,
   type InteriorHitTest,
+  type InteriorNode,
+  type InteriorSnapshot,
 } from "../packages/domain/src/html/interior-protocol.ts";
 import { interiorTextEmptyStateOf } from "../packages/domain/src/html/interior-text.ts";
 import {
@@ -20,6 +22,7 @@ import {
   interiorPointOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
+  interiorMeasuredSelectionOf,
   interiorMoveRefusalOf,
   interiorMovedSelectionOf,
   interiorSelectionHeldOn,
@@ -284,6 +287,27 @@ test("interact mode on the artboard turns interior editing off, and another fram
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, null), true);
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-1" }), false);
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-2" }), true);
+});
+
+test("a new reading measures the selected element again and keeps everything else", () => {
+  const selection: InteriorSelection = {
+    frameId: "frame-1",
+    pageId: "page-1",
+    hit: { id: "0/0", ancestors: ["0"], tag: "main", box: { x: 24, y: 24, width: 592, height: 80 } },
+  };
+  const node = (id: string, tag: string, height: number, children: readonly InteriorNode[] = []) =>
+    ({ id, tag, box: { x: 24, y: 24, width: 592, height }, children }) as unknown as InteriorNode;
+  const reading = (tag: string, height: number) =>
+    ({ digest: "digest", root: node("0", "body", 420, [node("0/0", tag, height)]) }) as InteriorSnapshot;
+  assert.deepEqual(interiorMeasuredSelectionOf(selection, "frame-1", reading("main", 160)), {
+    ...selection,
+    hit: { ...selection.hit, box: { x: 24, y: 24, width: 592, height: 160 } },
+  });
+  assert.equal(interiorMeasuredSelectionOf(selection, "frame-1", reading("main", 80)), selection);
+  assert.equal(interiorMeasuredSelectionOf(selection, "frame-1", reading("p", 160)), selection);
+  assert.equal(interiorMeasuredSelectionOf(selection, "frame-2", reading("main", 160)), selection);
+  assert.equal(interiorMeasuredSelectionOf(selection, "frame-1", null), selection);
+  assert.equal(interiorMeasuredSelectionOf(null, "frame-1", reading("main", 160)), null);
 });
 
 test("switching page or frame drops the interior selection", () => {

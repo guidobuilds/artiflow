@@ -5,6 +5,7 @@ import {
   interiorEditingIn,
   interiorInsertedSelectionOf,
   interiorMoveRefusalOf,
+  interiorMeasuredSelectionOf,
   interiorMovedSelectionOf,
   interiorPatchRequestOf,
   interiorRequestIdOf,
@@ -1569,6 +1570,7 @@ export function useInteriorSession({
           })
         )
           setInteriorSavedDigest(reply.snapshot.digest);
+        setInteriorSelection((current) => interiorMeasuredSelectionOf(current, frameId, reply.snapshot));
         const insertedNodeId = interiorInsertNodeRef.current;
         if (insertedNodeId === null) return;
         interiorInsertNodeRef.current = null;

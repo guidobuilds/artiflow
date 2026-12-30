@@ -3970,6 +3970,51 @@ test.describe("contextual actions", () => {
       expect(await frameHtml(page, id, "orders")).toBe(one);
     });
 
+    test("the outline of the parent follows its size through Delete, Undo and Redo", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const scene = emptyScene();
+      const html =
+        "<!doctype html><html><head></head><body style='margin:0'>" +
+        "<main style='margin:24px;padding:20px;background:#eee'>" +
+        "<h1 style='margin:0 0 20px;height:60px'>Orders</h1><p style='margin:0;height:40px'>Orders text</p>" +
+        "</main></body></html>";
+      scene.frames.push(frameOf(scene, "orders", "Orders", { w: 640, h: 420, html }));
+      const id = await openReady(page, "Undo outline", scene, 1);
+      await selectFrame(page, "Orders");
+      await waitForPick(page, "orders");
+      const main = page.frameLocator("iframe[title='Artboard Orders']").locator("main");
+      const outline = page.locator(".canvas-interior-outline[data-interior-tag='main']");
+      const gap = async () => {
+        const [real, drawn] = [await main.boundingBox(), await outline.boundingBox()];
+        if (real === null || drawn === null) return Number.POSITIVE_INFINITY;
+        return Math.max(
+          Math.abs(real.x - drawn.x),
+          Math.abs(real.y - drawn.y),
+          Math.abs(real.width - drawn.width),
+          Math.abs(real.height - drawn.height),
+        );
+      };
+      const height = async () => Math.round((await main.boundingBox())?.height ?? 0);
+      const fits = () => expect.poll(gap, { timeout: 5_000 }).toBeLessThan(1.5);
+      const full = await height();
+      await remove(page, "h1");
+      await expect(outline).toBeVisible();
+      await fits();
+      const short = await height();
+      expect(short).toBeLessThan(full);
+      const removed = await frameHtml(page, id, "orders");
+      expect(removed).not.toContain("<h1");
+      for (let cycle = 0; cycle < 2; cycle += 1) {
+        await undo(page);
+        await expect.poll(height, { timeout: 10_000 }).toBe(full);
+        await fits();
+        await redo(page);
+        await expect.poll(height, { timeout: 10_000 }).toBe(short);
+        await fits();
+      }
+      await isHtml(page, id, removed);
+    });
+
     test("two deletes in a hurry both come back", async ({ page }) => {
       const id = await open(page, "Undo quick deletes");
       const before = await frameHtml(page, id, "orders");

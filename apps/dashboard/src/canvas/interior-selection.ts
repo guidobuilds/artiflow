@@ -420,6 +420,20 @@ export const interiorMovedSelectionOf = (
   nodeId: string,
 ): InteriorSelection | null => (current === null ? null : { ...current, hit: { ...current.hit, id: nodeId } });
 
+export const interiorMeasuredSelectionOf = (
+  current: InteriorSelection | null,
+  frameId: string,
+  snapshot: InteriorSnapshot | null,
+): InteriorSelection | null => {
+  if (current === null || current.frameId !== frameId) return current;
+  const node = interiorSnapshotNodeAt(snapshot, current.hit.id);
+  if (node === null || node.tag !== current.hit.tag) return current;
+  const { box } = node;
+  const held = current.hit.box;
+  if (box.x === held.x && box.y === held.y && box.width === held.width && box.height === held.height) return current;
+  return { ...current, hit: { ...current.hit, box } };
+};
+
 export const interiorSelectionHeldOn = (
   current: InteriorSelection | null,
   view: InteriorView,
