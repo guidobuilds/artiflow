@@ -198,7 +198,7 @@ async function saveSceneRevision(
   return { revisionId: saved.revisionId, seq: saved.seq };
 }
 
-async function addReader(page: Page, artifactId: string): Promise<string> {
+async function addUserWithRole(page: Page, artifactId: string, role: "reader" | "commenter"): Promise<string> {
   const signed = await fetch(`${API_ORIGIN}/api/auth/sign-in/email`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: ORIGIN },
@@ -213,11 +213,16 @@ async function addReader(page: Page, artifactId: string): Promise<string> {
   const cookie = header.slice("artiflow.session_token=".length);
   const share = await page.request.post(`/api/artifacts/${artifactId}/shares`, {
     headers: { origin: ORIGIN },
-    data: { email: READER.email, role: "reader" },
+    data: { email: READER.email, role },
   });
   expect(share.ok()).toBe(true);
   return cookie;
 }
+
+const addReader = (page: Page, artifactId: string): Promise<string> => addUserWithRole(page, artifactId, "reader");
+
+const addCommenter = (page: Page, artifactId: string): Promise<string> =>
+  addUserWithRole(page, artifactId, "commenter");
 
 const pngSizeOf = async (download: Download): Promise<{ width: number; height: number }> => {
   const stream = await download.createReadStream();
@@ -249,6 +254,48 @@ const propertiesScene = (): SceneShape => {
   scene.frames.push(frameOf(scene, "checkout", "Checkout", { ...size, x: 720, html: PROPERTIES_HTML("Checkout") }));
   scene.nodes.push(noteOf("note-1", "A review note", 0, 520));
   return scene;
+};
+
+const nativeCard = {
+  id: "card",
+  type: "rect",
+  x: 24,
+  y: 24,
+  w: 160,
+  h: 80,
+  fill: "#22c55e",
+  radius: 8,
+};
+
+const nativeFrameOf = (scene: SceneShape, x = 720, patch: Record<string, unknown> = {}): Record<string, unknown> =>
+  frameOf(scene, "native", "Native frame", {
+    w: 640,
+    h: 420,
+    x,
+    html: undefined,
+    mode: undefined,
+    nodes: [{ ...nativeCard }],
+    ...patch,
+  });
+
+const elementPropertiesScene = (patch: Record<string, unknown> = {}): SceneShape => {
+  const scene = emptyScene();
+  const size = { w: 640, h: 420 };
+  scene.frames.push(frameOf(scene, "orders", "Orders", { ...size, html: PROPERTIES_HTML("Orders"), ...patch }));
+  scene.frames.push(nativeFrameOf(scene));
+  return scene;
+};
+
+const frameNodeOf = async (page: Page, artifactId: string, frameId: string, nodeId: string) => {
+  const { scene } = await sceneOf(page, artifactId);
+  const frame = scene.frames.find((entry) => entry.id === frameId) as { nodes?: Record<string, unknown>[] } | undefined;
+  return frame?.nodes?.find((node) => node.id === nodeId);
+};
+
+const frameHtmlOf = async (page: Page, artifactId: string, frameId: string): Promise<string> => {
+  const { scene } = await sceneOf(page, artifactId);
+  const frame = scene.frames.find((entry) => entry.id === frameId) as { html?: unknown } | undefined;
+  return typeof frame?.html === "string" ? frame.html : "";
 };
 
 const selectFrame = (page: Page, name: string) =>
@@ -457,7 +504,7 @@ test.describe("canvas editor", () => {
     await expect(page.locator("[data-node-id][aria-pressed='true']")).toHaveCount(1);
     await expect(propertiesOf(page)).toHaveCount(0);
     await propertiesToggle(page).click();
-    await expect(propertiesOf(page)).toContainText("1 selected");
+    await expect(propertiesOf(page).getByRole("heading", { level: 2 })).toHaveText("Rectangle");
     await buttonByName(page, "Undo").click();
     await expect(page.locator("[data-node-id]")).toHaveCount(before);
   });
@@ -681,10 +728,12 @@ test.describe("canvas editor", () => {
     const inspector = propertiesOf(page);
     await propertiesToggle(page).click();
     await expect(inspector).toBeVisible();
-    await expect(inspector).toContainText("viewing an old version");
+    await expect(inspector).toContainText("You’re viewing an old version.");
+    await expect(inspector.getByRole("button", { name: "Go to current version" })).toBeVisible();
     await expect(inspector.getByRole("button", { name: "Download PNG" })).not.toHaveAttribute("aria-disabled", "true");
-    await expect(inspector.getByRole("button", { name: "Lock position" })).toHaveAttribute("aria-disabled", "true");
-    await expect(inspector.getByRole("combobox", { name: "Page" })).toBeDisabled();
+    await expect(inspector.getByRole("group", { name: "Arrange" })).toContainText("Lock artboard");
+    await expect(inspector.getByRole("combobox", { name: "Page" })).toHaveCount(0);
+    await expect(inspector.getByRole("switch", { name: "Lock artboard" })).toHaveCount(0);
     await page.getByRole("button", { name: /Viewing version .* Open the history/ }).click();
     const historyPanel = page.locator("aside[aria-label='Version history']");
     await expect(historyPanel).toBeVisible();
@@ -964,7 +1013,7 @@ test.describe("canvas editor", () => {
     await propertiesToggle(page).click();
     await expect(inspector.getByRole("heading", { level: 2, name: /Artboard 1/ })).toBeVisible();
     await page.mouse.click(headingX, headingY);
-    await expect(inspector.getByRole("heading", { level: 2, name: /^<h1>$/ })).toBeVisible({ timeout: 5_000 });
+    await expect(inspector.getByRole("heading", { level: 2, name: "Board one" })).toBeVisible({ timeout: 5_000 });
   });
 
   test("entering Interact clears selection and inspector, and one iframe Escape returns focus", async ({ page }) => {
@@ -1122,7 +1171,7 @@ test.describe("canvas editor", () => {
     const inspector = propertiesOf(page);
     await propertiesToggle(page).click();
     await expect(inspector).toBeVisible();
-    await inspector.getByRole("button", { name: "Copy link to this artboard" }).click();
+    await inspector.getByRole("button", { name: "Copy link" }).click();
     await expect(inspector.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
     const artboardLink = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
     const artboardUrl = new URL(artboardLink);
@@ -1761,12 +1810,16 @@ test.describe("canvas editor", () => {
     const stageBefore = await page.locator(".canvas-stage").boundingBox();
     await propertiesToggle(page).click();
     await expect(inspector).toBeVisible();
-    for (const name of ["Lock position", "Download PNG", "Copy link to this artboard", "Play"]) {
+    for (const name of ["Download PNG", "Copy link", "Play"]) {
       const actionBox = await inspector.getByRole("button", { name }).boundingBox();
       if (actionBox === null) throw new Error(`the ${name} action has no box`);
       expect(actionBox.height).toBeGreaterThanOrEqual(44);
       expect(actionBox.width).toBeGreaterThanOrEqual(44);
     }
+    const lockBox = await inspector.getByRole("switch", { name: "Lock artboard" }).boundingBox();
+    if (lockBox === null) throw new Error("the Lock artboard action has no box");
+    expect(lockBox.height).toBeGreaterThanOrEqual(44);
+    expect(lockBox.width).toBeGreaterThanOrEqual(44);
     const panelBox = await inspector.boundingBox();
     if (panelBox === null) throw new Error("the sheet has no box");
     expect(panelBox.y).toBeGreaterThanOrEqual(844 * 0.45 - 2);
@@ -1873,20 +1926,20 @@ test.describe("canvas editor", () => {
     await page.goto(`/canvas/${id}`);
     await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
     const panel = propertiesOf(page);
-    const width = panel.getByRole("textbox", { name: "Width", exact: true });
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
     const heading = panel.getByRole("heading", { level: 2 });
     const pickText = async (frame: string, name: string) => {
       await selectFrame(page, name);
       const at = await elementSpot(page, frame, 60, 90);
       await page.mouse.click(at.x, at.y);
       if ((await panel.count()) === 0) await propertiesToggle(page).click();
-      await expect(heading).toHaveText("<p>");
+      await expect(heading).toHaveText("Orders text");
       await expect(width).toBeEnabled();
     };
     const second = async () => {
       const at = await elementSpot(page, "orders", 60, 140);
       await page.mouse.click(at.x, at.y);
-      await expect(heading).toHaveText("<button>");
+      await expect(heading).toHaveText("Orders button");
     };
     const leaves: readonly (readonly [string, string, () => Promise<void>])[] = [
       ["another element", "201", second],
@@ -1896,13 +1949,13 @@ test.describe("canvas editor", () => {
         async () => {
           await page.getByRole("button", { name: "Pages and layers" }).click();
           await page.getByRole("treeitem").first().click();
-          await expect(heading).toHaveText("<html>");
+          await expect(heading).toHaveText("Orders");
           await page.getByRole("button", { name: "Pages and layers" }).click();
         },
       ],
       ["another artboard", "202", () => selectFrame(page, "Checkout")],
       ["Close", "203", () => panel.getByRole("button", { name: "Close" }).click()],
-      ["Escape", "204", () => page.keyboard.press("Escape")],
+      ["Tab", "204", () => page.keyboard.press("Tab")],
       ["Comments", "205", () => page.getByRole("button", { name: "Comments" }).click()],
     ];
     for (const [way, value, leave] of leaves) {
@@ -1916,11 +1969,19 @@ test.describe("canvas editor", () => {
     }
 
     await pickText("orders", "Orders");
-    await width.fill("-7");
+    await width.fill("999");
+    await page.keyboard.press("Escape");
+    await expect(width).toHaveValue("205");
+    await expect(panel).toBeVisible();
+    expect(await htmlOf("orders")).toMatch(/<p [^>]*width: ?205px/);
+
+    await pickText("orders", "Orders");
+    await width.fill("abc");
     await width.press("Enter");
-    await expect(panel.getByRole("alert")).toContainText("Width must be a non-negative number of pixels.");
+    await expect(panel.getByText("W must be a number.")).toBeVisible();
+    await expect(width).toHaveAttribute("aria-invalid", "true");
     await second();
-    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.getByText("W must be a number.")).toHaveCount(0);
     await expect(width).toHaveValue("160");
     expect(await htmlOf("orders")).toMatch(/<p [^>]*width: ?205px/);
 
@@ -1972,12 +2033,12 @@ test.describe("canvas editor", () => {
     await page.mouse.click(at.x, at.y);
     await page.keyboard.press("i");
     const panel = propertiesOf(page);
-    await panel.getByRole("textbox", { name: "Width", exact: true }).fill("222");
+    await panel.getByRole("textbox", { name: "W", exact: true }).fill("222");
     await selectFrame(page, "Checkout");
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout");
     const status = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
     await expect(status).toHaveAttribute("aria-label", "Couldn’t save");
-    await expect(page.locator("#artifact-status-window")).toContainText("<p> in Orders");
+    await expect(page.locator("#artifact-status-window")).toContainText("Paragraph “Orders text” in Orders");
     await expect(panel.getByRole("alert")).toHaveCount(0);
   });
 
@@ -2015,12 +2076,12 @@ test.describe("canvas editor", () => {
     const at = await elementSpot(page, "checkout", 60, 90);
     await page.mouse.click(at.x, at.y);
     const panel = propertiesOf(page);
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<p>");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout text");
     await expect(panel).toContainText("Reading this element…");
     await expect(panel.getByRole("textbox")).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Download PNG" })).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __releaseReads: () => void }).__releaseReads());
-    await expect(panel.getByRole("textbox", { name: "Width", exact: true })).toHaveValue("300");
+    await expect(panel.getByRole("textbox", { name: "W", exact: true })).toHaveValue("300");
   });
 
   test("deleting the target empties Properties, keeps focus on the canvas, and undo brings no old values", async ({
@@ -2033,8 +2094,8 @@ test.describe("canvas editor", () => {
     await note.click();
     await propertiesToggle(page).click();
     const panel = propertiesOf(page);
-    await expect(panel.getByRole("textbox", { name: "Text content" })).toHaveValue("A review note");
-    await panel.getByRole("button", { name: "Delete text" }).click();
+    await expect(panel.getByRole("textbox", { name: "Content" })).toHaveValue("A review note");
+    await panel.getByRole("button", { name: "Delete" }).click();
     await expect(note).toHaveCount(0);
     await expect(panel).toContainText("Nothing selected");
     await expect(page.locator(".canvas-stage")).toBeFocused();
@@ -2073,7 +2134,7 @@ test.describe("canvas editor", () => {
     await expect(page.locator("[data-artboard-selected='true']")).toHaveCount(0);
     await page.locator("[data-node-id='note-1']").click();
     await page.keyboard.press("i");
-    const content = panel.getByRole("textbox", { name: "Text content" });
+    const content = panel.getByRole("textbox", { name: "Content" });
     await content.focus();
     await content.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(node.value.length, node.value.length));
     await page.keyboard.type("i");
@@ -2190,7 +2251,7 @@ test.describe("canvas editor", () => {
         await pickElement(page, "checkout", "Checkout", 90, "p");
         await propertiesToggle(page).click();
         const panel = propertiesOf(page);
-        const width = panel.getByRole("textbox", { name: "Width", exact: true });
+        const width = panel.getByRole("textbox", { name: "W", exact: true });
         await expect(width).toHaveValue("300");
         const writes = await holdWrites(page, id);
         await width.fill("499");
@@ -2249,7 +2310,7 @@ test.describe("canvas editor", () => {
       await pickElement(page, "checkout", "Checkout", 90, "p");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
       await expect(width).toHaveValue("300");
       const writes = await holdWrites(page, id);
       await width.fill("499");
@@ -2283,21 +2344,21 @@ test.describe("canvas editor", () => {
       await pickElement(page, "checkout", "Checkout", 90, "p");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
       const writes = await holdWrites(page, id);
       await width.fill("499");
       await width.press("Enter");
       await expect.poll(writes.sent).toBe(1);
       await pickElement(other, "checkout", "Checkout", 90, "p");
       await propertiesToggle(other).click();
-      const text = propertiesOf(other).getByRole("textbox", { name: "Height", exact: true });
+      const text = propertiesOf(other).getByRole("textbox", { name: "H", exact: true });
       await text.fill("61");
       await text.press("Enter");
       await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toContain("61px");
       writes.release();
       await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
       await page.waitForTimeout(3000);
-      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<p>");
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout text");
       await expect(width).toHaveValue("499");
       expect(await artboardHtmlOf(page, id, "checkout")).not.toContain("499px");
     } finally {
@@ -2321,7 +2382,7 @@ test.describe("canvas editor", () => {
     await pickElement(page, "checkout", "Checkout", 52, "p");
     await propertiesToggle(page).click();
     const panel = propertiesOf(page);
-    const width = panel.getByRole("textbox", { name: "Width", exact: true });
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
     await expect(width).toHaveValue("300");
     const writes = await holdWrites(page, id);
     await width.fill("499");
@@ -2343,7 +2404,7 @@ test.describe("canvas editor", () => {
     writes.release();
     await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
     await page.waitForTimeout(3000);
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<p>");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout text");
     await expect(width).toHaveValue("499");
     await expect(conflictTitle(page).getByRole("button", { name: "Reload" })).toBeVisible();
     expect(await artboardHtmlOf(page, id, "checkout")).toBe(after);
@@ -2360,7 +2421,7 @@ test.describe("canvas editor", () => {
       await pickElement(page, "checkout", "Checkout", 90, "p");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
       const writes = await holdWrites(page, id);
       await width.fill("499");
       await width.press("Enter");
@@ -2404,7 +2465,7 @@ test.describe("canvas editor", () => {
       await pickElement(page, "checkout", "Checkout", 90, "p");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
       const writes = await holdWrites(page, id);
       await width.fill("499");
       await width.press("Enter");
@@ -2419,7 +2480,7 @@ test.describe("canvas editor", () => {
       writes.release();
       await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
       await page.waitForTimeout(3000);
-      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<h1>");
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title");
       await expect(width).toHaveValue("355");
       await closeConflict(page);
       const at = await elementSpot(page, "checkout", 220, 90);
@@ -2446,7 +2507,7 @@ test.describe("canvas editor", () => {
     await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
     await pickElement(page, "orders", "Orders", 45, "h1");
     await propertiesToggle(page).click();
-    const width = propertiesOf(page).getByRole("textbox", { name: "Width", exact: true });
+    const width = propertiesOf(page).getByRole("textbox", { name: "W", exact: true });
     await width.fill("333");
     await width.press("Enter");
     await expect.poll(() => artboardHtmlOf(page, id, "orders")).toMatch(/<h1 [^>]*width: ?333px/);
@@ -2470,7 +2531,7 @@ test.describe("canvas editor", () => {
     try {
       await pickElement(page, "checkout", "Checkout", 90, "p");
       await propertiesToggle(page).click();
-      const width = propertiesOf(page).getByRole("textbox", { name: "Width", exact: true });
+      const width = propertiesOf(page).getByRole("textbox", { name: "W", exact: true });
       const writes = await holdWrites(page, id);
       await width.fill("499");
       await width.press("Enter");
@@ -2516,7 +2577,7 @@ test.describe("canvas editor", () => {
       await pickElement(page, "orders", "Orders", 45, "h1");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      const width = panel.getByRole("textbox", { name: "Width", exact: true });
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
       await width.fill("622");
       await expect(width).toBeFocused();
       await deleteElement(other, "orders", "Orders", 45, "h1");
@@ -2537,7 +2598,7 @@ test.describe("canvas editor", () => {
       await width.focus();
       await pickElement(other, "checkout", "Checkout", 45, "h1");
       await propertiesToggle(other).click();
-      const theirs = propertiesOf(other).getByRole("textbox", { name: "Height", exact: true });
+      const theirs = propertiesOf(other).getByRole("textbox", { name: "H", exact: true });
       await theirs.fill("61");
       await theirs.press("Enter");
       await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
@@ -2564,7 +2625,7 @@ test.describe("canvas editor", () => {
       await pickElement(page, "orders", "Orders", 45, "h1");
       await propertiesToggle(page).click();
       const panel = propertiesOf(page);
-      await panel.getByRole("textbox", { name: "Width", exact: true }).fill("622");
+      await panel.getByRole("textbox", { name: "W", exact: true }).fill("622");
       await deleteElement(other, "orders", "Orders", 45, "h1");
       await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
       await expect(page.locator(".canvas-stage")).toBeFocused();
@@ -2652,13 +2713,274 @@ test.describe("canvas editor", () => {
       await propertiesToggle(reader).click();
       const panel = propertiesOf(reader);
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders");
-      await expect(panel).toContainText("This design is read only");
-      await expect(panel.getByRole("button", { name: "Lock position" })).toHaveCount(0);
-      await expect(panel.getByRole("button", { name: "Copy link to this artboard" })).toBeVisible();
+      await expect(panel.getByRole("group", { name: "Size" })).toContainText("640");
+      await expect(panel.getByRole("combobox", { name: "Page" })).toHaveCount(0);
+      await expect(panel.getByRole("switch", { name: "Lock artboard" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
       await expect(panel.getByRole("button", { name: "Download PNG" })).toBeVisible();
     } finally {
       await context.close().catch(() => {});
     }
+  });
+
+  test("an HTML element edits its opacity, reloads, undoes and redoes, and keeps its gradient", async ({ page }) => {
+    const scene = emptyScene();
+    const html = `<!doctype html><html style="width:640px;height:420px"><head><meta charset="utf-8"><style>#copy { opacity: 0.6; background-image: linear-gradient(red, blue); }</style></head><body style="margin:0;padding:24px;width:640px;height:420px;box-sizing:border-box;font:16px/1.5 system-ui"><h1 style="margin:0;width:320px">Orders title</h1><p id="copy" style="margin:16px 0;width:300px">Orders text</p><button style="width:160px;height:48px">Orders button</button></body></html>`;
+    scene.frames.push(frameOf(scene, "orders", "Orders", { w: 640, h: 420, html }));
+    const id = await newCanvas(page, "Properties gradient", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    await selectFrame(page, "Orders");
+    const at = await elementSpot(page, "orders", 60, 100);
+    await page.mouse.click(at.x, at.y);
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+    const appearance = panel.getByRole("group", { name: "Appearance" });
+    await expect(appearance).toContainText("Gradient");
+    const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+    await expect(opacity).toHaveValue("60");
+    const paragraph = page.frameLocator("iframe[title='Artboard Orders']").locator("#copy");
+    await expect(paragraph).toHaveCSS("opacity", "0.6");
+
+    await opacity.fill("50");
+    await opacity.press("Enter");
+    await expect(opacity).toHaveValue("50");
+    await expect(paragraph).toHaveCSS("opacity", "0.5");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).toMatch(/<p[^>]*style="[^"]*opacity: ?0\.5/);
+    expect(await frameHtmlOf(page, id, "orders")).toContain("linear-gradient(red, blue)");
+
+    const undo = buttonByName(page, "Undo");
+    await expect(undo).toBeEnabled({ timeout: 5_000 });
+    await undo.click();
+    await expect(opacity).toHaveValue("60");
+    await expect(paragraph).toHaveCSS("opacity", "0.6");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).not.toMatch(/<p[^>]*style="[^"]*opacity/);
+    expect(await frameHtmlOf(page, id, "orders")).toContain("linear-gradient(red, blue)");
+
+    const redo = buttonByName(page, "Redo");
+    await expect(redo).toBeEnabled({ timeout: 5_000 });
+    await redo.click();
+    await expect(opacity).toHaveValue("50");
+    await expect(paragraph).toHaveCSS("opacity", "0.5");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).toMatch(/<p[^>]*style="[^"]*opacity: ?0\.5/);
+
+    await page.reload();
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    await selectFrame(page, "Orders");
+    const again = await elementSpot(page, "orders", 60, 100);
+    await page.mouse.click(again.x, again.y);
+    await propertiesToggle(page).click();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+    const reloadedOpacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+    await expect(reloadedOpacity).toHaveValue("50");
+    await expect(panel.getByRole("group", { name: "Appearance" })).toContainText("Gradient");
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("#copy")).toHaveCSS("opacity", "0.5");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).toMatch(/<p[^>]*style="[^"]*opacity: ?0\.5/);
+
+    await panel.getByRole("button", { name: "Reset opacity", exact: true }).click();
+    await expect(reloadedOpacity).toHaveValue("60");
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("#copy")).toHaveCSS("opacity", "0.6");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).not.toMatch(/<p[^>]*style="[^"]*opacity/);
+    await expect(panel.getByRole("group", { name: "Appearance" })).toContainText("Gradient");
+  });
+
+  test("a native frame and a rectangle show their values, edit and undo", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(nativeFrameOf(scene, 0));
+    const id = await newCanvas(page, "Properties native", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator(".canvas-frame[data-frame-id='native']")).toBeVisible();
+    await selectFrame(page, "Native frame");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
+    const size = panel.getByRole("group", { name: "Size" });
+    await expect(size).toContainText("640");
+    await expect(size).toContainText("420");
+    await expect(size).toContainText("Read only");
+    await expect(panel.getByRole("combobox", { name: "Page" })).toBeEnabled();
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).not.toBeChecked();
+
+    await page.locator("[data-node-id='card']").click();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
+    const position = panel.getByRole("group", { name: "Position and size" });
+    await expect(position).toContainText("24");
+    await expect(position).toContainText("160");
+    await expect(position).toContainText("80");
+    await expect(position).toContainText("Read only");
+    await expect(panel.getByRole("textbox", { name: "X", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("textbox", { name: "Fill hex", exact: true })).toHaveValue("#22c55e");
+    const radius = panel.getByRole("textbox", { name: "Radius", exact: true });
+    await expect(radius).toHaveValue("8");
+
+    await radius.fill("16");
+    await radius.press("Enter");
+    await expect(radius).toHaveValue("16");
+    await expect.poll(async () => (await frameNodeOf(page, id, "native", "card"))?.radius).toBe(16);
+    await expect(page.locator("[data-node-id='card']")).toHaveCSS("border-radius", "16px");
+
+    const undo = buttonByName(page, "Undo");
+    await expect(undo).toBeEnabled({ timeout: 5_000 });
+    await undo.click();
+    await expect(radius).toHaveValue("8");
+    await expect.poll(async () => (await frameNodeOf(page, id, "native", "card"))?.radius).toBe(8);
+    await expect(page.locator("[data-node-id='card']")).toHaveCSS("border-radius", "8px");
+  });
+
+  test("a locked HTML and native artboard show values, unlock to edit and lock again", async ({ page }) => {
+    const scene = emptyScene();
+    const size = { w: 640, h: 420 };
+    scene.frames.push(frameOf(scene, "orders", "Orders", { ...size, html: PROPERTIES_HTML("Orders"), locked: true }));
+    scene.frames.push(nativeFrameOf(scene, 720, { locked: true }));
+    const id = await newCanvas(page, "Properties lock", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const panel = propertiesOf(page);
+    const frameLocked = async (frameId: string) => {
+      const { scene: stored } = await sceneOf(page, id);
+      return stored.frames.find((entry) => entry.id === frameId)?.locked === true;
+    };
+    const cardRadius = async () => (await frameNodeOf(page, id, "native", "card"))?.radius;
+
+    await selectFrame(page, "Orders");
+    await propertiesToggle(page).click();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders");
+    await expect(panel).toContainText("This artboard is locked.");
+    await expect(panel.getByRole("button", { name: "Unlock artboard" })).toBeVisible();
+    await expect(panel.getByRole("group", { name: "Size" })).toContainText("640");
+    await expect(panel.getByRole("combobox", { name: "Page" })).toBeDisabled();
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).toBeChecked();
+    const spot = await elementSpot(page, "orders", 60, 90);
+    await page.mouse.click(spot.x, spot.y);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+    await expect(panel).toContainText("This artboard is locked.");
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
+    const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+    await expect(width).toBeDisabled();
+    await expect(width).toHaveValue("300");
+    await expect(opacity).toBeDisabled();
+    await expect(panel.getByRole("textbox", { name: "Content" })).toBeDisabled();
+    await panel.getByRole("button", { name: "Unlock artboard" }).click();
+    await expect.poll(() => frameLocked("orders")).toBe(false);
+    await expect(panel.getByRole("button", { name: "Unlock artboard" })).toHaveCount(0);
+    await expect(width).toBeEnabled();
+    await opacity.fill("50");
+    await opacity.press("Enter");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).toMatch(/opacity: ?0\.5/);
+    await selectFrame(page, "Orders");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders");
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).not.toBeChecked();
+    await panel.getByRole("switch", { name: "Lock artboard" }).click();
+    await expect.poll(() => frameLocked("orders")).toBe(true);
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).toBeChecked();
+
+    await selectFrame(page, "Native frame");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
+    await expect(panel).toContainText("This artboard is locked.");
+    await expect(panel.getByRole("button", { name: "Unlock artboard" })).toBeVisible();
+    await expect(panel.getByRole("group", { name: "Size" })).toContainText("640");
+    await page.locator("[data-node-id='card']").click();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
+    await expect(panel).toContainText("This artboard is locked.");
+    await expect(panel.getByRole("group", { name: "Position and size" })).toContainText("160");
+    const fill = panel.getByRole("textbox", { name: "Fill hex", exact: true });
+    const radius = panel.getByRole("textbox", { name: "Radius", exact: true });
+    await expect(fill).toBeDisabled();
+    await expect(fill).toHaveValue("#22c55e");
+    await expect(radius).toBeDisabled();
+    await expect(radius).toHaveValue("8");
+    await panel.getByRole("button", { name: "Unlock artboard" }).click();
+    await expect.poll(() => frameLocked("native")).toBe(false);
+    await expect(radius).toBeEnabled();
+    await radius.fill("16");
+    await radius.press("Enter");
+    await expect.poll(cardRadius).toBe(16);
+    await selectFrame(page, "Native frame");
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).not.toBeChecked();
+    await panel.getByRole("switch", { name: "Lock artboard" }).click();
+    await expect.poll(() => frameLocked("native")).toBe(true);
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).toBeChecked();
+    await page.locator("[data-node-id='card']").click();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
+    await expect(panel.getByRole("textbox", { name: "Radius", exact: true })).toBeDisabled();
+    await expect(panel.getByRole("textbox", { name: "Radius", exact: true })).toHaveValue("16");
+  });
+
+  test("a reader and a commenter read an element and a rectangle without edit controls", async ({ page, browser }) => {
+    for (const role of ["reader", "commenter"] as const) {
+      const scene = elementPropertiesScene();
+      const id = await newCanvas(page, `Properties ${role}`, scene);
+      await saveSceneRevision(page, id, scene);
+      const cookie = role === "reader" ? await addReader(page, id) : await addCommenter(page, id);
+      const context = await browser.newContext();
+      await context.addCookies([
+        {
+          name: "artiflow.session_token",
+          value: cookie,
+          domain: "127.0.0.1",
+          path: "/",
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+      const viewer = await context.newPage();
+      try {
+        await viewer.goto(`${ORIGIN}/canvas/${id}`);
+        await expect(viewer.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+        await selectFrame(viewer, "Orders");
+        const at = await elementSpot(viewer, "orders", 60, 90);
+        await viewer.mouse.click(at.x, at.y);
+        await expect(propertiesOf(viewer)).toHaveCount(0);
+        await propertiesToggle(viewer).click();
+        const panel = propertiesOf(viewer);
+        await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+        await expect(panel.getByRole("group", { name: "Size" })).toContainText("300");
+        await expect(panel.getByRole("group", { name: "Content" })).toContainText("Orders text");
+        await expect(panel.locator("input, textarea, select, [role='combobox'], [role='switch']")).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Fill", exact: true })).toHaveCount(0);
+
+        await viewer.locator("[data-node-id='card']").click();
+        await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
+        await expect(panel.getByRole("group", { name: "Position and size" })).toContainText("160");
+        await expect(panel.getByRole("group", { name: "Appearance" })).toContainText("#22c55e");
+        await expect(panel.locator("input, textarea, select, [role='combobox'], [role='switch']")).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Fill", exact: true })).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Bring to front", exact: true })).toHaveCount(0);
+      } finally {
+        await context.close().catch(() => {});
+      }
+    }
+  });
+
+  test("an old version shows the old-version notice, values and Go to current version", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1", { w: 640, h: 420 }));
+    const id = await newCanvas(page, "Properties old version", scene);
+    const first = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => ({ ...frame, w: 700 })),
+    });
+    await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => ({ ...frame, w: 760 })),
+    });
+    await page.goto(`/canvas/${id}?revision=${first.revisionId}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    await selectFrame(page, "Artboard 1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    await expect(panel).toContainText("You’re viewing an old version.");
+    await expect(panel.getByRole("group", { name: "Size" })).toContainText("700");
+    await expect(panel.getByRole("group", { name: "Arrange" })).toContainText("Lock artboard");
+    await expect(panel.getByRole("combobox", { name: "Page" })).toHaveCount(0);
+    await expect(panel.getByRole("switch", { name: "Lock artboard" })).toHaveCount(0);
+    const goCurrent = panel.getByRole("button", { name: "Go to current version" });
+    await expect(goCurrent).toBeVisible();
+    await goCurrent.click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("revision")).toBeNull();
+    await expect(page.getByRole("button", { name: "Back to the current version" })).toHaveCount(0);
   });
 });
 
@@ -2711,13 +3033,14 @@ test.describe("canvas with touch", () => {
     const inside = await elementSpot(page, "checkout", 100, 150);
     await page.touchscreen.tap(inside.x, inside.y);
     await toggle.tap();
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<button>");
-    await expect(panel.getByRole("textbox", { name: "Width", exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout button");
+    await expect(panel.getByRole("textbox", { name: "W", exact: true })).toBeVisible();
     expect(await small()).toEqual([]);
-    await panel.getByRole("button", { name: "Add border" }).scrollIntoViewIfNeeded();
     const fill = panel.getByRole("button", { name: "Add fill" });
     if ((await fill.count()) > 0) await fill.tap();
-    await panel.getByRole("button", { name: "Fill color", exact: true }).tap();
+    const fillButton = panel.getByRole("button", { name: "Fill", exact: true });
+    await fillButton.scrollIntoViewIfNeeded();
+    await fillButton.tap();
     const swatches = page.getByRole("group", { name: "Swatches" }).getByRole("button");
     await expect(swatches.first()).toBeVisible();
     await expect
@@ -2734,6 +3057,31 @@ test.describe("canvas with touch", () => {
     await panel.getByRole("button", { name: "Close" }).tap();
     await expect(panel).toHaveCount(0);
     await tap("orders");
+    await expect(panel).toHaveCount(0);
+  });
+
+  test("a tapped element edits its width in the bottom sheet", async ({ page }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+    const id = await newCanvas(page, "Properties touch edit", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await page.getByRole("button", { name: "Select Orders", exact: true }).tap();
+    const at = await elementSpot(page, "orders", 60, 100);
+    await page.touchscreen.tap(at.x, at.y);
+    const panel = propertiesOf(page);
+    await expect(panel).toHaveCount(0);
+    await propertiesToggle(page).tap();
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+    await expect.poll(async () => Math.abs(((await panel.boundingBox())?.y ?? 0) - 844 * 0.45)).toBeLessThan(2);
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
+    await expect(width).toHaveValue("300");
+    await width.tap();
+    await width.fill("280");
+    await width.press("Enter");
+    await expect(width).toHaveValue("280");
+    await expect.poll(() => frameHtmlOf(page, id, "orders")).toMatch(/<p[^>]*width: ?280px/);
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("p")).toHaveCSS("width", "280px");
+    await panel.getByRole("button", { name: "Close" }).tap();
     await expect(panel).toHaveCount(0);
   });
 });

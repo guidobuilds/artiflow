@@ -37,11 +37,12 @@ reach the prototype:
   While `locked` is true, the engine compares every locked frame of the base scene with the final
   one: a changed name, position, size, `page`, `source`, `html`, `mode`, node set or node order,
   any native node property, its `overrides`, or a missing frame refuses **the whole batch** with
-  `frame_locked` and its `frameId`, writes nothing, and applies to any batch including
+  `frame_locked` naming the frame, writes nothing, and applies to any batch including
   `replace_scene`, the canvas save and every HTTP or MCP path that uses the engine. `delivery`,
   `isInteractive`, `locked` and `reorder_frame` are not protected changes. The page is compared by
-  effective page: raw-equal pages (a page reorder, or adding the first page) are always equal, and
-  stamping the first page explicitly on a frame that had none is not a change. Unlocking is
+  effective page: equal raw `page` values (including both naming none, so a page reorder or adding
+  the first page leaves a frame unchanged) are always equal, and stamping the first page explicitly
+  on a frame that had none is not a change. Unlocking is
   explicit: `update_frame` with `locked: false` is accepted, but changing the frame or its nodes
   needs a later batch: the same batch that unlocks and edits or moves is refused. A `replace_scene`
   that copies the document without touching the locked frame is accepted. Content with no `page`

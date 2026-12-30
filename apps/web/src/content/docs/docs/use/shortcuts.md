@@ -29,23 +29,28 @@ choose **Shortcuts** in the title menu to see what applies to you.
 
 ## Editing
 
-| Action                            | Where       | Keys                            |
-| --------------------------------- | ----------- | ------------------------------- |
-| Undo                              | Doc, Design | Ctrl or Cmd + Z                 |
-| Redo                              | Doc, Design | Ctrl or Cmd + Shift + Z         |
-| Bold, italic, underline           | Doc         | Ctrl or Cmd + B, I, U           |
-| Strikethrough                     | Doc         | Ctrl or Cmd + Shift + S         |
-| Code                              | Doc         | Ctrl or Cmd + E                 |
-| Add or edit a link                | Doc         | Ctrl or Cmd + K                 |
-| Bulleted, numbered or task list   | Doc         | Ctrl or Cmd + Shift + 8, 7 or 9 |
-| Find and replace                  | Doc         | Ctrl or Cmd + F                 |
-| Open the block menu               | Doc         | / at the start of a line        |
-| Select, move around               | Design      | V, H                            |
-| Artboard, note, pencil            | Design      | A, N, P                         |
-| Text, rectangle                   | Design      | T, R                            |
-| Delete the selection              | Design      | Delete or Backspace             |
-| Duplicate an element              | Design      | Ctrl or Cmd + D                 |
-| Move a layer up or down           | Design      | Alt + Up or Down arrow          |
-| Add to the selection              | Design      | Shift + click                   |
-| Move the canvas by dragging       | Design      | Space + drag                    |
-| Zoom to the selection, or to 100% | Design      | Shift + 2, Ctrl or Cmd + 0      |
+| Action                                     | Where       | Keys                                       |
+| ------------------------------------------ | ----------- | ------------------------------------------ |
+| Undo                                       | Doc, Design | Ctrl or Cmd + Z                            |
+| Redo                                       | Doc, Design | Ctrl or Cmd + Shift + Z                    |
+| Bold, italic, underline                    | Doc         | Ctrl or Cmd + B, I, U                      |
+| Strikethrough                              | Doc         | Ctrl or Cmd + Shift + S                    |
+| Code                                       | Doc         | Ctrl or Cmd + E                            |
+| Add or edit a link                         | Doc         | Ctrl or Cmd + K                            |
+| Bulleted, numbered or task list            | Doc         | Ctrl or Cmd + Shift + 8, 7 or 9            |
+| Find and replace                           | Doc         | Ctrl or Cmd + F                            |
+| Open the block menu                        | Doc         | / at the start of a line                   |
+| Select, move around                        | Design      | V, H                                       |
+| Artboard, note, pencil                     | Design      | A, N, P                                    |
+| Text, rectangle                            | Design      | T, R                                       |
+| Delete the selection                       | Design      | Delete or Backspace                        |
+| Duplicate an element                       | Design      | Ctrl or Cmd + D                            |
+| Move a layer up or down                    | Design      | Alt + Up or Down arrow                     |
+| Add to the selection                       | Design      | Shift + click                              |
+| Move the canvas by dragging                | Design      | Space + drag                               |
+| Zoom to the selection, or to 100%          | Design      | Shift + 2, Ctrl or Cmd + 0                 |
+| Save a value in Properties                 | Design      | Enter                                      |
+| Add a line in Content                      | Design      | Enter                                      |
+| Save Content                               | Design      | Ctrl or Cmd + Enter                        |
+| Change a number by 1 or 10                 | Design      | Up or Down arrow, Shift + Up or Down arrow |
+| Close Properties or discard what you typed | Design      | Esc                                        |

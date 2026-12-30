@@ -21,7 +21,9 @@ pages or choose **Add page**.
 
 1. Click a screen name to select the screen, then click inside it to select an element.
 2. Choose **Properties** at the top right of the canvas, or press I, to see its settings. Change what
-   you need: **Text**, **Size**, **Layout** or **Appearance**.
+   you need in the sections that apply, such as **Content**, **Typography**, **Size**,
+   **Position and size**, **Layout**, **Padding**, **Appearance**, **Stroke**, **Arrange** or
+   **Export**.
 3. To retype text where it sits, double-click it. A small bar lets you change weight, color, links,
    lists and alignment.
 4. Use the bar next to the selection to insert a piece, duplicate it or delete it.
@@ -37,6 +39,43 @@ your change is still there: choose **Try again**.
 
 The tool bar at the bottom also has **Undo**, **Redo**, **Artboard**, **Note**, **Pencil**, **Text**,
 **Rectangle** and **Add comment**. See [Keyboard shortcuts](/docs/use/shortcuts/).
+
+## What Properties shows
+
+| What you select        | What Properties shows                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An artboard            | **Size** and **Arrange**. A screen also shows **Export** and **Actions** such as **Copy link** and **Play**.                                           |
+| A rectangle            | **Position and size**, **Appearance** and **Actions**.                                                                                                 |
+| Text or a note         | **Content**, **Typography**, **Position and size** and **Actions**. A note also shows **Annotation**.                                                  |
+| An image               | **Image**, **Position and size** and **Actions**.                                                                                                      |
+| A line                 | **Stroke**, **Position and size** and **Actions**.                                                                                                     |
+| Several objects        | The settings they share when they are the same type, or **Summary** when they have nothing in common, and **Actions** to reorder or delete them.       |
+| An element of a screen | The sections that apply, such as **Content**, **Typography**, **Size**, **Layout**, **Padding**, **Appearance**, **Export** and **Technical details**. |
+| A form field           | **Size**, **Padding**, **Appearance**, **Export** and **Technical details**.                                                                           |
+| Part of a graphic      | **Size**, **Explanation** and **Technical details**. Use **Explanation** to select the whole graphic.                                                  |
+
+On an object drawn in the Design, such as a rectangle, a text, a note, an image or a line,
+**Position and size** shows the values, but you change them on the canvas.
+
+On an element of a screen, **From artboard** means the value comes from the screen and you have not
+changed it. After you change a value, choose **Reset** to put the original value back, or **Remove**
+to clear a fill, border or shadow you added. When several selected objects have different values, the
+field says **Mixed**. Some values are shown but cannot be edited here, such as **Gradient**.
+
+In **Content**, press Enter to start a new line. Press Ctrl or Cmd + Enter, or leave the field, to
+save.
+
+If a value is not saved, Properties shows the value that is saved. Choose **Try again** to send your
+value again, or **Use saved value** to go back to the saved value.
+
+## Lock an artboard
+
+Select an artboard, open **Properties** and turn on **Lock artboard** in **Arrange**. While an
+artboard is locked, you cannot move it, send it to another page or change anything inside it.
+
+You can still select it, read its values, copy its link, play it and download it. Open **Properties**
+and choose **Unlock artboard** to change it again. Viewers, commenters and old versions see values
+only.
 
 ## Try a screen
 
