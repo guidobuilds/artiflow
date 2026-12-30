@@ -547,44 +547,66 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   };
   const stylePartsOf = (raw) => {
     const parts = [];
-    let current = "";
     let quote = null;
     let depth = 0;
-    for (const character of raw) {
+    let start = 0;
+    for (let index = 0; index < raw.length; index += 1) {
+      const character = raw[index];
       if (quote !== null) {
-        current += character;
         if (character === quote) quote = null;
         continue;
       }
       if (character === '"' || character === "'") {
         quote = character;
-        current += character;
         continue;
       }
       if (character === "(") depth += 1;
       if (character === ")") depth = Math.max(0, depth - 1);
       if (character === ";" && depth === 0) {
-        parts.push(current);
-        current = "";
-        continue;
+        parts.push(raw.slice(start, index));
+        start = index + 1;
       }
-      current += character;
     }
-    parts.push(current);
+    parts.push(raw.slice(start));
     return parts;
   };
-  const DECLARATION = /^(\\s*)([-\\w]+)(\\s*:\\s*)([\\s\\S]*?)(\\s*)$/;
+  const isStyleWhitespace = (character) => character !== undefined && /\\s/.test(character);
+  const isStyleNameChar = (character) => character !== undefined && /[-\\w]/.test(character);
+  const parseDeclaration = (part) => {
+    let index = 0;
+    while (isStyleWhitespace(part[index])) index += 1;
+    const lead = part.slice(0, index);
+    const nameStart = index;
+    while (isStyleNameChar(part[index])) index += 1;
+    if (index === nameStart) return null;
+    const name = part.slice(nameStart, index);
+    const separatorStart = index;
+    while (isStyleWhitespace(part[index])) index += 1;
+    if (part[index] !== ":") return null;
+    index += 1;
+    while (isStyleWhitespace(part[index])) index += 1;
+    const separator = part.slice(separatorStart, index);
+    const rest = part.slice(index);
+    let end = rest.length;
+    while (end > 0 && isStyleWhitespace(rest[end - 1])) end -= 1;
+    return { lead, name, separator, value: rest.slice(0, end), trail: rest.slice(end) };
+  };
   const shorthandFamilyOf = (name) =>
     hasOwn(EDIT_SHORTHAND_FAMILIES, name) ? EDIT_SHORTHAND_FAMILIES[name] : ["all"];
-  const hasLaterShorthand = (parts, index, name) => {
+  const lastIndexesOf = (names) => {
+    const lastIndex = new Map();
+    for (let index = 0; index < names.length; index += 1) {
+      const name = names[index];
+      if (name === null) continue;
+      lastIndex.set(name, index);
+    }
+    return lastIndex;
+  };
+  const hasLaterShorthand = (lastIndex, index, name) => {
     const family = shorthandFamilyOf(name);
-    for (let cursor = index + 1; cursor < parts.length; cursor += 1) {
-      const part = parts[cursor];
-      if (part === null) continue;
-      const match = DECLARATION.exec(part);
-      if (match === null) continue;
-      const other = String(match[2] || "").toLowerCase();
-      if (family.indexOf(other) !== -1) return true;
+    for (let cursor = 0; cursor < family.length; cursor += 1) {
+      const last = lastIndex.get(family[cursor]);
+      if (last !== undefined && last > index) return true;
     }
     return false;
   };
@@ -603,11 +625,18 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       return fresh.join("; ");
     }
     const parts = stylePartsOf(raw);
+    const parsed = [];
+    const names = [];
     for (let index = 0; index < parts.length; index += 1) {
-      const part = parts[index];
-      const match = DECLARATION.exec(part);
-      if (match === null) continue;
-      const name = String(match[2] || "").toLowerCase();
+      const declaration = parseDeclaration(parts[index]);
+      parsed.push(declaration);
+      names.push(declaration === null ? null : declaration.name.toLowerCase());
+    }
+    const lastIndex = lastIndexesOf(names);
+    for (let index = 0; index < parts.length; index += 1) {
+      const declaration = parsed[index];
+      const name = names[index];
+      if (declaration === null || name === null) continue;
       if (!pending.has(name)) continue;
       const value = pending.get(name);
       if (value === null) {
@@ -615,14 +644,14 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         parts[index] = null;
         continue;
       }
-      if (hasLaterShorthand(parts, index, name)) {
+      if (hasLaterShorthand(lastIndex, index, name)) {
         parts[index] = null;
         continue;
       }
       pending.delete(name);
       const trimmed = String(value).trim();
-      if (trimmed === String(match[4] || "").trim()) continue;
-      parts[index] = String(match[1] || "") + String(match[2] || "") + String(match[3] || "") + trimmed + String(match[5] || "");
+      if (trimmed === declaration.value.trim()) continue;
+      parts[index] = declaration.lead + declaration.name + declaration.separator + trimmed + declaration.trail;
     }
     const added = [];
     pending.forEach((value, name) => {

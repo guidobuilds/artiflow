@@ -29,6 +29,38 @@ const patch = (ops: readonly InteriorPatchOp[], extra: Partial<{ nodeId: string;
   ops,
 });
 
+const inlineStyleOp = (name: string, value: string | null): InteriorPatchOp => ({ kind: "inline-style", name, value });
+
+const bridgeStyleAfter = (raw: string, ops: readonly InteriorPatchOp[]): string => {
+  const nonce = "nonce-style-table";
+  const frame = createFakeFrame({
+    tag: "html",
+    children: [{ tag: "body", children: [{ tag: "p", attrs: { style: raw } }] }],
+  });
+  runBridge(interiorBridgeBody({ nonce }), frame);
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce,
+    type: "artboard:snapshot",
+    requestId: "snap-style-table",
+  });
+  const snapshot = (frame.posted.at(-1) as { snapshot: { digest: string } }).snapshot;
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce,
+    type: "artboard:patch",
+    requestId: "patch-style-table",
+    nodeId: "0/0/0",
+    digest: snapshot.digest,
+    ops,
+  });
+  const result = frame.posted.at(-1) as { readonly type?: string };
+  assert.equal(result.type, "artboard:patch:result");
+  return frame.root.children[0]?.children[0]?.getAttribute("style") ?? "";
+};
+
 test("the document digest is stable, sixteen hex digits and sensitive to one character", () => {
   assert.equal(interiorDigestOf("hola"), interiorDigestOf("hola"));
   assert.match(interiorDigestOf("hola"), /^[0-9a-f]{16}$/);
@@ -466,5 +498,180 @@ test("the bridge merges a longhand after a later shorthand the same way", () => 
     const result = frame.posted.at(-1) as { type?: string };
     assert.equal(result.type, "artboard:patch:result", initial);
     assert.equal(frame.root.children[0]?.children[0]?.getAttribute("style")?.trim(), expected, initial);
+  }
+});
+
+test("the three style merges keep byte-identical results", () => {
+  const cases: [string, InteriorPatchOp[], string][] = [
+    ["padding: 24px 16px; color: red", [inlineStyleOp("color", "blue")], "padding: 24px 16px; color: blue"],
+    ["color: red; padding-top: 4px", [inlineStyleOp("padding-top", "10px")], "color: red; padding-top: 10px"],
+    ["color: red; color: green; gap: 4px", [inlineStyleOp("color", "blue")], "color: blue; color: green; gap: 4px"],
+    [
+      "padding-top: 1px; padding-top: 2px; padding: 0; color: red",
+      [inlineStyleOp("padding-top", "10px")],
+      " padding: 0; color: red; padding-top: 10px",
+    ],
+    ["padding-top: 1px; padding: 0", [inlineStyleOp("padding-top", null)], " padding: 0"],
+    ["color: red; color: green; gap: 4px", [inlineStyleOp("color", null)], " color: green; gap: 4px"],
+    ["color: red; all: initial", [inlineStyleOp("color", "blue")], " all: initial; color: blue"],
+    ["all: initial; color: red", [inlineStyleOp("color", "blue")], "all: initial; color: blue"],
+    [
+      "COLOR: red; Padding-Top: 4px",
+      [inlineStyleOp("padding-top", "10px"), inlineStyleOp("color", "blue")],
+      "COLOR: blue; Padding-Top: 10px",
+    ],
+    [
+      "color: red; padding-top: 4px; padding: 8px; gap: 2px",
+      [inlineStyleOp("color", "blue"), inlineStyleOp("padding-top", "10px"), inlineStyleOp("gap", null)],
+      "color: blue; padding: 8px; padding-top: 10px",
+    ],
+    [
+      "border-top-width: 1px; border-width: 2px",
+      [inlineStyleOp("border-top-width", "3px"), inlineStyleOp("border-width", "4px")],
+      " border-width: 4px; border-top-width: 3px",
+    ],
+    [
+      "border-width: 2px; border-top-width: 1px",
+      [inlineStyleOp("border-top-width", "3px"), inlineStyleOp("border-width", "4px")],
+      " border-top-width: 3px; border-width: 4px",
+    ],
+    [
+      "border: 2px solid red; border-top-width: 1px",
+      [inlineStyleOp("border-top-width", "5px"), inlineStyleOp("border-width", "3px")],
+      "border: 2px solid red; border-top-width: 5px; border-width: 3px",
+    ],
+    ["color: red /* keep me */; gap: 4px", [inlineStyleOp("color", "blue")], "color: blue; gap: 4px"],
+    ["/* top */ color: red; gap: 4px", [inlineStyleOp("color", "blue")], "/* top */ color: red; gap: 4px; color: blue"],
+    ["color: red /* ; */; gap: 4px", [inlineStyleOp("color", "blue")], "color: blue ; */; gap: 4px"],
+    ["font-family: 'x;y'; color: red", [inlineStyleOp("color", "blue")], "font-family: 'x;y'; color: blue"],
+    ['font-family: "a;b"; color: red', [inlineStyleOp("color", "blue")], 'font-family: "a;b"; color: blue'],
+    [
+      "background-image: url(data:image/svg+xml;utf8,<svg></svg>); color: red",
+      [inlineStyleOp("color", "blue")],
+      "background-image: url(data:image/svg+xml;utf8,<svg></svg>); color: blue",
+    ],
+    [
+      'background-image: url("a;b.png"); color: red',
+      [inlineStyleOp("color", "blue")],
+      'background-image: url("a;b.png"); color: blue',
+    ],
+    [
+      "",
+      [inlineStyleOp("color", "blue"), inlineStyleOp("gap", null), inlineStyleOp("padding-top", "10px")],
+      "color: blue; padding-top: 10px",
+    ],
+    ["   \n ", [inlineStyleOp("color", "blue"), inlineStyleOp("gap", null)], "color: blue"],
+    ["color: red;", [inlineStyleOp("gap", "4px")], "color: red; gap: 4px;"],
+    ["color: red;  ", [inlineStyleOp("gap", "4px")], "color: red; gap: 4px;  "],
+    ["color: red", [inlineStyleOp("color", null)], ""],
+    ["color: red; gap: 4px; ", [inlineStyleOp("color", null)], " gap: 4px; "],
+    [
+      "color red; color: red; : blue; gap 4px",
+      [inlineStyleOp("color", "blue")],
+      "color red; color: blue; : blue; gap 4px",
+    ],
+    [
+      "\n  Padding-Top :\t 1px \n; color:red",
+      [inlineStyleOp("padding-top", "10px")],
+      "\n  Padding-Top :\t 10px \n; color:red",
+    ],
+    [
+      "margin-top: 1px; margin: 2px; margin-top: 3px",
+      [inlineStyleOp("margin-top", "10px")],
+      " margin: 2px; margin-top: 10px",
+    ],
+    ["PADDING-TOP: 4px; PADDING: 8px", [inlineStyleOp("padding-top", "10px")], " PADDING: 8px; padding-top: 10px"],
+    [
+      "border-top-width: 1px; border-left-width: 2px",
+      [inlineStyleOp("border-top-width", "3px")],
+      "border-top-width: 3px; border-left-width: 2px",
+    ],
+    ["row-gap: 2px; gap: 4px", [inlineStyleOp("gap", "6px")], "row-gap: 2px; gap: 6px"],
+    ["row-gap: 2px; gap: 4px", [inlineStyleOp("row-gap", "6px")], " gap: 4px; row-gap: 6px"],
+    [
+      "flex-direction: row; flex-flow: row wrap",
+      [inlineStyleOp("flex-direction", "column")],
+      " flex-flow: row wrap; flex-direction: column",
+    ],
+    ["color: red", [{ kind: "text", value: "hola" }], "color: red"],
+    ["color: red", [inlineStyleOp("color", "blue"), inlineStyleOp("color", "green")], "color: green"],
+    ["color: red; all: initial", [inlineStyleOp("color", null)], " all: initial"],
+    ['content: "a:b;c"; color: red', [inlineStyleOp("color", "blue")], 'content: "a:b;c"; color: blue'],
+    [
+      "background-image: linear-gradient(rgba(0, 0, 0, 0.5), red); color: red",
+      [inlineStyleOp("color", "blue")],
+      "background-image: linear-gradient(rgba(0, 0, 0, 0.5), red); color: blue",
+    ],
+  ];
+  for (const [raw, ops, expected] of cases) {
+    const declarations: Record<string, string | null> = {};
+    for (const op of ops) if (op.kind === "inline-style") declarations[op.name] = op.value;
+    assert.equal(interiorInlineStyleOf(raw, ops), expected, `inline: ${raw}`);
+    assert.equal(applyStyleDeclarations(raw, declarations), expected, `serializer: ${raw}`);
+    assert.equal(bridgeStyleAfter(raw, ops), expected, `bridge: ${raw}`);
+  }
+});
+
+const repeatedStyle = (count: number): string => "padding-top:1px;".repeat(count) + "padding:0";
+
+const growthRatio = (run: (raw: string) => string): number => {
+  const short = repeatedStyle(1000);
+  const long = repeatedStyle(8000);
+  run(short);
+  const shortStart = performance.now();
+  run(short);
+  const shortMs = performance.now() - shortStart;
+  const longStart = performance.now();
+  run(long);
+  const longMs = performance.now() - longStart;
+  return longMs / Math.max(shortMs, 1);
+};
+
+test("the serializer style merge scales linearly with repeated declarations", () => {
+  const ratio = growthRatio((raw) => applyStyleDeclarations(raw, { "padding-top": "10px" }));
+  assert.ok(ratio < 20, `serializer growth ratio ${ratio.toFixed(1)}`);
+});
+
+test("the inline style merge scales linearly with repeated declarations", () => {
+  const ratio = growthRatio((raw) => interiorInlineStyleOf(raw, [inlineStyleOp("padding-top", "10px")]));
+  assert.ok(ratio < 20, `inline growth ratio ${ratio.toFixed(1)}`);
+});
+
+test("the bridge style merge scales linearly with repeated declarations", () => {
+  const ratio = growthRatio((raw) => bridgeStyleAfter(raw, [inlineStyleOp("padding-top", "10px")]));
+  assert.ok(ratio < 20, `bridge growth ratio ${ratio.toFixed(1)}`);
+});
+
+test("a one megabyte inline style stays editable in the three style merges", () => {
+  const raw = repeatedStyle(62_500);
+  assert.ok(raw.length >= 1_000_000);
+  const ops = [inlineStyleOp("padding-top", "10px")];
+  const expected = "padding:0; padding-top: 10px";
+  const runs: [string, () => string][] = [
+    ["serializer", () => applyStyleDeclarations(raw, { "padding-top": "10px" })],
+    ["inline", () => interiorInlineStyleOf(raw, ops)],
+    ["bridge", () => bridgeStyleAfter(raw, ops)],
+  ];
+  for (const [name, run] of runs) {
+    const startedAt = performance.now();
+    assert.equal(run(), expected, name);
+    const elapsed = performance.now() - startedAt;
+    assert.ok(elapsed < 5_000, `${name} took ${elapsed}ms for ${raw.length} bytes`);
+  }
+});
+
+test("a long run of spaces inside one value stays fast in the three style merges", () => {
+  const raw = "color: a" + " ".repeat(200_000) + "b";
+  const ops = [inlineStyleOp("color", "red")];
+  const runs: [string, () => string][] = [
+    ["serializer", () => applyStyleDeclarations(raw, { color: "red" })],
+    ["inline", () => interiorInlineStyleOf(raw, ops)],
+    ["bridge", () => bridgeStyleAfter(raw, ops)],
+  ];
+  for (const [name, run] of runs) {
+    const startedAt = performance.now();
+    assert.equal(run(), "color: red", name);
+    const elapsed = performance.now() - startedAt;
+    assert.ok(elapsed < 1_000, `${name} took ${elapsed}ms`);
   }
 });

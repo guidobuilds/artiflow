@@ -372,6 +372,29 @@ export const interiorEditHasLaterShorthand = (
   return false;
 };
 
+export const interiorEditLastNameIndexesOf = (names: readonly (string | null)[]): ReadonlyMap<string, number> => {
+  const lastIndex = new Map<string, number>();
+  for (let index = 0; index < names.length; index += 1) {
+    const name = names[index];
+    if (name === null || name === undefined) continue;
+    lastIndex.set(name, index);
+  }
+  return lastIndex;
+};
+
+export const interiorEditHasLaterShorthandIn = (
+  name: string,
+  lastIndex: ReadonlyMap<string, number>,
+  index: number,
+): boolean => {
+  const family = interiorEditShorthandFamilyOf(name);
+  for (const member of family) {
+    const last = lastIndex.get(member);
+    if (last !== undefined && last > index) return true;
+  }
+  return false;
+};
+
 const FORBIDDEN_VALUE = new RegExp(INTERIOR_EDIT_FORBIDDEN_VALUE_SOURCE, "i");
 
 const DIGEST = new RegExp(INTERIOR_EDIT_DIGEST_SOURCE);
@@ -443,36 +466,31 @@ export const interiorDigestOf = (text: string): string => {
 
 export const interiorStyleDeclarationsOf = (raw: string): string[] => {
   const parts: string[] = [];
-  let current = "";
   let quote: string | null = null;
   let depth = 0;
-  for (const character of raw) {
+  let start = 0;
+  for (let index = 0; index < raw.length; index += 1) {
+    const character = raw[index];
     if (quote !== null) {
-      current += character;
       if (character === quote) quote = null;
       continue;
     }
     if (character === '"' || character === "'") {
       quote = character;
-      current += character;
       continue;
     }
     if (character === "(") depth += 1;
     if (character === ")") depth = Math.max(0, depth - 1);
     if (character === ";" && depth === 0) {
-      parts.push(current);
-      current = "";
-      continue;
+      parts.push(raw.slice(start, index));
+      start = index + 1;
     }
-    current += character;
   }
-  parts.push(current);
+  parts.push(raw.slice(start));
   return parts;
 };
 
 const DECLARATION_HEAD = /^\s*([-\w]+)\s*:\s*/;
-
-const declarationNameOf = (part: string): string | null => DECLARATION_HEAD.exec(part)?.[1]?.toLowerCase() ?? null;
 
 export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp[]): string => {
   const pending = new Map<string, string | null>();
@@ -488,19 +506,27 @@ export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp
       .join("; ");
   }
   const parts: (string | null)[] = interiorStyleDeclarationsOf(raw);
+  const parsed = parts.map((part) => {
+    if (part === null || part === undefined) return null;
+    const match = DECLARATION_HEAD.exec(part);
+    if (match === null) return null;
+    const name = match[1]?.toLowerCase();
+    return name === undefined ? null : { match, name };
+  });
+  const lastIndex = interiorEditLastNameIndexesOf(parsed.map((declaration) => declaration?.name ?? null));
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
-    if (part === null || part === undefined) continue;
-    const match = DECLARATION_HEAD.exec(part);
-    const name = match?.[1]?.toLowerCase();
-    if (match === null || name === undefined || !pending.has(name)) continue;
+    const declaration = parsed[index];
+    if (part === null || part === undefined || declaration === null || declaration === undefined) continue;
+    const { match, name } = declaration;
+    if (!pending.has(name)) continue;
     const value = pending.get(name) ?? null;
     if (value === null) {
       pending.delete(name);
       parts[index] = null;
       continue;
     }
-    if (interiorEditHasLaterShorthand(name, parts, index, declarationNameOf)) {
+    if (interiorEditHasLaterShorthandIn(name, lastIndex, index)) {
       parts[index] = null;
       continue;
     }

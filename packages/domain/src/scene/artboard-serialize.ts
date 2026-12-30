@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { interiorEditHasLaterShorthand } from "../html/interior-edit.ts";
+import { interiorEditHasLaterShorthandIn, interiorEditLastNameIndexesOf } from "../html/interior-edit.ts";
 
 export const ARTBOARD_MAX_ATTRIBUTE_VALUE = 8192;
 
@@ -484,30 +484,27 @@ type Replacement = { readonly start: number; readonly end: number; readonly text
 
 export const splitStyleDeclarations = (raw: string): string[] => {
   const parts: string[] = [];
-  let current = "";
   let quote: string | null = null;
   let depth = 0;
-  for (const character of raw) {
+  let start = 0;
+  for (let index = 0; index < raw.length; index += 1) {
+    const character = raw[index];
     if (quote !== null) {
-      current += character;
       if (character === quote) quote = null;
       continue;
     }
     if (character === '"' || character === "'") {
       quote = character;
-      current += character;
       continue;
     }
     if (character === "(") depth += 1;
     if (character === ")") depth = Math.max(0, depth - 1);
     if (character === ";" && depth === 0) {
-      parts.push(current);
-      current = "";
-      continue;
+      parts.push(raw.slice(start, index));
+      start = index + 1;
     }
-    current += character;
   }
-  parts.push(current);
+  parts.push(raw.slice(start));
   return parts;
 };
 
@@ -549,11 +546,6 @@ const parseDeclaration = (part: string): DeclarationParts | null => {
   return { lead, name, separator, value, trail: rest.slice(value.length) };
 };
 
-const declarationNameOf = (part: string): string | null => {
-  const declaration = parseDeclaration(part);
-  return declaration === null ? null : declaration.name.toLowerCase();
-};
-
 export const applyStyleDeclarations = (raw: string, declarations: Readonly<Record<string, string | null>>): string => {
   const pending = new Map(Object.entries(declarations).map(([name, value]) => [name.trim().toLowerCase(), value]));
   if (raw.trim() === "") {
@@ -563,12 +555,17 @@ export const applyStyleDeclarations = (raw: string, declarations: Readonly<Recor
     return fresh.join("; ");
   }
   const parts: (string | null)[] = splitStyleDeclarations(raw);
+  const parsed = parts.map((part) => {
+    if (part === null || part === undefined) return null;
+    const declaration = parseDeclaration(part);
+    return declaration === null ? null : { declaration, name: declaration.name.toLowerCase() };
+  });
+  const lastIndex = interiorEditLastNameIndexesOf(parsed.map((entry) => entry?.name ?? null));
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
-    if (part === null || part === undefined) continue;
-    const declaration = parseDeclaration(part);
-    if (declaration === null) continue;
-    const name = declaration.name.toLowerCase();
+    const entry = parsed[index];
+    if (part === null || part === undefined || entry === null || entry === undefined) continue;
+    const { declaration, name } = entry;
     if (!pending.has(name)) continue;
     const value = pending.get(name) ?? null;
     if (value === null) {
@@ -576,7 +573,7 @@ export const applyStyleDeclarations = (raw: string, declarations: Readonly<Recor
       parts[index] = null;
       continue;
     }
-    if (interiorEditHasLaterShorthand(name, parts, index, declarationNameOf)) {
+    if (interiorEditHasLaterShorthandIn(name, lastIndex, index)) {
       parts[index] = null;
       continue;
     }
