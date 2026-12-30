@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
 
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/html/interior-protocol.ts";
 import {
@@ -19,50 +18,6 @@ import {
   artboardExportRootStyleOf,
   artboardExportSvgOf,
 } from "../apps/dashboard/src/canvas/artboard-export.ts";
-import {
-  interiorPropertiesMarkup,
-  interiorPropertiesViewOf,
-  interiorPropertiesDraftOf,
-} from "../apps/dashboard/src/canvas/interior-properties.ts";
-
-type Element = { type: unknown; props: Record<string, unknown> };
-
-const isElement = (value: unknown): value is Element =>
-  typeof value === "object" && value !== null && "type" in value && "props" in value;
-
-const childrenOf = (element: Element): unknown[] => {
-  const children = element.props.children;
-  if (children === null || children === undefined) return [];
-  return Array.isArray(children) ? children.flat(Infinity) : [children];
-};
-
-const collect = (root: unknown, match: (element: Element) => boolean): Element[] => {
-  const found: Element[] = [];
-  const visit = (entry: unknown) => {
-    if (!isElement(entry)) return;
-    if (match(entry)) found.push(entry);
-    for (const child of childrenOf(entry)) visit(child);
-  };
-  visit(root);
-  return found;
-};
-
-const byGroup = (root: unknown, group: string): Element | null =>
-  collect(root, (element) => element.props["data-interior-group"] === group)[0] ?? null;
-
-const textsOf = (root: unknown): string[] => {
-  const found: string[] = [];
-  const visit = (entry: unknown) => {
-    if (typeof entry === "string" || typeof entry === "number") {
-      found.push(String(entry));
-      return;
-    }
-    if (!isElement(entry)) return;
-    for (const child of childrenOf(entry)) visit(child);
-  };
-  visit(root);
-  return found;
-};
 
 const node = (
   id: string,
@@ -79,8 +34,6 @@ const node = (
     inline: "",
     children,
   }) as unknown as InteriorNode;
-
-const PANEL_NODE = node("hero", { x: 40, y: 60, width: 320, height: 240 });
 
 const ROOT_BOX = { x: 0, y: 0, width: 1280, height: 900 };
 
@@ -292,75 +245,6 @@ test("the export copy is user-facing and names the scale pair", () => {
   assert.match(ARTBOARD_EXPORT_UNAVAILABLE, /element inside the artboard/);
   assert.match(ARTBOARD_EXPORT_BLOCKED, /PNG/);
   assert.match(ARTBOARD_EXPORT_FAILED, /PNG/);
-});
-
-test("the properties panel shows the export group with both scales and the action", () => {
-  const markup = interiorPropertiesMarkup({
-    view: interiorPropertiesViewOf({
-      node: PANEL_NODE,
-      draft: interiorPropertiesDraftOf(PANEL_NODE),
-      disabled: false,
-      pending: false,
-      notice: null,
-      error: null,
-    }),
-    exportView: { target: "selection", scale: 2, pending: false, notice: "Saved onboarding-hero-2x.png.", error: null },
-    onDraft: () => {},
-    onCommit: () => {},
-    onDiscard: () => {},
-    onExportTarget: () => {},
-    onExportScale: () => {},
-    onExport: () => {},
-    renderSelect: () => createElement("div"),
-  });
-  const group = byGroup(markup, "export");
-  assert.ok(group !== null, "the panel renders the export group");
-  assert.equal(group.props["data-interior-export-target"], "selection");
-  const labels = collect(group, (element) => element.props["aria-pressed"] !== undefined).map((element) =>
-    String(element.props["aria-label"]),
-  );
-  assert.deepEqual(labels, ["Export scale 1x", "Export scale 2x", "Export selection", "Export whole artboard"]);
-  const pressed = collect(group, (element) => element.props["aria-pressed"] === true).map((element) =>
-    String(element.props["aria-label"]),
-  );
-  assert.deepEqual(pressed, ["Export scale 2x", "Export selection"]);
-  const action = collect(
-    group,
-    (element) => element.type === "button" && element.props["data-interior-export"] === "run",
-  );
-  assert.equal(action.length, 1);
-  const run = action[0];
-  assert.ok(run !== undefined, "the export action is rendered");
-  assert.equal(run.props.disabled, false);
-  assert.ok(textsOf(group).includes("Saved onboarding-hero-2x.png."), "the panel reports the saved file");
-  assert.ok(textsOf(group).includes(ARTBOARD_EXPORT_TITLE));
-});
-
-test("a pending export disables the action and an error replaces the notice", () => {
-  const markup = interiorPropertiesMarkup({
-    view: interiorPropertiesViewOf({
-      node: PANEL_NODE,
-      draft: interiorPropertiesDraftOf(PANEL_NODE),
-      disabled: false,
-      pending: false,
-      notice: null,
-      error: null,
-    }),
-    exportView: { target: "artboard", scale: 1, pending: true, notice: null, error: ARTBOARD_EXPORT_FAILED },
-    onDraft: () => {},
-    onCommit: () => {},
-    onDiscard: () => {},
-    onExportTarget: () => {},
-    onExportScale: () => {},
-    onExport: () => {},
-    renderSelect: () => createElement("div"),
-  });
-  const group = byGroup(markup, "export");
-  assert.ok(group !== null);
-  const action = collect(group, (element) => element.props["data-interior-export"] === "run")[0];
-  assert.ok(action !== undefined);
-  assert.equal(action.props.disabled, true);
-  assert.ok(textsOf(group).includes(ARTBOARD_EXPORT_FAILED));
 });
 
 test("an export without a snapshot or with remote resources refuses before capturing", () => {

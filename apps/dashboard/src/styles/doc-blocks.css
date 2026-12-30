@@ -915,8 +915,7 @@
   font-size: 11.5px;
 }
 .doc-callout-header input,
-.doc-toggle-header input,
-.doc-mention input {
+.doc-toggle-header input {
   border: 0;
   border-bottom: 1px solid transparent;
   background: transparent;
@@ -929,8 +928,7 @@
   font-weight: 600;
 }
 .doc-callout-header input:focus,
-.doc-toggle-header input:focus,
-.doc-mention input:focus {
+.doc-toggle-header input:focus {
   border-bottom-color: var(--accent);
   outline: none;
 }
@@ -1003,17 +1001,22 @@
   padding: 0 5px;
   font-weight: 600;
 }
-.doc-mention input {
-  width: auto;
-  max-width: 180px;
+.doc-mention.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
 }
-.doc-comments-panel {
-  right: 12px;
-  max-width: 90vw;
+.doc-comments-host {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
 }
-.doc-comments-panel.is-beside-side-panel {
-  right: calc(min(310px, 46vw) + 12px);
-  max-width: calc(100vw - min(310px, 46vw) - 36px);
+.doc-comments-host aside {
+  pointer-events: auto;
+}
+@media (min-width: 1024px) {
+  .doc-editor-shell.has-comments-panel > :not(.doc-shell-header, .doc-comments-host) {
+    margin-right: 320px;
+  }
 }
 .doc-source-hint {
   margin: 0;
@@ -1041,10 +1044,19 @@
   text-decoration: underline;
   text-decoration-style: wavy;
   text-underline-offset: 2px;
+  scroll-margin: 120px 0;
 }
 .doc-comment-mark-block {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warning, #d9a441) 80%, transparent);
   background: color-mix(in srgb, var(--warning, #d9a441) 8%, transparent);
+}
+.doc-comment-mark.is-active {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.doc-comment-mark-block.is-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .doc-table-totals {
   display: flex;

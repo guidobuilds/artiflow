@@ -264,7 +264,7 @@ test("new html marks the edits stale and the next edit rebinds them", () => {
   assert.equal(overridesStatusOf(rebound.frames[0] as never, sceneArtboardDigest), "current");
 });
 
-test("a locked proposal keeps text and style editable and still refuses geometry", () => {
+test("a locked proposal refuses text edits and geometry alike", () => {
   const edited = withOneEdit();
   const locked = {
     ...edited,
@@ -282,10 +282,10 @@ test("a locked proposal keeps text and style editable and still refuses geometry
       },
     },
   ]);
-  assert.equal(result.ok, true, result.ok ? "" : `${result.reason} at op ${result.opIndex}`);
-  if (!result.ok) throw new Error("unreachable");
-  assert.equal(result.value.scene.frames[0]?.overrides?.entries[0]?.text, "Approved words", "the words stay editable");
-  assert.equal(result.value.scene.frames[0]?.locked, true, "the proposal is still locked");
+  assert.equal(result.ok, false, "a locked proposal refuses its override edits");
+  if (result.ok) throw new Error("unreachable");
+  assert.equal(result.reason, "frame_locked");
+  assert.equal(locked.frames[0]?.overrides?.entries[0]?.text !== "Approved words", true, "the words stay unchanged");
 
   const moved = applySceneOperations(locked, [{ op: "update_frame", id: "frame-1", props: { x: 90 } }]);
   assert.equal(moved.ok, false, "geometry is still protected");

@@ -1,15 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 
-import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
-
-import type {
-  InteriorOverlay,
-  InteriorPoint,
-  InteriorSelection,
-  InteriorTextEdit,
-  InteriorTextToolbarGeometry,
-} from "../interior-selection.ts";
-import { InteriorTextToolbar } from "../interior-text-toolbar.tsx";
+import type { InteriorOverlay, InteriorPoint, InteriorSelection, InteriorTextEdit } from "../interior-selection.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 
 export const interiorRectStyle = (rect: { x: number; y: number; width: number; height: number }): CSSProperties => ({
@@ -22,32 +13,20 @@ export const interiorRectStyle = (rect: { x: number; y: number; width: number; h
 export function TextEditOverlay({
   frameId,
   edit,
-  geometry,
   outline,
-  onFormat,
-  onStop,
 }: {
   frameId: string | undefined;
   edit: InteriorTextEdit;
-  geometry: InteriorTextToolbarGeometry;
   outline: { x: number; y: number; width: number; height: number };
-  onFormat: (format: InteriorTextFormat) => void;
-  onStop: () => void;
 }) {
   return (
-    <div
-      className="canvas-interior"
-      data-kind="text"
-      data-interior-frame={frameId}
-      style={{ "--canvas-interior-inverse": String(geometry.inverse) } as CSSProperties}
-    >
+    <div className="canvas-interior" data-kind="text" data-interior-frame={frameId}>
       <div
         className="canvas-interior-outline"
         aria-hidden="true"
         data-interior-element={edit.hit.id}
         style={interiorRectStyle(outline)}
       />
-      <InteriorTextToolbar edit={edit} geometry={geometry} onFormat={onFormat} onStop={onStop} />
     </div>
   );
 }
@@ -71,7 +50,7 @@ export function SelectionOverlay({
   focusBox: InteriorSelection | null;
   moveOffset: InteriorPoint | null;
   showHandles: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -97,9 +76,8 @@ export function SelectionOverlay({
               },
         )}
       />
-      {showHandles && controls.dragResize ? (
-        <>
-          {geometry.handles.map((handle) => (
+      {showHandles && controls.dragResize
+        ? geometry.handles.map((handle) => (
             <span
               key={handle.corner}
               className="canvas-interior-handle"
@@ -107,10 +85,9 @@ export function SelectionOverlay({
               aria-hidden="true"
               style={interiorRectStyle(handle.rect)}
             />
-          ))}
-          {children}
-        </>
-      ) : null}
+          ))
+        : null}
+      {controls.elementBar ? children : null}
     </div>
   );
 }

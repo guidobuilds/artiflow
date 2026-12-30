@@ -22,6 +22,14 @@ A frame has `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` plus `
 optional `fill`, `stroke`, `strokeWidth`). Node geometry is relative to its frame; a loose node uses
 scene coordinates.
 
+## Layer names in artboard HTML
+
+An element inside a format 2 artboard's `html` may carry an optional `data-artiflow-name` attribute.
+It sets the layer name that **Pages and layers** shows for that element and takes priority over names
+derived from the element's accessible label and visible content. The limit is 80 characters; a longer
+value is shortened. The attribute does not change what people see on the artboard, its layout or its
+behavior.
+
 ## Limits
 
 A scene holds at most 200 frames and 2,000 nodes. One artboard's HTML is at most 1 MiB and all
@@ -35,14 +43,16 @@ reach the prototype:
 
 - A frame takes an optional `page`, the id of a declared `pages` entry, and an optional `locked`.
   While `locked` is true, the engine compares every locked frame of the base scene with the final
-  one: a changed position, size, name, `source`, node set or node geometry (or a missing frame)
-  refuses **the whole batch** with `frame_locked` and its `frameId`, writes nothing, and applies to
-  any batch including `replace_scene`, the canvas save and every HTTP or MCP path that uses the
-  engine. Text, fill and style updates stay allowed, and assigning the frame to another page is not
-  a protected change. Unlocking is explicit: `update_frame` with `locked: false` is accepted, but
-  moving or removing the frame or its nodes needs a later batch: the same batch that unlocks and
-  moves is refused. Reordering a frame globally with `reorder_frame` is not a protected change: it
-  keeps its geometry, metadata and page and is allowed while the frame is locked. A `replace_scene`
+  one: a changed name, position, size, `page`, `source`, `html`, `mode`, node set or node order,
+  any native node property, its `overrides`, or a missing frame refuses **the whole batch** with
+  `frame_locked` naming the frame, writes nothing, and applies to any batch including
+  `replace_scene`, the canvas save and every HTTP or MCP path that uses the engine. `delivery`,
+  `isInteractive`, `locked` and `reorder_frame` are not protected changes. The page is compared by
+  effective page: equal raw `page` values (including both naming none, so a page reorder or adding
+  the first page leaves a frame unchanged) are always equal, and stamping the first page explicitly
+  on a frame that had none is not a change. Unlocking is
+  explicit: `update_frame` with `locked: false` is accepted, but changing the frame or its nodes
+  needs a later batch: the same batch that unlocks and edits or moves is refused. A `replace_scene`
   that copies the document without touching the locked frame is accepted. Content with no `page`
   belongs to the first declared page, so a design without `pages`
   behaves as a single surface, and `remove_page` refuses with `page_not_empty` while the first page

@@ -5,6 +5,7 @@ import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import { interiorChannel, releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
 
 await import("./helpers/register-hook-runtime.ts");
 
@@ -26,7 +27,7 @@ type BridgePost = { readonly type: string; readonly requestId: string };
 
 type WrittenFrame = {
   readonly enqueue: (ops: readonly unknown[]) => void;
-  readonly bindPick: (frameId: string, htmlSha256: string | null) => void;
+  readonly bindPick: (frameId: string, htmlSha256: string | null, html?: string | null) => void;
   readonly status: string;
   readonly notice: string | null;
 };
@@ -42,7 +43,11 @@ type Session = {
   readonly stopInteriorText: () => void;
   readonly pendingTextStopFrames: readonly string[];
   readonly clearInteriorSelection: () => void;
-  readonly requestInteriorPatch: (nodeId: string, ops: readonly unknown[]) => void;
+  readonly requestInteriorSnapshot: () => void;
+  readonly requestInteriorPatch: (
+    target: { frameId: string; nodeId: string; name: string },
+    ops: readonly unknown[],
+  ) => void;
 };
 
 type TextToolbar = { readonly stopTextEdit: () => void; readonly applyTextFormat: (format: unknown) => void };
@@ -131,7 +136,6 @@ const bridgeChannelOf = (posts: BridgePost[]) =>
     hitTest: (requestId: string) => posts.push({ type: "hit-test", requestId }),
     snapshot: (requestId: string) => posts.push({ type: "snapshot", requestId }),
     patch: (requestId: string) => posts.push({ type: "patch", requestId }),
-    patchAppearance: (requestId: string) => posts.push({ type: "patch-appearance", requestId }),
     move: (requestId: string) => posts.push({ type: "move", requestId }),
     editText: (requestId: string) => posts.push({ type: "edit-text", requestId }),
     format: (requestId: string) => posts.push({ type: "format", requestId }),
@@ -198,7 +202,8 @@ const mounted = (html: string = DOCUMENT) => {
   canvasHookRuntime.mount(Harness, props);
   const view = () => canvasHookRuntime.value as View;
   view().interior.interiorChannel.current = bridgeChannelOf(posts);
-  view().writes.bindPick("board", sceneArtboardDigest(html));
+  const pick = pickBodyOf({ frameId: "board", html });
+  view().writes.bindPick("board", pick.htmlSha256, pick.html);
   const hit = { id: PARAGRAPH, tag: TAG, box: { x: 0, y: 0, w: 100, h: 20 }, role: "text" };
   const report = (requestId: string, inner: string, editing: boolean) =>
     view().interior.onInteriorReply({ kind: "text-state", requestId, state: textStateOf(inner, editing) });
@@ -358,8 +363,10 @@ const twoBoards = () => {
     canvasHookRuntime.mount(Harness, props);
     const view = () => canvasHookRuntime.value as { writes: WrittenFrame; interior: Session };
     view().interior.interiorChannel.current = bridgeChannelOf(posts);
-    view().writes.bindPick("board-a", sceneArtboardDigest(DOCUMENT));
-    view().writes.bindPick("board-b", sceneArtboardDigest(DOCUMENT));
+    const pickA = pickBodyOf({ frameId: "board-a", html: DOCUMENT });
+    const pickB = pickBodyOf({ frameId: "board-b", html: DOCUMENT });
+    view().writes.bindPick("board-a", pickA.htmlSha256, pickA.html);
+    view().writes.bindPick("board-b", pickB.htmlSha256, pickB.html);
     return {
       stored,
       puts,
@@ -488,15 +495,26 @@ test("a delayed text stop from the first artboard saves while a second artboard 
 
 test("an interior element patch still queues and writes", async () => {
   const run = mounted();
-  run.view().interior.interiorSnapshotRef.current = { digest: "a".repeat(16), root: { id: "0", children: [] } };
-  run.view().interior.requestInteriorPatch(PARAGRAPH, [{ kind: "inline-style", name: "color", value: "#0000ff" }]);
+  run.view().interior.requestInteriorSnapshot();
+  const read = [...run.posts].reverse().find((entry) => entry.type === "snapshot");
+  run.view().interior.onInteriorReply({
+    kind: "snapshot",
+    requestId: read?.requestId,
+    snapshot: { digest: "a".repeat(16), root: { id: "0", children: [] } },
+  });
+  run
+    .view()
+    .interior.requestInteriorPatch({ frameId: "board", nodeId: PARAGRAPH, name: "<p>" }, [
+      { kind: "inline-style", name: "color", value: "#0000ff" },
+    ]);
   const tracked = [...run.posts].reverse().find((entry) => entry.type === "patch");
   assert.ok(tracked !== undefined, "the element patch reached the bridge");
   run.view().interior.onInteriorReply({
-    kind: "patched",
+    kind: "patch",
     requestId: tracked.requestId,
-    id: PARAGRAPH,
-    inline: "color:#0000ff",
+    nodeId: PARAGRAPH,
+    digest: "b".repeat(16),
+    changed: true,
   });
   await settle();
 

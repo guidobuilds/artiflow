@@ -10,6 +10,7 @@ import {
 } from "../interior-selection.ts";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
+import { frameIsLocked } from "../scene-api.ts";
 
 export function useInteriorPointer({
   drag,
@@ -22,6 +23,8 @@ export function useInteriorPointer({
   sceneWrites,
   scale,
   interior,
+  lockedFrameOf,
+  onLockedAttempt,
 }: {
   drag: React.RefObject<Drag | null>;
   frameDrag: React.RefObject<FrameDrag | null>;
@@ -33,7 +36,10 @@ export function useInteriorPointer({
   sceneWrites: boolean;
   scale: number;
   interior: InteriorSession;
+  lockedFrameOf?: (frameId: string) => boolean;
+  onLockedAttempt?: () => void;
 }) {
+  const frameLocked = (entry: SceneFrame): boolean => frameIsLocked(entry) || lockedFrameOf?.(entry.id) === true;
   const {
     interiorHoverId,
     interiorHoverAt,
@@ -103,6 +109,10 @@ export function useInteriorPointer({
     const target = artboardFrame;
     const channel = interiorChannel.current;
     if (!interiorEditing || target === null || channel === null || entry.id !== target.id) return;
+    if (frameLocked(entry)) {
+      onLockedAttempt?.();
+      return;
+    }
     const point = interiorPointAt(event.currentTarget, entry, event.clientX, event.clientY);
     if (point === null) return;
     interiorSeq.current += 1;
@@ -121,7 +131,7 @@ export function useInteriorPointer({
     channel.focus();
     channel.format(current.requestId, format);
   };
-  const stopTextEdit = stopInteriorText;
+  const stopTextEdit = () => stopInteriorText({ restoreFocus: true });
   const startInteriorElementDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame): boolean => {
     const target = artboardFrame;
     const current = interiorSelection;
@@ -138,6 +148,7 @@ export function useInteriorPointer({
       startY: event.clientY,
       unit: scale > 0 && Number.isFinite(scale) ? scale : 1,
       point,
+      ...(frameLocked(entry) ? { locked: true } : {}),
     };
     interiorMoveDragged.current = false;
     setInteriorMoveRefusal(null);
@@ -152,7 +163,12 @@ export function useInteriorPointer({
     if (!interiorMoveDragged.current) {
       if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return true;
       interiorMoveDragged.current = true;
+      if (pending.locked) {
+        onLockedAttempt?.();
+        return true;
+      }
     }
+    if (pending.locked) return true;
     setInteriorMoveOffset({ x: dx, y: dy });
     return true;
   };
@@ -166,7 +182,12 @@ export function useInteriorPointer({
     const dragged = interiorMoveDragged.current;
     interiorMoveDragged.current = false;
     setInteriorMoveOffset(null);
-    if (!dragged) return true;
+    if (pending.locked) return dragged;
+    if (!dragged) {
+      selectInteriorAtPress();
+      return true;
+    }
+    interiorPressPoint.current = null;
     const target = artboardFrame;
     const channel = interiorChannel.current;
     if (target === null || channel === null) return true;

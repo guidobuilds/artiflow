@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
@@ -14,6 +13,7 @@ import {
   ARTBOARD_PREVIEW_UNAVAILABLE,
   artboardPreviewExpectationOf,
   artboardPreviewKeyOf,
+  artboardRequestKeyOf,
   artboardPreviews,
   publishedArtboardPreviews,
   previewRetryDelayOf,
@@ -55,6 +55,8 @@ export function ArtboardCard({
   retainedChannel,
   onInteriorReply,
   suppressed = false,
+  savedVersion = null,
+  reloadVersion = null,
   interiorPicking = false,
   viewportWidth,
   published = false,
@@ -76,6 +78,8 @@ export function ArtboardCard({
   retainedChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
+  savedVersion?: string | null;
+  reloadVersion?: string | null;
   interiorPicking?: boolean;
   viewportWidth?: number;
   published?: boolean;
@@ -90,22 +94,32 @@ export function ArtboardCard({
   const pinnedRevision = published ? publishedRevision : null;
   const key = artboardPreviewKeyOf(designId, frame, systemSignature, pinnedRevision);
   const incomingKey = suppressed ? null : key;
-  const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
+  const [appliedKey, setAppliedKey] = useState<string | null>(key);
+  const [openedVersion, setOpenedVersion] = useState(savedVersion);
+  const waitingForSave = openedVersion === "saving";
+  useEffect(() => {
+    if (waitingForSave && savedVersion !== "saving") setOpenedVersion(savedVersion);
+  }, [savedVersion, waitingForSave]);
+  useEffect(() => {
+    if (reloadVersion === null || reloadVersion === openedVersion) return;
+    setOpenedVersion(reloadVersion);
+  }, [openedVersion, reloadVersion]);
+  const requestKey = artboardRequestKeyOf(appliedKey, openedVersion);
   const expected = verifyPreview ? artboardPreviewExpectationOf(frame, liveDigest) : undefined;
   const expectedKey =
     expected === undefined ? "" : expected === null ? "missing" : (expected.htmlSha256 ?? expected.revisionId ?? "");
   const previews = published ? publishedArtboardPreviews : artboardPreviews;
   const previewQuery = useQuery({
-    queryKey: ["canvas", "artboard-preview", appliedKey, designId, frame.id, pinnedRevision, expectedKey],
+    queryKey: ["canvas", "artboard-preview", requestKey, designId, frame.id, pinnedRevision, expectedKey],
     queryFn: () => {
-      if (appliedKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
-      return previews.request(appliedKey, designId, frame.id, pinnedRevision, expected).then((next) => {
+      if (requestKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
+      return previews.request(requestKey, designId, frame.id, pinnedRevision, expected).then((next) => {
         if (next.status === "unavailable") throw PREVIEW_UNAVAILABLE;
         return next;
       });
     },
-    enabled: appliedKey !== null,
-    placeholderData: replaceWhileLoading ? undefined : keepPreviousData,
+    enabled: requestKey !== null && !waitingForSave,
+    placeholderData: replaceWhileLoading && reloadVersion === null ? undefined : keepPreviousData,
     retry: (failureCount) => previewRetryDelayOf(failureCount) !== null,
     retryDelay: (failureCount) => previewRetryDelayOf(failureCount) ?? 0,
   });
@@ -244,9 +258,14 @@ export function ArtboardCard({
           ops: request.ops,
         });
       },
-      patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => {
-        const message = encodeInteriorAppearanceCommand({ type: "artboard:patch", requestId, id, style }, nonce);
-        frameRef.current?.contentWindow?.postMessage(message, "*");
+      content: (requestId, request) => {
+        post({
+          type: "artboard:content",
+          requestId,
+          nodeId: request.nodeId,
+          digest: request.digest,
+          html: request.html,
+        });
       },
       move: (requestId, request) => {
         post({

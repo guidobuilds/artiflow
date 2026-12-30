@@ -890,47 +890,27 @@ const DocMention = Node.create({
     ];
   },
   addNodeView() {
-    return ({ node, getPos, editor }) => {
-      let current = node;
+    return ({ node }) => {
       const root = document.createElement("span");
       root.className = "doc-mention";
       root.contentEditable = "false";
-      const prefix = document.createElement("span");
-      prefix.textContent = "@";
-      const input = document.createElement("input");
-      input.setAttribute("aria-label", "Mention name");
-      input.size = 8;
-      stopEditingKeys(input);
-      root.append(prefix, input);
       const apply = (next: ProseMirrorNode): void => {
         const label = typeof next.attrs.label === "string" ? next.attrs.label : "";
         const userId = typeof next.attrs.userId === "string" ? next.attrs.userId : null;
         if (typeof next.attrs.nodeId === "string") root.dataset.nodeId = next.attrs.nodeId;
         if (userId === null) delete root.dataset.mentionUserId;
         else root.dataset.mentionUserId = userId;
-        if (input.value !== label) input.value = label;
-        input.size = Math.max(6, label.length + 1);
-        input.disabled = !editor.isEditable;
+        root.textContent = `@${label}`;
       };
-      input.addEventListener("input", () => {
-        richNodeAttrs(editor, typeof getPos === "function" ? getPos : undefined, current, {
-          label: input.value,
-        });
-      });
-      const syncEditable = (): void => apply(current);
-      editor.on("transaction", syncEditable);
       apply(node);
       return {
         dom: root,
         update(updated) {
           if (updated.type.name !== "mention") return false;
-          current = updated;
           apply(updated);
           return true;
         },
-        destroy() {
-          editor.off("transaction", syncEditable);
-        },
+        ignoreMutation: () => true,
       };
     };
   },

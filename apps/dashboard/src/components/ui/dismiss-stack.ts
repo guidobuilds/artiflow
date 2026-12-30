@@ -8,12 +8,18 @@ export const DISMISS_LEVEL = {
   interaction: 20,
   panel: 40,
   rename: 50,
+  inspectorField: 55,
+  selectionBar: 55,
   popover: 60,
   dialog: 70,
   confirmation: 75,
   commentPick: 80,
   textEdit: 85,
+  textEditPopover: 86,
   commentField: 90,
+  commentConfirm: 92,
+  commentMenu: 95,
+  share: 96,
 } as const;
 
 export type DismissLevel = (typeof DISMISS_LEVEL)[keyof typeof DISMISS_LEVEL];

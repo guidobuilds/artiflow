@@ -49,14 +49,14 @@ test.describe("document editor and viewer", () => {
       timeout: 15_000,
     });
     await commentsToggle(page).click();
-    const panel = page.getByRole("complementary", { name: "Comments panel" });
-    await expect(panel).toBeVisible({ timeout: 10_000 });
+    const panel = page.locator("#doc-comments-panel");
+    await expect(panel.getByRole("heading", { name: "Comments", exact: true })).toBeVisible({ timeout: 10_000 });
     const thread = panel
-      .getByRole("region", { name: "Comment thread" })
+      .getByRole("article", { name: "Thread by e2e owner" })
       .filter({ hasText: "Seed thread from the e2e pass" });
     await expect(thread).toBeVisible({ timeout: 10_000 });
-    await expect(thread).toContainText("Seed thread from the e2e pass");
     await expect(thread).toContainText("The first paragraph seeds an e2e comment.");
+    await thread.getByRole("button", { name: "Open thread by e2e owner" }).click();
     await expect(thread.getByRole("textbox", { name: "Reply to e2e owner" })).toBeVisible();
   });
 

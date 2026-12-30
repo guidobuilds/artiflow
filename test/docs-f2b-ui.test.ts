@@ -41,8 +41,12 @@ test("Docs pin options list the current version and named versions only once", (
     (iso) => iso.slice(0, 10),
   );
   assert.deepEqual(options, [
-    { value: DOC_CURRENT_VERSION, label: "Current version · latest saved content" },
-    { value: "version-1", label: "Named version: Enviado al cliente · 2026-12-21" },
+    { value: DOC_CURRENT_VERSION, label: "Current version · latest saved content", short: "the current version" },
+    {
+      value: "version-1",
+      label: "Named version: Enviado al cliente · 2026-12-21",
+      short: "version “Enviado al cliente”",
+    },
   ]);
 });
 
@@ -124,16 +128,13 @@ test("the Docs editor offers Publish and the share dialog wires named versions a
   const header = source("../apps/dashboard/src/doc/doc-header.tsx");
   const page = docEditorSource();
   const content = source("../apps/dashboard/src/share/shareable-content.ts");
-  const newDelivery = source("../apps/dashboard/src/share/new-delivery.ts");
-  const deliveryEdit = source("../apps/dashboard/src/share/delivery-edit.ts");
-  const confirmations = source("../apps/dashboard/src/share/link-confirmations.ts");
+  const state = source("../apps/dashboard/src/share/share-state.ts");
+  const model = source("../apps/dashboard/src/share/share-model.ts");
   assert.match(header, /label="Publish"/);
   assert.match(page, /publishDocTab\(artifactId, tabId\)/);
   assert.match(page, /Published version \$\{result\.revisionNumber\}\./);
-  assert.match(content, /docPinOptionsOf\(docHistoryEntries, dayOf\)/);
-  assert.match(newDelivery, /snapshotDocPinnedVersion\(artifactId/);
-  assert.match(deliveryEdit, /snapshotDocPinnedVersion\(artifactId/);
-  assert.match(newDelivery, /docVersion/);
-  assert.match(newDelivery, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
-  assert.match(confirmations, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
+  assert.match(content, /docPinOptionsOf\(docHistoryEntries, \(iso\) => dayOf\(iso\)\)/);
+  assert.match(state, /snapshotDocPinnedVersion\(artifactId/);
+  assert.match(model, /docVersion/);
+  assert.match(state, /rememberRevealedLinkUrl\(artifactId, linkId, url\)/);
 });

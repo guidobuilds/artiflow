@@ -1,9 +1,5 @@
+import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
-import {
-  interiorAppearanceBridgeScript,
-  interiorAppearanceReplyIsValid,
-  type InteriorStylePatch,
-} from "@artiflow/domain/interior-appearance";
 import {
   interiorInsertBridgeScript,
   interiorInsertKindIsValid,
@@ -73,6 +69,8 @@ export type InteriorPlacement = { readonly x: number; readonly y: number };
 
 export type InteriorView = { readonly frameId: string | null; readonly pageId: string | null };
 
+export type InteriorRemovalOp = Extract<ArtboardOp, { kind: "remove" | "restore" }>;
+
 export type InteriorSelection = {
   readonly frameId: string;
   readonly pageId: string | null;
@@ -117,7 +115,6 @@ export type InteriorBridgeReply =
       readonly digest: string;
       readonly changed: boolean;
     }
-  | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string }
   | {
       readonly kind: "structured";
       readonly requestId: string;
@@ -141,11 +138,19 @@ export type InteriorBridgeReply =
       readonly changed: boolean;
     }
   | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure }
-  | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
+  | {
+      readonly kind: "text-state";
+      readonly requestId: string;
+      readonly state: InteriorTextState;
+      readonly endedBy?: "escape" | "outside";
+    }
   | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
   | { readonly kind: "format"; readonly requestId: string; readonly outcome: InteriorTextOutcome };
 
 export type InteriorReplyContext = { readonly nonce: string; readonly source: unknown; readonly frame: unknown };
+
+export type InteriorTextOrigin =
+  { readonly kind: "canvas" } | { readonly kind: "properties"; readonly element: HTMLElement | null };
 
 export type InteriorTextEdit = {
   readonly frameId: string;
@@ -155,6 +160,7 @@ export type InteriorTextEdit = {
   readonly state: InteriorTextState | null;
   readonly text: string;
   readonly notice: string | null;
+  readonly origin?: InteriorTextOrigin;
 };
 
 export type InteriorTextToolbarGeometry = {
@@ -171,7 +177,10 @@ export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
-  readonly patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => void;
+  readonly content: (
+    requestId: string,
+    request: { readonly nodeId: string; readonly digest: string; readonly html: string },
+  ) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly structure: (requestId: string, op: InteriorStructureOp, nodeId: string) => void;
   readonly move: (requestId: string, request: InteriorMoveRequest) => void;
@@ -258,9 +267,7 @@ export const interiorElementHasTextOf = (node: InteriorNode | null): boolean =>
   node !== null && node.text.trim() !== "" && node.children.length === 0;
 
 export const interiorDocumentOf = (html: string, nonce: string): string =>
-  html === ""
-    ? ""
-    : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}${interiorInsertBridgeScript({ nonce })}`;
+  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}${interiorInsertBridgeScript({ nonce })}`;
 
 export const interiorPointOf = (
   rect: InteriorClientRect,
@@ -300,15 +307,6 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (record.channel !== INTERIOR_CHANNEL || record.version !== INTERIOR_VERSION) return null;
   if (record.nonce !== context.nonce) return null;
   if (context.source !== context.frame) return null;
-  if (record.type === "artboard:patch:result" && record.id !== undefined && record.inline !== undefined) {
-    if (!interiorAppearanceReplyIsValid(record)) return null;
-    return {
-      kind: "patched",
-      requestId: record.requestId as string,
-      id: record.id as string,
-      inline: record.inline as string,
-    };
-  }
   if (record.type === "artboard:structure:result") {
     if (!interiorStructureReplyIsValid(record)) return null;
     return { kind: "structured", requestId: record.requestId, op: record.op, nodeId: record.nodeId };
@@ -354,7 +352,13 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
     return { kind: "error", requestId, reason: record.reason as InteriorFailure };
   }
   if (record.type === "artboard:edit-text:state") {
-    return { kind: "text-state", requestId, state: record.state as InteriorTextState };
+    const endedBy = record.endedBy === "escape" || record.endedBy === "outside" ? record.endedBy : null;
+    return {
+      kind: "text-state",
+      requestId,
+      state: record.state as InteriorTextState,
+      ...(endedBy === null ? {} : { endedBy }),
+    };
   }
   if (record.type === "artboard:set-text") {
     return { kind: "text", requestId, id: record.id as string, text: record.text as string };
@@ -418,6 +422,45 @@ export const interiorMovedSelectionOf = (
   current: InteriorSelection | null,
   nodeId: string,
 ): InteriorSelection | null => (current === null ? null : { ...current, hit: { ...current.hit, id: nodeId } });
+
+const interiorIdAfter = (id: string, op: InteriorRemovalOp): string | null => {
+  const at = op.kind === "restore" ? `${op.parentId}/${op.index}` : op.nodeId;
+  const parent = `${at.slice(0, at.lastIndexOf("/"))}/`;
+  if (!id.startsWith(parent)) return id;
+  const [child = "", ...rest] = id.slice(parent.length).split("/");
+  const place = Number(at.slice(parent.length));
+  const index = Number(child);
+  if (op.kind === "remove" && index === place) return null;
+  const next = op.kind === "restore" ? (index >= place ? index + 1 : index) : index > place ? index - 1 : index;
+  return `${parent}${[next, ...rest].join("/")}`;
+};
+
+export const interiorFollowedSelectionOf = (
+  current: InteriorSelection | null,
+  frameId: string,
+  op: InteriorRemovalOp,
+): InteriorSelection | null => {
+  if (current === null || current.frameId !== frameId) return current;
+  const id = interiorIdAfter(current.hit.id, op);
+  if (id === null) return null;
+  return id === current.hit.id
+    ? current
+    : { ...current, hit: { ...current.hit, id, ancestors: interiorAncestorsOf(id) } };
+};
+
+export const interiorMeasuredSelectionOf = (
+  current: InteriorSelection | null,
+  frameId: string,
+  snapshot: InteriorSnapshot | null,
+): InteriorSelection | null => {
+  if (current === null || current.frameId !== frameId) return current;
+  const node = interiorSnapshotNodeAt(snapshot, current.hit.id);
+  if (node === null || node.tag !== current.hit.tag) return current;
+  const { box } = node;
+  const held = current.hit.box;
+  if (box.x === held.x && box.y === held.y && box.width === held.width && box.height === held.height) return current;
+  return { ...current, hit: { ...current.hit, box } };
+};
 
 export const interiorSelectionHeldOn = (
   current: InteriorSelection | null,

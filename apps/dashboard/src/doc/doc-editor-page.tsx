@@ -31,13 +31,7 @@ import { useSession } from "../query/session.ts";
 import { blockPlainText, deleteBlocks, setBlockPlainText } from "./doc-actions.ts";
 import { DOC_ANNOUNCEMENT_REFRESH_META } from "./doc-announcement.ts";
 import { DocComments, type DocCommentsHandle } from "./doc-comments.tsx";
-import {
-  BLOCK_INSERT_ITEMS,
-  blockLabelOf,
-  editorAriaAttributes,
-  normalizeLinkHref,
-  STYLE_ITEMS,
-} from "./doc-controls.ts";
+import { BLOCK_INSERT_ITEMS, blockLabelOf, editorAriaAttributes, STYLE_ITEMS } from "./doc-controls.ts";
 import { docEscapeIntent } from "./doc-escape.ts";
 import { DocHeader } from "./doc-header.tsx";
 import { DOC_TOAST_KEYS, type DocFeedback, type DocHintState, type DocSuggestionStatus } from "./doc-feedback.ts";
@@ -52,7 +46,7 @@ import {
 import { DocImageBar } from "./doc-image-bar.tsx";
 import { DocImageDialog } from "./doc-image-ui.tsx";
 import { DocInsertTableDialog } from "./doc-insert-dialogs.tsx";
-import { DocMentionMenu } from "./doc-mention-menu.tsx";
+import { DocLinkPanel } from "./doc-link-panel.tsx";
 import { DocModeSelector, type DocModeValue } from "./doc-mode-selector.tsx";
 import { DocPresenceBar } from "./doc-presence-ui.tsx";
 import { DOC_RESERVATION_REFRESH_META } from "./doc-reservations.ts";
@@ -82,6 +76,7 @@ import { useDocInsertions } from "./use-doc-insertions.ts";
 import { useDocLinkEditor } from "./use-doc-link-editor.ts";
 import { useDocLocalEdits } from "./use-doc-local-edits.ts";
 import { useDocActiveHeading, useDocOutlinePanel } from "./use-doc-outline.ts";
+import { useDocPeopleMenu } from "./use-doc-people-menu.tsx";
 import { useDocPresenceSession } from "./use-doc-presence-session.ts";
 import { useDocProtection } from "./use-doc-protection.ts";
 import { useDocPublish } from "./use-doc-publish.ts";
@@ -199,6 +194,7 @@ export function DocEditorPage({
   const editorRef = useRef<Editor | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const linkControlRef = useRef<HTMLButtonElement | null>(null);
   const clientRef = useRef<DocSyncClient | null>(null);
   const coordinatorRef = useRef<DocSyncCoordinator | null>(null);
   const localStateRef = useRef<DocState>(initialDocument.doc);
@@ -225,15 +221,7 @@ export function DocEditorPage({
   const lastAnnouncementRef = useRef<string | null>(null);
   const editableNowRef = useRef(false);
 
-  const {
-    slashStateRef,
-    slashState,
-    setSlashState,
-    mentionStateRef,
-    mentionState,
-    setMentionStateState,
-    setMentionState,
-  } = useDocInsertMenuState();
+  const { slashStateRef, slashState, setSlashState } = useDocInsertMenuState();
 
   const [localState, setLocalState] = useState<DocState>(initialDocument.doc);
   const [syncTick, setSyncTick] = useState(0);
@@ -338,9 +326,12 @@ export function DocEditorPage({
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
   const [commentsCanWrite, setCommentsCanWrite] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsHost, setCommentsHost] = useState<HTMLElement | null>(null);
   const onCommentsStateChange = useCallback(
     (state: { visible: boolean; openCount: number; canWrite: boolean }): void => {
       setCommentsCanWrite(state.canWrite);
+      setCommentsOpen(state.visible);
     },
     [],
   );
@@ -365,7 +356,10 @@ export function DocEditorPage({
     });
   }, []);
 
-  const { outlineOpen, closeOutline, openOutline } = useDocOutlinePanel({ focusVisibleToggle });
+  const { outlineOpen, closeOutline, openOutline } = useDocOutlinePanel({
+    focusVisibleToggle,
+    panelOpen: commentsOpen,
+  });
 
   const { listedTabs, tabsWithStateRef, currentOutline, outlineTabs, referenceEntries, referenceEntriesRef } =
     useDocTabs({ artifactId, embed, tabId, pendingReservations, localState });
@@ -423,22 +417,25 @@ export function DocEditorPage({
     canEdit && !localPermissionLost && !reading && !suggesting && editor !== null && coordinatorRef.current !== null;
 
   const {
-    closeLinkEditor,
     linkOpen,
-    setLinkOpen,
+    linkMode,
     linkValue,
     setLinkValue,
     linkError,
-    setLinkError,
     applyLink,
+    removeLink,
     openLinkInEditorState,
     openCurrentLink,
+    cancelLinkEditor,
+    closeLinkOutside,
   } = useDocLinkEditor({
     editorRef,
+    editor,
+    artifactId,
+    tabId,
     callbacksRef,
     hint: (message) => showHint("link", message),
     unavailableReason: suggesting ? "Suggesting mode: write in the document to propose a change" : undefined,
-    focusVisibleToggle,
     editableNow,
   });
 
@@ -709,9 +706,7 @@ export function DocEditorPage({
 
   useEffect(() => {
     if (!readOnlyView) return;
-    setLinkOpen(false);
     setSlashState(null);
-    setMentionState(null);
     setTableMenu(null);
     setTableDialog(null);
     setImageDialog(null);
@@ -792,20 +787,26 @@ export function DocEditorPage({
     syncLocalPresence,
   });
 
-  const { insertSlashItem, filteredPeople, insertMentionPerson, slashItems, slashActiveIndex } = useDocInsertMenus({
-    artifactId,
-    editorRef,
+  const { insertSlashItem, slashItems, slashActiveIndex } = useDocInsertMenus({
     slashStateRef,
     callbacksRef,
     activeBlockId,
     slashState,
     setSlashState,
-    mentionStateRef,
-    setMentionStateState,
-    mentionState,
-    setMentionState,
     editableNow,
     requestInsert,
+  });
+
+  const peopleMenu = useDocPeopleMenu({
+    artifactId,
+    editor,
+    editorRef,
+    scrollerRef,
+    callbacksRef,
+    historyRef,
+    editableNow,
+    viewerId: sessionUser?.id ?? null,
+    isOwner: role === "owner",
   });
 
   const {
@@ -814,6 +815,7 @@ export function DocEditorPage({
     dropIndicator,
     gutterBlockId,
     onEditorPointerMove,
+    onGutterPointerDownCapture,
     onHandlePointerDown,
     onHandlePointerMove,
     onHandlePointerEnd,
@@ -887,10 +889,11 @@ export function DocEditorPage({
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (linkOpen) return;
       if (document.querySelector("[data-doc-suggestions], [data-doc-comments], [data-doc-history]") !== null) return;
       const intent = docEscapeIntent({
         tablePanelOpen,
-        linkOpen,
         dialogOpen: imageDialog !== null || richDialog !== null || tableDialog !== null,
         tableMenuOpen: tableMenu !== null,
         slashOpen: slashStateRef.current !== null,
@@ -902,10 +905,6 @@ export function DocEditorPage({
       event.preventDefault();
       if (intent === "tablePanel") {
         closeTablePanel();
-        return;
-      }
-      if (intent === "link") {
-        closeLinkEditor();
         return;
       }
       if (referenceDialog !== null) {
@@ -934,7 +933,6 @@ export function DocEditorPage({
     linkOpen,
     handleMenuOpen,
     closeTablePanel,
-    closeLinkEditor,
   ]);
 
   const activeTools = useEditorState({
@@ -1139,7 +1137,7 @@ export function DocEditorPage({
 
   return (
     <div
-      className={`doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg${agentPillVisible ? " doc-agent-active" : ""}`}
+      className={`doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg${agentPillVisible ? " doc-agent-active" : ""}${commentsOpen ? " has-comments-panel" : ""}`}
       data-doc-editor=""
       style={{ "--doc-page-zoom": String(zoom) } as CSSProperties}
     >
@@ -1198,7 +1196,8 @@ export function DocEditorPage({
               onHintRequest={showHint}
               onHintDismiss={dismissHint}
               onStateChange={onCommentsStateChange}
-              layout="inline"
+              isOwner={role === "owner"}
+              panelHost={commentsHost}
             />
             <DocSuggestions
               artifactId={artifactId}
@@ -1283,6 +1282,7 @@ export function DocEditorPage({
             }}
             returnFocus={editorFocusRef}
             keepFocusOnPointerOpen={touchInput}
+            linkButtonRef={linkControlRef}
           />
           {compact ? (
             <DocModeSelector
@@ -1367,66 +1367,25 @@ export function DocEditorPage({
         </div>
       ) : null}
       {linkOpen && !readOnlyView ? (
-        <div role="dialog" aria-label="Link editor" className="doc-link-bar">
-          <div className="doc-link-field">
-            <label className="text-[12px] font-medium text-fg-muted" htmlFor="doc-link-url">
-              Link URL
-            </label>
-            <div className="doc-link-input-wrap">
-              <input
-                id="doc-link-url"
-                aria-label="Link URL"
-                autoFocus
-                aria-invalid={linkError === "" ? undefined : true}
-                aria-describedby={linkError === "" ? undefined : "doc-link-error"}
-                className="doc-link-input"
-                value={linkValue}
-                placeholder="Paste or type a URL"
-                onChange={(event) => {
-                  setLinkValue(event.target.value);
-                  setLinkError("");
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    applyLink(false);
-                  }
-                  if (event.key === "Escape") {
-                    setLinkOpen(false);
-                    editorRef.current?.view.focus();
-                  }
-                }}
-              />
-              {linkError === "" ? null : (
-                <span id="doc-link-error" role="alert" className="doc-link-error">
-                  <Icon name="alert" aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
-                  {linkError}
-                </span>
-              )}
-            </div>
-          </div>
-          {normalizeLinkHref(linkValue) === null ? null : (
-            <button type="button" className="doc-secondary-button" onClick={openCurrentLink}>
-              Open link
-            </button>
-          )}
-          <button type="button" className="doc-primary-button" onClick={() => applyLink(false)}>
-            Apply link
-          </button>
-          <button type="button" className="doc-secondary-button" onClick={() => applyLink(true)}>
-            Remove link
-          </button>
-          <button
-            type="button"
-            className="doc-secondary-button"
-            onClick={() => {
-              setLinkOpen(false);
-              editorRef.current?.view.focus();
-            }}
-          >
-            Cancel
-          </button>
-        </div>
+        <DocLinkPanel
+          editor={editor}
+          mode={linkMode}
+          value={linkValue}
+          error={linkError}
+          touch={touchInput}
+          scrollerRef={scrollerRef}
+          stageRef={stageRef}
+          layoutSignal={localState}
+          zoom={zoom}
+          outsideIgnoreRef={linkControlRef}
+          onValueChange={setLinkValue}
+          onApply={applyLink}
+          onOpenLink={openCurrentLink}
+          onRemove={removeLink}
+          onCancel={cancelLinkEditor}
+          onOutsideClose={closeLinkOutside}
+          onToggle={openLinkInEditorState}
+        />
       ) : null}
       {!readOnlyView && selectedBlocks.length > 0 ? (
         <DocSelectionBar
@@ -1514,6 +1473,7 @@ export function DocEditorPage({
           </button>
         </div>
       ) : null}
+      <div ref={setCommentsHost} className="doc-comments-host @container" />
       <div className="doc-editor-body relative flex min-h-0 flex-1 overflow-hidden">
         <div className="doc-editor-workspace relative min-w-0 flex-1 overflow-hidden">
           <div
@@ -1531,7 +1491,11 @@ export function DocEditorPage({
                 />
               ) : null}
               {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
-                <div className="doc-gutter" style={{ top: gutterTop } as CSSProperties}>
+                <div
+                  className="doc-gutter"
+                  style={{ top: gutterTop } as CSSProperties}
+                  onPointerDownCapture={onGutterPointerDownCapture}
+                >
                   <div className="doc-gutter-insert">
                     <DropdownMenu
                       label="Insert block below"
@@ -1766,7 +1730,11 @@ export function DocEditorPage({
                       scrollTarget: scrollerRef.current ?? undefined,
                     }}
                     shouldShow={({ from, to, view, state }) =>
-                      editableNow && view.hasFocus() && from < to && state.doc.textBetween(from, to).trim() !== ""
+                      editableNow &&
+                      !linkOpen &&
+                      view.hasFocus() &&
+                      from < to &&
+                      state.doc.textBetween(from, to).trim() !== ""
                     }
                   >
                     <Toolbar
@@ -1832,19 +1800,7 @@ export function DocEditorPage({
                   }}
                 />
               ) : null}
-              {mentionState !== null && !readOnlyView ? (
-                <DocMentionMenu
-                  people={filteredPeople}
-                  activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
-                  top={mentionState.top}
-                  left={mentionState.left}
-                  query={mentionState.query}
-                  onSelect={insertMentionPerson}
-                  onHover={(index) => {
-                    if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
-                  }}
-                />
-              ) : null}
+              {peopleMenu}
             </div>
           </div>
           {!readOnlyView && outlineOpen ? (

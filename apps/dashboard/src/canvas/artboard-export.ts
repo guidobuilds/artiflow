@@ -27,6 +27,10 @@ const REMOTE_REFERENCE =
 
 export type ArtboardExportTarget = "selection" | "artboard";
 export type ArtboardExportScale = (typeof ARTBOARD_EXPORT_SCALES)[number];
+export type ArtboardExportRequest = {
+  readonly target: ArtboardExportTarget;
+  readonly scale: ArtboardExportScale;
+};
 
 export type ArtboardExportDocument = {
   readonly width: number;

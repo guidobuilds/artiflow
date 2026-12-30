@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -53,6 +53,13 @@ export default function CanvasEditorPage({
 }) {
   const commentStorage = useRef(browserCommentStorage());
   const panel = useArtifactPanel({ commentStorage: commentStorage.current });
+  const { panel: shownPanel, close: closePanel } = panel;
+  const shownArtifact = useRef(artifactId);
+  useLayoutEffect(() => {
+    if (shownArtifact.current === artifactId) return;
+    shownArtifact.current = artifactId;
+    if (shownPanel === "inspector") closePanel();
+  }, [artifactId, closePanel, shownPanel]);
   return (
     <OpenedCanvas
       key={`${artifactId}:${route.revision ?? ""}:${route.compare ?? ""}`}
@@ -314,6 +321,7 @@ export function CanvasLoading({
     ...base,
     comments: narrowEnabled(base.comments, true, CANVAS_STILL_LOADING_REASON),
     history: narrowEnabled(base.history, true, CANVAS_STILL_LOADING_REASON),
+    share: narrowEnabled(base.share, true, CANVAS_STILL_LOADING_REASON),
   };
   const status = designStatus({
     role,

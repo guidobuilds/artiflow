@@ -1112,3 +1112,176 @@ test("a failing loose-node operation leaves the input byte-identical", () => {
   assert.equal(result.opIndex, 1, "the refusal names the operation that failed");
   assert.equal(canonicalScene(input), before, "the input keeps its bytes");
 });
+
+const lockedContentScene = (): Scene => {
+  const html = '<!doctype html><html><head><meta charset="utf-8"></head><body><p>Home</p></body></html>';
+  return accepted({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE, { id: "page-2", name: "Page 2" }],
+    frames: [
+      {
+        id: "native",
+        page: FIXTURE_PAGE.id,
+        name: "Native",
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 300,
+        locked: true,
+        nodes: [
+          { id: "r", type: "rect", x: 10, y: 10, w: 20, h: 20, fill: "#ffffff" },
+          { id: "t", type: "text", x: 40, y: 10, w: 100, h: 20, text: "Hello", style: { fontSize: 16 } },
+          { id: "im", type: "image", x: 10, y: 60, w: 20, h: 20, assetId: "asset-1" },
+          {
+            id: "p",
+            type: "path",
+            x: 40,
+            y: 60,
+            w: 20,
+            h: 20,
+            d: "M0 0 L10 10",
+            stroke: "#000000",
+            strokeWidth: 2,
+          },
+        ],
+      },
+      {
+        id: "board",
+        page: FIXTURE_PAGE.id,
+        name: "Board",
+        x: 500,
+        y: 0,
+        w: 300,
+        h: 200,
+        locked: true,
+        html,
+        mode: "fixed",
+        overrides: { htmlDigest: "a".repeat(64), entries: [] },
+      },
+      { id: "free", page: "page-2", name: "Free", x: 900, y: 0, w: 100, h: 100, nodes: [] },
+    ],
+  });
+};
+
+const SOURCE = {
+  artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+  revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+  mode: "fixed",
+} as const;
+
+test("a locked frame refuses any name, geometry, page, content, node or override change", () => {
+  const scene = lockedContentScene();
+  const otherHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body><p>Changed</p></body></html>';
+  const refused: [string, SceneOperation][] = [
+    ["rename", { op: "update_frame", id: "native", props: { name: "Renamed" } }],
+    ["x", { op: "update_frame", id: "native", props: { x: 40 } }],
+    ["y", { op: "update_frame", id: "native", props: { y: 40 } }],
+    ["w", { op: "update_frame", id: "native", props: { w: 410 } }],
+    ["h", { op: "update_frame", id: "native", props: { h: 310 } }],
+    ["source", { op: "update_frame", id: "native", props: { source: SOURCE } }],
+    ["page", { op: "update_frame", id: "native", props: { page: "page-2" } }],
+    [
+      "overrides",
+      { op: "update_frame", id: "board", props: { overrides: { htmlDigest: "b".repeat(64), entries: [] } } },
+    ],
+    ["html", { op: "update_frame", id: "board", props: { html: otherHtml } }],
+    ["mode", { op: "update_frame", id: "board", props: { mode: "fluid" } }],
+    ["node text", { op: "update_node", id: "t", props: { text: "Changed" } }],
+    ["node fill", { op: "update_node", id: "r", props: { fill: "#123456" } }],
+    ["node radius", { op: "update_node", id: "r", props: { radius: 4 } }],
+    ["node style", { op: "update_node", id: "t", props: { style: { fontSize: 18 } } }],
+    ["node stroke", { op: "update_node", id: "p", props: { stroke: "#111111" } }],
+    ["node strokeWidth", { op: "update_node", id: "p", props: { strokeWidth: 3 } }],
+    ["node d", { op: "update_node", id: "p", props: { d: "M0 0 L20 20" } }],
+    ["node assetId", { op: "update_node", id: "im", props: { assetId: "asset-2" } }],
+    ["node type", { op: "update_node", id: "t", props: { type: "rect", fill: "#ffffff" } }],
+    ["node geometry", { op: "update_node", id: "r", props: { x: 15 } }],
+    ["node move", { op: "move_node", id: "r", x: 30, y: 30 }],
+    ["node resize", { op: "move_node", id: "r", x: 10, y: 10, w: 30 }],
+    ["node remove", { op: "remove_node", id: "r" }],
+    [
+      "node add",
+      {
+        op: "add_node",
+        frameId: "native",
+        node: asNode({ id: "added", type: "rect", x: 0, y: 0, w: 5, h: 5, fill: "#ffffff" }),
+      },
+    ],
+    ["node reorder", { op: "reorder_node", id: "r", index: 1 }],
+  ];
+  for (const [label, operation] of refused) {
+    const refusal = refusalOf(scene, [operation]);
+    assert.equal(refusal.reason, "frame_locked", label);
+    assert.equal(refusal.opIndex, 0, label);
+  }
+});
+
+test("a locked frame keeps delivery, interactivity, unlocking and frame reorder free", () => {
+  const scene = lockedContentScene();
+  const delivered = outcomeOf(scene, [{ op: "update_frame", id: "board", props: { delivery: "approved" } }]);
+  assert.equal(delivered.scene.frames[1]?.delivery, "approved");
+  const interactive = outcomeOf(scene, [{ op: "update_frame", id: "board", props: { isInteractive: true } }]);
+  assert.equal((interactive.scene.frames[1] as { isInteractive?: boolean }).isInteractive, true);
+  const relocked = outcomeOf(scene, [{ op: "update_frame", id: "native", props: { locked: true } }]);
+  assert.equal(relocked.scene.frames[0]?.locked, true);
+  const unlocked = outcomeOf(scene, [{ op: "update_frame", id: "native", props: { locked: false } }]);
+  assert.equal(unlocked.scene.frames[0]?.locked, false);
+  const reordered = outcomeOf(scene, [{ op: "reorder_frame", id: "board", index: 0 }]);
+  assert.equal(reordered.scene.frames[0]?.id, "board");
+  assert.equal(reordered.scene.frames[0]?.locked, true);
+});
+
+test("a locked frame compares its page by effective page, not by raw page order", () => {
+  const page = (id: string, name: string) => ({ id, name });
+  const scene = accepted({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [page("p1", "One"), page("p2", "Two")],
+    frames: [
+      { id: "implicit", name: "Implicit", x: 0, y: 0, w: 100, h: 100, locked: true, nodes: [] },
+      { id: "first", page: "p1", name: "First", x: 200, y: 0, w: 100, h: 100, locked: true, nodes: [] },
+      { id: "second", page: "p2", name: "Second", x: 400, y: 0, w: 100, h: 100, nodes: [] },
+    ],
+  });
+  const reorderedPages = outcomeOf(scene, [{ op: "reorder_page", id: "p1", index: 1 }]);
+  assert.deepEqual(
+    reorderedPages.scene.pages?.map((entry) => entry.id),
+    ["p2", "p1"],
+    "reordering pages never refuses a locked frame whose page is raw-equal",
+  );
+  const addedPage = outcomeOf(scene, [{ op: "add_page", page: { id: "p0", name: "Zero" } }]);
+  assert.equal(addedPage.scene.pages?.length, 3);
+  const stamped = outcomeOf(scene, [{ op: "update_frame", id: "implicit", props: { page: "p1" } }]);
+  assert.equal(stamped.scene.frames[0]?.page, "p1", "stamping the first page explicitly is not a change");
+  const moved = refusalOf(scene, [{ op: "update_frame", id: "implicit", props: { page: "p2" } }]);
+  assert.equal(moved.reason, "frame_locked");
+  const replaced = accepted({
+    ...scene,
+    pages: [page("p0", "Zero"), page("p1", "One"), page("p2", "Two")],
+  });
+  const addedFirst = outcomeOf(scene, [{ op: "replace_scene", scene: replaced }]);
+  assert.equal(addedFirst.scene.pages?.[0]?.id, "p0", "adding a first page leaves the implicit frame equal");
+  const stampedReplace = accepted({
+    ...scene,
+    frames: scene.frames.map((frame) => (frame.id === "implicit" ? { ...frame, page: "p1" } : frame)),
+  });
+  const stamping = outcomeOf(scene, [{ op: "replace_scene", scene: stampedReplace }]);
+  assert.equal(stamping.scene.frames[0]?.page, "p1");
+});
+
+test("a locked frame keeps an identical replace_scene while it refuses an unlock with an edit", () => {
+  const scene = lockedContentScene();
+  const changedOther = accepted({
+    ...scene,
+    pages: [...(scene.pages ?? [])].reverse(),
+    frames: scene.frames.map((frame) => (frame.id === "free" ? { ...frame, name: "Renamed free" } : frame)),
+  });
+  const replaced = outcomeOf(scene, [{ op: "replace_scene", scene: changedOther }]);
+  assert.equal(replaced.scene.frames.find((frame) => frame.id === "free")?.name, "Renamed free");
+
+  const unlockAndEdit = refusalOf(scene, [
+    { op: "update_frame", id: "native", props: { locked: false } },
+    { op: "update_node", id: "t", props: { text: "Changed" } },
+  ]);
+  assert.equal(unlockAndEdit.reason, "frame_locked");
+  assert.equal(unlockAndEdit.opIndex, 0);
+});

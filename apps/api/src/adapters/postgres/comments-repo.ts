@@ -118,10 +118,7 @@ export async function anchoredComments(db: Query, artifactId: string) {
 }
 
 export async function setCommentAnchor(db: Query, commentId: string, anchor: AnyCommentAnchor) {
-  await db
-    .update(artifactComments)
-    .set({ anchor, updatedAt: sql`now()` })
-    .where(eq(artifactComments.id, commentId));
+  await db.update(artifactComments).set({ anchor }).where(eq(artifactComments.id, commentId));
 }
 
 export async function setCommentResolved(db: Query, commentId: string, resolved: boolean, resolvedBy?: string) {
@@ -173,36 +170,15 @@ export async function setCommentReactions(db: Query, commentId: string, reaction
 }
 
 export async function setCommentReadBy(db: Query, commentId: string, readBy: unknown[]) {
-  await db
-    .update(artifactComments)
-    .set({ readBy, updatedAt: sql`now()` })
-    .where(eq(artifactComments.id, commentId));
+  await db.update(artifactComments).set({ readBy }).where(eq(artifactComments.id, commentId));
 }
 
 export async function readArtifactCommentParticipants(db: Query, artifactId: string, ownerId: string) {
-  const rows = await db
-    .select({
-      authorId: artifactComments.authorId,
-      assigneeId: artifactComments.assigneeId,
-      mentions: artifactComments.mentions,
-      readBy: artifactComments.readBy,
-    })
-    .from(artifactComments)
-    .where(eq(artifactComments.artifactId, artifactId));
-  const ids = new Set<string>([ownerId]);
-  for (const row of rows) {
-    if (typeof row.authorId === "string" && row.authorId.length > 0) ids.add(row.authorId);
-    if (typeof row.assigneeId === "string" && row.assigneeId.length > 0) ids.add(row.assigneeId);
-    if (Array.isArray(row.mentions))
-      for (const entry of row.mentions) if (typeof entry === "string" && entry.length > 0) ids.add(entry);
-    if (Array.isArray(row.readBy))
-      for (const entry of row.readBy)
-        if (entry !== null && typeof entry === "object") {
-          const userId = (entry as { userId?: unknown }).userId;
-          if (typeof userId === "string" && userId.length > 0) ids.add(userId);
-        }
-  }
-  const users = await readCommentUsers(db, [...ids]);
+  const invited = await db
+    .select({ userId: artifactShares.sharedWithUserId })
+    .from(artifactShares)
+    .where(eq(artifactShares.artifactId, artifactId));
+  const users = await readCommentUsers(db, [ownerId, ...invited.map((row) => row.userId)]);
   return users
     .filter((row) => row.status === "active" && row.banned !== true)
     .map((row) => ({ id: row.id, name: row.name, image: row.image }))

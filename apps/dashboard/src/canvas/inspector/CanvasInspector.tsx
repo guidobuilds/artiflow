@@ -1,204 +1,110 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
+import type { Scene } from "@artiflow/domain/scene";
 
-import { Select } from "@/components/ui/select.tsx";
-
+import type { CanvasAccess } from "../canvas-access.ts";
+import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import {
-  InteriorProperties,
-  type InteriorExportRequest,
-  type InteriorPropertiesRenderSelect,
-} from "../interior-properties.ts";
-import type { ScenePage, Scene, SceneNode } from "@artiflow/domain/scene";
-import { ArtboardInspector } from "./ArtboardInspector.tsx";
-import { ElementInspector } from "./ElementInspector.tsx";
-import { PathInspector } from "./PathInspector.tsx";
-import { TextInspector } from "./TextInspector.tsx";
-import { frameIsLocked, updateTextNode } from "../scene-api.ts";
-import { updateStrokeNode } from "../pencil.ts";
-import { SceneAutosave } from "../scene-autosave.ts";
+import type { ArtboardExportRequest } from "../artboard-export.ts";
+import { locateNode } from "../scene-api.ts";
+import type { PropertiesTarget } from "../properties-target.ts";
+import { PropertyEditsProvider } from "../property-edits.ts";
+import { InspectorPanel } from "./InspectorPanel.tsx";
+import type { InspectorLoadStatus, InspectorSelection } from "./inspector-layout.ts";
 
-const noop = (): void => {};
-
-const DIRECTION_PATHS: Record<string, string> = {
-  row: "M5 12h14M13 6l6 6-6 6",
-  column: "M12 5v14M6 13l6 6 6-6",
-  "row-reverse": "M19 12H5M11 6l-6 6 6 6",
-  "column-reverse": "M12 19V5M6 11l6-6 6 6",
+const fallbackSelectionOf = (target: PropertiesTarget, interior: InteriorSession, scene: Scene): InspectorSelection => {
+  if (target.kind === "none") return { kind: "none" };
+  if (target.kind === "artboard") return { kind: "artboard", frame: target.frame };
+  if (target.kind === "element") {
+    return { kind: "element", snapshot: interior.interiorSnapshot, nodeId: target.nodeId };
+  }
+  if (target.kind === "selection") {
+    const ids = target.key.slice("selection:".length).split(",");
+    const nodes = ids.flatMap((id) => {
+      const located = locateNode(scene, id);
+      return located === null ? [] : [located.node];
+    });
+    return { kind: "nodes", nodes };
+  }
+  return { kind: "nodes", nodes: [target.node] };
 };
 
-function DirectionLead({ value }: { value: string }) {
-  const path = DIRECTION_PATHS[value];
-  if (path === undefined) return null;
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
-      className="size-4"
-    >
-      <path d={path} />
-    </svg>
-  );
-}
-
-const renderInteriorSelect: InteriorPropertiesRenderSelect = ({
-  name,
-  label,
-  value,
-  placeholder,
-  options,
-  disabled,
-  onChange,
-}) => (
-  <Select
-    label={label}
-    value={value}
-    placeholder={placeholder}
-    options={options.map((option) => ({
-      ...option,
-      ...(name === "direction" && DIRECTION_PATHS[option.value] !== undefined
-        ? { lead: <DirectionLead value={option.value} /> }
-        : {}),
-    }))}
-    disabled={disabled}
-    onChange={onChange}
-  />
-);
-
 export function CanvasInspector({
-  inspectorShown,
-  selectedNode,
-  readOnly,
-  trackTextEdit,
-  update,
-  session,
+  target,
+  selection,
+  access = "edit",
+  oldVersion = false,
+  locked = false,
+  load,
   scene,
-  endTextEdit,
-  removeSelected,
-  closeInspector,
-  page,
-  pages,
-  toggleFrameLock,
-  assignSelectionToPage,
   interior,
-  edits,
+  edits: _edits,
+  commands,
   arrange,
-  download,
   runInteriorExport,
-  onPlay,
-  revisionId,
+  editScene,
+  liveScene,
+  elementSize = null,
+  onGoToCurrentVersion,
+  onTryAgain,
+  onSelectArtboard,
+  writeCode = null,
 }: {
-  inspectorShown: boolean;
-  selectedNode: SceneNode | null;
-  readOnly: boolean;
-  trackTextEdit: () => void;
-  update: (next: Scene) => void;
-  session: React.RefObject<SceneAutosave | null>;
+  target: PropertiesTarget;
+  selection?: InspectorSelection;
+  access?: CanvasAccess;
+  oldVersion?: boolean;
+  locked?: boolean;
+  load?: InspectorLoadStatus;
   scene: Scene;
-  endTextEdit: () => void;
-  removeSelected: () => void;
-  closeInspector: () => void;
-  page: ScenePage | null;
-  pages: ScenePage[];
-  toggleFrameLock: () => void;
-  assignSelectionToPage: (id: string) => void;
   interior: InteriorSession;
   edits?: InteriorEdits;
+  commands: ArtboardCommands;
   arrange: ControlState;
-  download: ControlState;
-  runInteriorExport: (request: InteriorExportRequest) => void | Promise<void>;
-  onPlay: (frameId: string) => void;
-  revisionId: string | null;
+  runInteriorExport: (request: ArtboardExportRequest) => void | Promise<void>;
+  editScene: (next: Scene) => void;
+  liveScene?: () => Scene;
+  elementSize?: { readonly w: number; readonly h: number } | null;
+  onGoToCurrentVersion?: () => void;
+  onTryAgain?: () => void;
+  onSelectArtboard?: () => void;
+  writeCode?: string | null;
 }) {
-  const editSource: Partial<InteriorEdits> = edits ?? {};
-  const {
-    interiorAppearanceNode = null,
-    interiorAppearance = null,
-    applyInteriorAppearance = noop,
-    interiorPanelNode = null,
-  } = editSource;
-  const {
-    interiorSnapshot,
-    interiorEditing,
-    interiorPatchPending,
-    interiorPatchRefusal,
-    interiorExport,
-    requestInteriorPatch,
-    artboardFrame,
-  } = interior;
-  return !inspectorShown ? null : selectedNode?.type === "text" ? (
-    <TextInspector
-      node={selectedNode}
-      disabled={readOnly}
-      onChange={(patch) => {
-        trackTextEdit();
-        update(updateTextNode(session.current?.state.scene ?? scene, selectedNode.id, patch));
-      }}
-      onEndEdit={endTextEdit}
-      onRemove={removeSelected}
-      onClose={closeInspector}
-    />
-  ) : selectedNode?.type === "path" ? (
-    <PathInspector
-      node={selectedNode}
-      disabled={readOnly}
-      onChange={(patch) => {
-        trackTextEdit();
-        update(updateStrokeNode(session.current?.state.scene ?? scene, selectedNode.id, patch));
-      }}
-      onRemove={removeSelected}
-      onClose={closeInspector}
-    />
-  ) : interiorAppearanceNode !== null ? (
-    <ElementInspector
-      node={interiorAppearanceNode}
-      disabled={readOnly}
-      interiorAppearance={interiorAppearance}
-      onInteriorAppearance={applyInteriorAppearance}
-      onClose={closeInspector}
-    >
-      {interiorPanelNode === null ? null : (
-        <InteriorProperties
-          node={interiorPanelNode}
-          digest={interiorSnapshot?.digest ?? null}
-          disabled={readOnly || !interiorEditing}
-          pending={interiorPatchPending}
-          refusal={interiorPatchRefusal}
-          notice={interior.interiorEditNotice}
-          exportPending={interiorExport.pending}
-          exportNotice={interiorExport.notice}
-          exportError={interiorExport.error}
-          onPatch={(ops) => requestInteriorPatch(interiorPanelNode.id, ops)}
-          onExport={(request) => void runInteriorExport(request)}
-          renderSelect={renderInteriorSelect}
-        />
-      )}
-    </ElementInspector>
-  ) : artboardFrame !== null ? (
-    <ArtboardInspector
-      frameId={artboardFrame.id}
-      name={artboardFrame.name}
-      width={artboardFrame.w}
-      height={artboardFrame.h}
-      locked={frameIsLocked(artboardFrame)}
-      pageId={artboardFrame.page ?? page?.id ?? ""}
-      pages={pages}
-      arrange={arrange}
-      download={download}
-      exportPending={interiorExport.pending}
-      exportNotice={interiorExport.notice}
-      exportError={interiorExport.error}
-      revisionId={revisionId}
-      onPlay={() => onPlay(artboardFrame.id)}
-      onToggleLock={toggleFrameLock}
-      onMoveToPage={assignSelectionToPage}
-      onExport={(exportScale) => void runInteriorExport({ target: "artboard", scale: exportScale })}
-      onClose={closeInspector}
-    />
-  ) : null;
+  const { propertyEdits } = interior;
+  if (target.kind === "none") return null;
+  const effectiveSelection = selection ?? fallbackSelectionOf(target, interior, scene);
+  const effectiveLoad: InspectorLoadStatus =
+    load ??
+    (target.kind === "element"
+      ? target.state === "reading"
+        ? { status: "loading" }
+        : target.state === "missing"
+          ? { status: "unavailable", reason: "deleted" }
+          : { status: "ready" }
+      : { status: "ready" });
+  const elementFrameId = target.kind === "element" ? target.frameId : null;
+  return (
+    <PropertyEditsProvider value={propertyEdits}>
+      <InspectorPanel
+        selection={effectiveSelection}
+        scene={scene}
+        access={access}
+        oldVersion={oldVersion}
+        locked={locked}
+        load={effectiveLoad}
+        commands={commands}
+        arrange={arrange}
+        elementSize={elementSize}
+        editScene={editScene}
+        liveScene={liveScene}
+        onGoToCurrentVersion={onGoToCurrentVersion}
+        onTryAgain={onTryAgain}
+        onSelectArtboard={onSelectArtboard}
+        interior={interior}
+        elementFrameId={elementFrameId}
+        runInteriorExport={runInteriorExport}
+        writeCode={writeCode}
+      />
+    </PropertyEditsProvider>
+  );
 }

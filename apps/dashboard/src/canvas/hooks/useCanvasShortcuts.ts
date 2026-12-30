@@ -9,10 +9,22 @@ import { interiorSiblingMoveOf, type InteriorMoveRequest } from "@artiflow/domai
 import type { Scene } from "@artiflow/domain/scene";
 
 import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canvas-tools.ts";
-import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
+import {
+  interiorElementHasTextOf,
+  interiorMoveRefusalOf,
+  interiorSnapshotNodeAt,
+  type InteriorSelection,
+} from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
-import { nudgeSelection, removeNode } from "../scene-api.ts";
-import { chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
+import { frameIsLocked, lockedArtboardHolds, nudgeSelection, removeNode } from "../scene-api.ts";
+import { canvasFocused, chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
+
+const enterTargetBlocked = (target: EventTarget | null): boolean =>
+  typeof HTMLElement !== "undefined" &&
+  target instanceof HTMLElement &&
+  target.closest(
+    'button, a, [role="button"], [role="link"], [role="toolbar"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="dialog"], [role="alertdialog"], [role="textbox"], [role="searchbox"], input, textarea, select, [contenteditable], iframe',
+  ) !== null;
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
@@ -26,6 +38,7 @@ export function useCanvasToolShortcuts({
   add,
   toggleComment,
   play,
+  toggleProperties,
   textEditing,
 }: {
   enabled: boolean;
@@ -36,6 +49,7 @@ export function useCanvasToolShortcuts({
   add: (node: "text" | "rect") => void;
   toggleComment: () => void;
   play: () => void;
+  toggleProperties: () => void;
   textEditing: boolean;
 }) {
   useDismissLayer(enabled && tool !== "select", () => onTool("select"), DISMISS_LEVEL.tool);
@@ -46,15 +60,17 @@ export function useCanvasToolShortcuts({
       if (shortcutBlocked(event.target)) return;
       const action = canvasKeyActionOf(event, items, playEnabled);
       if (action === null) return;
+      if (action.kind === "properties" && !canvasFocused(event.target)) return;
       event.preventDefault();
       if (action.kind === "tool") onTool(action.tool);
       else if (action.kind === "add") add(action.node);
       else if (action.kind === "comment") toggleComment();
+      else if (action.kind === "properties") toggleProperties();
       else play();
     };
     window.addEventListener("keydown", onToolKey);
     return () => window.removeEventListener("keydown", onToolKey);
-  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, textEditing]);
+  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, toggleProperties, textEditing]);
 }
 
 export function useCanvasShortcuts({
@@ -76,6 +92,8 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot,
   setInteriorMoveRefusal,
   setSelected,
+  onLockedAttempt,
+  beginTextEdit,
 }: {
   enabled?: boolean;
   selected: string[];
@@ -95,12 +113,19 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot: () => void;
   setInteriorMoveRefusal: (reason: string | null) => void;
   setSelected: (ids: string[]) => void;
+  onLockedAttempt?: () => void;
+  beginTextEdit: (hit: InteriorSelection["hit"]) => void;
 }) {
   useEffect(() => {
     if (!enabled) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (shortcutBlocked(event.target)) return;
+      const current = session.current?.state.scene ?? scene;
+      const selectionLocked = selected.some((id) => lockedArtboardHolds(current, id));
+      const interiorLocked =
+        interiorSelection !== null &&
+        frameIsLocked(current.frames.find((entry) => entry.id === interiorSelection.frameId) ?? null);
       if (event.metaKey || event.ctrlKey) {
         if ((event.key === "z" || event.key === "Z") && !event.altKey && !readOnly && sceneWrites) {
           event.preventDefault();
@@ -115,6 +140,10 @@ export function useCanvasShortcuts({
           sceneWrites
         ) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           interiorStructureRef.current("duplicate");
         }
         return;
@@ -123,6 +152,10 @@ export function useCanvasShortcuts({
         const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
         if (direction !== 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           const snapshot = interiorSnapshotRef.current;
           if (snapshot === null) {
             requestInteriorSnapshot();
@@ -136,18 +169,49 @@ export function useCanvasShortcuts({
         const step = event.key === "ArrowUp" ? 1 : event.key === "ArrowDown" ? -1 : 0;
         if (step === 0 || selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
-        editScene(nudgeSelection(session.current?.state.scene ?? scene, selected, step));
+        if (selectionLocked) {
+          onLockedAttempt?.();
+          return;
+        }
+        editScene(nudgeSelection(current, selected, step));
         return;
+      }
+      if (
+        event.key === "Enter" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.repeat &&
+        !enterTargetBlocked(event.target) &&
+        canvasFocused(event.target) &&
+        !readOnly &&
+        sceneWrites &&
+        interiorSelection !== null
+      ) {
+        if (interiorElementHasTextOf(interiorSnapshotNodeAt(interiorSnapshotRef.current, interiorSelection.hit.id))) {
+          event.preventDefault();
+          beginTextEdit(interiorSelection.hit);
+          return;
+        }
       }
       if (event.key === "Delete" || event.key === "Backspace") {
         if (selected.length === 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
+          if (interiorLocked) {
+            onLockedAttempt?.();
+            return;
+          }
           interiorStructureRef.current("remove");
           return;
         }
         if (selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
-        editScene(withoutNodes(session.current?.state.scene ?? scene, selected));
+        if (selectionLocked) {
+          onLockedAttempt?.();
+          return;
+        }
+        editScene(withoutNodes(current, selected));
         setSelected([]);
         return;
       }
@@ -170,6 +234,7 @@ export function useCanvasShortcuts({
     readOnly,
     sceneWrites,
     scene,
+    session,
     stepFrame,
     editScene,
     endTextEdit,
@@ -180,5 +245,9 @@ export function useCanvasShortcuts({
     requestInteriorSnapshot,
     setInteriorMoveRefusal,
     setSelected,
+    onLockedAttempt,
+    interiorSnapshotRef,
+    interiorStructureRef,
+    beginTextEdit,
   ]);
 }

@@ -1,6 +1,10 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 
-import { dismissStack, type DismissLevel } from "@/components/ui/dismiss-stack.ts";
+import { DISMISS_LEVEL, dismissStack, type DismissLevel } from "@/components/ui/dismiss-stack.ts";
+
+export const FloatingDismissLevel = createContext<DismissLevel | null>(null);
+
+export const useFloatingDismissLevel = (level: DismissLevel): DismissLevel => useContext(FloatingDismissLevel) ?? level;
 
 let listening = false;
 
@@ -23,10 +27,11 @@ export function useDismissLayer(open: boolean, close: () => void, level: Dismiss
 }
 
 export function useDismissBlock(active: boolean): void {
+  const level = useFloatingDismissLevel(DISMISS_LEVEL.dialog);
   useEffect(() => {
     if (!active) return;
-    return dismissStack.block();
-  }, [active]);
+    return dismissStack.block(level);
+  }, [active, level]);
 }
 
 export function DismissBlock(): null {

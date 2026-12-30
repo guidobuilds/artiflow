@@ -1,3 +1,5 @@
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import {
   type Dispatch,
@@ -14,6 +16,50 @@ import {
 import type { DocState } from "@artiflow/domain/doc";
 
 import { type BlockActionResult, moveBlocksToIndex } from "./doc-actions.ts";
+import { topNodeAtSelection } from "./doc-selection.ts";
+
+const topLevelBlockIdAtPos = (doc: ProseMirrorNode, pos: number): string | null => {
+  const $pos = doc.resolve(pos);
+  if ($pos.depth < 1) return null;
+  const node = $pos.node(1);
+  return typeof node.attrs.nodeId === "string" ? node.attrs.nodeId : null;
+};
+
+const topLevelBlockIdAtDomAnchor = (root: HTMLElement, anchor: Node): string | null => {
+  const element = anchor.nodeType === 1 ? (anchor as Element) : anchor.parentElement;
+  if (element === null || element === root || !root.contains(element)) return null;
+  let block = element.closest("[data-node-id]");
+  while (block !== null && block.parentElement !== root) {
+    block = block.parentElement?.closest("[data-node-id]") ?? null;
+  }
+  const nodeId = block?.getAttribute("data-node-id") ?? null;
+  return nodeId === null || nodeId === "" ? null : nodeId;
+};
+
+const syncSelectionFromDomForGutter = (editor: Editor): void => {
+  if (editor.isDestroyed || !editor.isEditable) return;
+  const root = editor.view.dom;
+  const selection = root.ownerDocument.getSelection();
+  const anchor = selection?.anchorNode ?? null;
+  if (anchor === null) return;
+  const domBlockId = topLevelBlockIdAtDomAnchor(root, anchor);
+  if (domBlockId === null) return;
+  let raw: number;
+  try {
+    raw = editor.view.posAtDOM(anchor, selection?.anchorOffset ?? 0);
+  } catch {
+    return;
+  }
+  const doc = editor.state.doc;
+  const clamped = Math.max(0, Math.min(raw, doc.content.size));
+  const candidate = TextSelection.near(doc.resolve(clamped));
+  if (!(candidate instanceof TextSelection)) return;
+  const targetId = topLevelBlockIdAtPos(doc, candidate.from);
+  if (targetId === null || targetId !== domBlockId) return;
+  if (targetId === topNodeAtSelection(editor).nodeId) return;
+  if (editor.state.selection.eq(candidate)) return;
+  editor.view.dispatch(editor.state.tr.setSelection(candidate).setMeta("addToHistory", false));
+};
 
 export type DocHandleMenuInput = {
   touchInput: boolean;
@@ -257,12 +303,23 @@ export function useDocBlockHandle({
     setHandleMenuOpen(true);
   };
 
+  const onGutterPointerDownCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>): void => {
+      if (event.pointerType !== "touch") return;
+      const current = editorRef.current;
+      if (current === null || current.isDestroyed || !current.isEditable) return;
+      syncSelectionFromDomForGutter(current);
+    },
+    [editorRef],
+  );
+
   return {
     gutterTop,
     dragBlockId,
     dropIndicator,
     gutterBlockId,
     onEditorPointerMove,
+    onGutterPointerDownCapture,
     onHandlePointerDown,
     onHandlePointerMove,
     onHandlePointerEnd,

@@ -14,23 +14,33 @@ export function ArtifactPopover({
   shouldReturnFocus,
   autoFocus = true,
   outsideIgnoreRef,
+  onFocusOutside,
   contentId,
   bodyClassName,
   align = "start",
+  leading,
+  titleRef,
+  footer,
+  onOpenFocus,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  width: 320 | 340;
+  width: 320 | 340 | 400;
   portalContainer?: HTMLElement | null;
   returnFocus?: RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
   autoFocus?: boolean;
   outsideIgnoreRef?: RefObject<HTMLElement | null>;
+  onFocusOutside?: (event: Event) => void;
   contentId?: string;
   bodyClassName?: string;
   align?: "start" | "end";
+  leading?: ReactNode;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
+  footer?: ReactNode;
+  onOpenFocus?: () => void;
   children: ReactNode;
 }) {
   const windowRef = useRef<HTMLDivElement>(null);
@@ -53,21 +63,31 @@ export function ArtifactPopover({
       avoidCollisions={false}
       portalContainer={portalContainer}
       outsideIgnoreRef={outsideIgnoreRef}
+      onFocusOutside={onFocusOutside}
       returnFocus={returnFocus}
       shouldReturnFocus={shouldReturnFocus}
       contentId={contentId}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        if (autoFocus) windowRef.current?.focus({ preventScroll: true });
+        if (onOpenFocus !== undefined) onOpenFocus();
+        else if (autoFocus) windowRef.current?.focus({ preventScroll: true });
       }}
       className={cn(
         "flex max-h-[calc(100dvh-58px)] max-w-[calc(100cqw-16px)] flex-col rounded-[12px] p-[8px_14px_14px] shadow-pop",
-        width === 340 ? "w-[340px]" : "w-[320px]",
+        width === 400 ? "w-[400px]" : width === 340 ? "w-[340px]" : "w-[320px]",
+        footer !== undefined && "pb-0",
       )}
     >
       <div ref={windowRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
         <header className="relative z-10 flex h-11 shrink-0 items-center gap-2">
-          <h2 className="m-0 min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</h2>
+          {leading}
+          <h2
+            ref={titleRef}
+            tabIndex={titleRef === undefined ? undefined : -1}
+            className="m-0 min-w-0 flex-1 truncate text-[15px] font-semibold outline-none"
+          >
+            {title}
+          </h2>
           <ToolbarButton
             label="Close"
             icon="x"
@@ -80,6 +100,9 @@ export function ArtifactPopover({
         <div className={cn("-m-2 min-h-0 overflow-y-auto p-2 text-[13px] text-fg-muted", bodyClassName)}>
           {children}
         </div>
+        {footer === undefined ? null : (
+          <footer className="-mx-[14px] mt-2 shrink-0 border-t border-line px-[14px] py-2.5">{footer}</footer>
+        )}
       </div>
     </Popover>
   );

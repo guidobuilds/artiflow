@@ -4,6 +4,8 @@
     "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "jsx": "react-jsx",
+    "paths": { "@/*": ["./apps/dashboard/src/*"] },
     "types": ["node"]
   },
   "include": ["apps/api/src/**/*.ts", "test/**/*.ts", "apps/dashboard/vite.config.ts", "drizzle.config.ts"],
@@ -11,9 +13,16 @@
     "test/editor-reservation-focus.test.ts",
     "test/doc-reservations.test.ts",
     "test/doc-announcement.test.ts",
+    "test/doc-people-trigger.test.ts",
     "test/document-links.test.ts",
     "test/doc-f2a-fixes.test.ts",
     "test/doc-f2c-fixes.test.ts",
-    "test/doc-f2c-review-fixes.test.ts"
+    "test/doc-f2c-review-fixes.test.ts",
+    "test/doc-link-target.test.ts",
+    "test/doc-link-destination.test.ts",
+    "test/doc-link-panel-layout.test.ts",
+    "test/doc-link-target-marks.test.ts",
+    "test/doc-link-editor-browser.integration.test.ts",
+    "test/inspector-panel.test.ts"
   ]
 }

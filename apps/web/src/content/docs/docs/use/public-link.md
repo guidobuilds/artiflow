@@ -14,29 +14,38 @@ A public link lets someone read your artifact without an account. They cannot ed
 Anyone who has the link can open it and pass it on. Check what the artifact contains before you send it.
 :::
 
-1. Open the artifact and choose **Share**.
-2. Choose **Create public link**.
-3. In **New delivery**, check the settings below. A delivery is one public link with its own settings.
+1. Open the artifact and choose **Share**. The top of the window says who can open it now.
+2. Next to **No public link**, choose **Create link**.
+3. Read what the link will show. To change it, choose **Customize**.
 4. Choose **Create link**. The address is copied for you.
 5. Send it. To check what people will see, open it in a private window.
 
-![The Share window with an active public link and its link options.](../../../../assets/docs/share-public-link.png)
+![The Share window right after a public link was created, with its address and what it shows.](../../../../assets/docs/share-public-link.png)
 
 ## Choose what the link shows
 
-- **Live link** follows your latest saved changes, including ones in a Doc that you have not published yet.
-- **Pinned version** stays on the version you pick until you choose **Update pinned version**.
-- For a Doc with tabs, pick them under **Tabs in this delivery**. Tabs you add later are not included.
-- **Allow downloads** is off unless you turn it on. When on, people can download a Doc.
-- **Show comments to visitors** lets people read the comments on a Page or Doc through a live link. It is off unless you turn it on.
-- **Preview as recipient** shows you the result before you create the link.
+A new link shows the tab you have open, live, with downloads off and comments hidden. Choose **Customize** to change that:
 
-You can choose **Create another delivery** to send different people different settings.
+- **Tabs shown** lists the tabs of a Doc that people can read. Tabs you add later are not included.
+- **Content** is **Live** or **Pinned**. A live link follows your latest saved changes, including ones in a Doc that you have not published yet. A pinned link stays on the version you pick until you change it. Pinning the current version of a Doc publishes it first.
+- **Allow downloads** lets people download a Doc. Other types do not have this setting.
+- **Show comments** lets people read the comments on a Page or Doc. It is not available on a pinned link.
+- **Link name** helps you tell your links apart.
+
+**Preview as recipient** shows you the result before you create the link. When the preview includes comments, it says they load on the public page, not in the preview.
+
+To send different people different settings, create one link for each. They are listed under **Public links**.
+
+## Change a link
+
+Choose **Share**, then the arrow next to the link. Change what you need and choose **Save changes**. The address stays the same. If you add a tab, Artiflow asks you to confirm, because everyone who has the link will see it.
 
 ## Copy the link again
 
-**Copy public link** works while you stay in the same browser tab. From another tab or browser, the address cannot be shown again. Choose **Renew link** to get a new one. The old address then stops working for everyone who has it.
+**Copy** works while you stay in the same browser tab. From another tab or browser, the link says **Address hidden** and the address cannot be shown again. Open the link and choose **Create another link** to share with someone new.
+
+You can also choose **Renew address** to replace the address. The old one then stops working for everyone who has it.
 
 ## Turn the link off
 
-Choose **Share**, find the link and choose **Turn off this link**, then **Turn off**. It stops working right away. Copies that people already saved stay with them.
+Choose **Share**, open the link and choose **Turn off link**. Confirm with **Turn off link** again. It stops working right away. Copies that people already saved stay with them.

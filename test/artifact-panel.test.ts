@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, createRef, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
@@ -29,6 +29,13 @@ after(async () => {
 });
 
 const ArtifactPanel = panelModule.ArtifactPanel as ComponentType<Record<string, unknown>>;
+const ArtifactFloatingPanel = panelModule.ArtifactFloatingPanel as ComponentType<Record<string, unknown>>;
+const keyboardInsetOf = panelModule.keyboardInsetOf as (
+  layout: number,
+  visible: number,
+  offset: number,
+  scale?: number,
+) => number;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 
 const renderPanel = (patch: Record<string, unknown> = {}) =>
@@ -58,12 +65,57 @@ test("ArtifactPanel draws its labelled aside, title, head action and close contr
   assert.match(html, /panel-body/);
   const labelled = renderPanel({ label: "Text properties", title: "Text" });
   assert.match(labelled, /aria-label="Text properties"/);
-  const inspector = readFileSync(
-    new URL("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx", import.meta.url),
-    "utf8",
+});
+
+test("ArtifactFloatingPanel is a labelled region with a fixed head and one scrolling body, not a dialog", () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(ArtifactFloatingPanel, {
+        id: "canvas-properties",
+        label: "Properties",
+        title: "Orders",
+        panelRef: { current: null },
+        onClose: () => {},
+        children: createElement("p", null, "panel-body"),
+      }),
+    ),
   );
-  assert.match(inspector, /label=\{label\}/);
-  assert.equal(inspector.includes("aria-label={label}"), false, "the inner wrapper has no unannounced label");
+  assert.match(html, /^<section[^>]*id="canvas-properties"/);
+  assert.match(html, /<section[^>]*tabindex="-1"[^>]*aria-label="Properties"/i);
+  assert.doesNotMatch(html, /role="dialog"|aria-modal/);
+  assert.match(html, /<h2[^>]*>Orders<\/h2>/);
+  assert.doesNotMatch(html, /<h2[^>]*tabindex/i);
+  assert.doesNotMatch(html, /<div[^>]*class="[^"]*\bsticky\b/);
+  assert.ok(html.indexOf('aria-label="Close"') < html.indexOf("overflow-y-auto"), "Close stays out of the scroller");
+  assert.ok(html.indexOf("overflow-y-auto") < html.indexOf("panel-body"));
+  assert.match(html, /motion-reduce:animate-none/);
+});
+
+test("ArtifactPanel can focus its title, stick its head and sit above the keyboard", () => {
+  const plain = renderPanel();
+  const plainTitle = /<h2[^>]*>/.exec(plain)?.[0] ?? "";
+  assert.equal(plainTitle.includes("tabindex"), false, "a title without a ref stays out of the tab order");
+  assert.doesNotMatch(plain, /<div[^>]*class="[^"]*\bsticky\b/);
+  assert.doesNotMatch(plain, /<aside[^>]*style=/);
+  const focused = renderPanel({ titleRef: createRef<HTMLHeadingElement>() });
+  assert.match(focused, /<h2[^>]*tabindex="-1"[^>]*>Comments<\/h2>/i);
+  const sticky = renderPanel({ stickyTitle: true, bottomInset: 240 });
+  assert.match(sticky, /<div[^>]*class="[^"]*\bsticky\b[^"]*"/);
+  assert.match(sticky, /-top-2/);
+  assert.match(sticky, /h-\[52px\]/);
+  assert.match(sticky, /<aside[^>]*style="bottom:240px"/);
+  const zeroInset = renderPanel({ bottomInset: 0 });
+  assert.doesNotMatch(zeroInset, /<aside[^>]*style=/);
+});
+
+test("the on-screen keyboard inset is only what the keyboard hides", () => {
+  assert.equal(keyboardInsetOf(844, 844, 0), 0);
+  assert.equal(keyboardInsetOf(844, 508, 0), 336);
+  assert.equal(keyboardInsetOf(844, 508, 100), 236, "a scrolled visual viewport hides less");
+  assert.equal(keyboardInsetOf(844, 400, 0, 2), 0, "a pinch zoom is not a keyboard");
+  assert.equal(keyboardInsetOf(844, 900, 0), 0);
 });
 
 test("ArtifactPanel exposes the panel position and its narrow container rules", () => {

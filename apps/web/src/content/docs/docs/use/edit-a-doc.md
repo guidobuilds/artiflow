@@ -14,6 +14,22 @@ Open the Doc from your library and check that the mode at the right says **Editi
 
 ![A Doc open in the editor, with the outline on the left, the formatting bar at the top and the Publish button.](../../../../assets/docs/doc-editor.png)
 
+## Add, change or remove a link
+
+Select the words you want to link, then choose **Link** in the toolbar, or press Ctrl+K (Cmd+K on a Mac). The link editor opens beside the selected text and keeps that text highlighted while you type. Enter a web address, such as `example.com`, an email link such as `mailto:name@example.com`, or a section in this Doc such as `#getting-started`. Choose **Apply** to save the link.
+
+To change a link, put the cursor in it or select part of it and open the link editor again. Choose **Open link** to follow the current address, or **Remove link** to remove the link from the whole link while keeping its text and formatting. The link editor also works when a selection covers more than one link: it shows **Multiple links**, and applying a new address links the whole selection.
+
+If the address is not valid, the editor keeps what you typed and shows an error below the field. Fix it and choose **Apply** again. Press Escape or choose **Cancel** to close the editor without changing the Doc. Choosing **Link** again while the editor is open also closes it.
+
+## Add a person or a date
+
+1. Type `@` at the start of a line or after a space. You can also choose **Insert** and then **Mention** or **Date**, or type `/mention` or `/date`.
+2. Keep typing to filter the list.
+3. Choose a person, or choose **Today**, **Tomorrow** or **Choose a date**.
+
+The list shows the owner and everyone the Doc is shared with. Adding a person's name to the text does not notify them or give them access. To ask someone for something, [mention them in a comment](/docs/use/comment/). Press `Esc` to close the list and keep what you typed.
+
 ## Saved and published
 
 Your typing is saved as you go. Look next to the title: it shows **Saving** and then **Saved**. If your connection drops, it shows **Offline** and a **Reconnect** button appears. Wait for **Saved** before you close the tab.

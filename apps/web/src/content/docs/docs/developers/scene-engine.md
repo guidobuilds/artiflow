@@ -181,10 +181,13 @@ the HTML as it was.
 
 The dashboard side is `sendInteriorWrite` in `apps/dashboard/src/canvas/interior-write.ts` and
 `useInteriorWrites`. The request times out after `INTERIOR_WRITE_TIMEOUT_MS` (4000 ms). Before a retry,
-the editor asks `GET .../frames/<frameId>/html?opId=<opId>` for the receipt: if the server recorded the
-operation as applied, the edit is adopted instead of applied twice. The same `opId` is reused for the
-retry. The queue lives in `apps/dashboard/src/canvas/interior-retention.ts`, so it survives a route
-change inside the tab.
+the editor asks `GET .../frames/<frameId>/html?opId=<opId>` for the receipt: `seq` and `htmlDigest` are
+the current draft head, while `opSeq` and `opHtmlDigest` are what the operation itself produced. If the
+server recorded the operation as applied, the edit is adopted from the operation's own digest and
+sequence instead of applied twice, so a later change by another editor still arrives through the next
+scene read. A repeated `PUT` answers the recorded `seq` and `htmlDigest` with the current `headSeq`
+beside them. The same `opId` is reused for the retry. The queue lives in
+`apps/dashboard/src/canvas/interior-retention.ts`, so it survives a route change inside the tab.
 
 ## How an artboard preview is loaded
 
@@ -220,7 +223,7 @@ leaving while any edit is unconfirmed.
 
 `scene-reconnect-coordinator.ts` decides what to do with a fresh server read:
 
-- **Clean, newer head:** adopt it.
+- **Clean, newer head:** adopt it, unless a field or canvas text draft is still open. The newer head waits and is adopted when that draft ends.
 - **Local work and a newer head:** pause saving and show the choice in the status window.
 - **Retryable read failure:** keep the local scene and offer **Retry connection**.
 - **Revoked permission:** report read-only; a retry does not turn a refusal into a lost edit.
@@ -330,7 +333,7 @@ the scene as slides with the deck controller inside the public shell: the left d
 links.
 
 The link is read-only. A public link never shows comment actions on a scene, and
-`publicCommentsPlan` does not expose comments for a scene, whatever the **Show comments to visitors** option says.
+`publicCommentsPlan` does not expose comments for a scene, whatever the `showComments` value of the link says.
 The same metadata poll as every viewer applies: the server-rendered page polls
 `/share/<token>?meta=1` every 8 seconds and reloads when the revision number or SHA-256 changes. A
 pinned link does not poll.

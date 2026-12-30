@@ -164,6 +164,7 @@ export function ReadingCanvas({
   const navigation = useSceneActions({
     setActivePage: canvas.setActivePage,
     setSelected: canvas.setSelected,
+    setArtboardSelected: canvas.setArtboardSelected,
     scene,
     pages,
     setActiveFrame: canvas.setActiveFrame,
@@ -183,15 +184,11 @@ export function ReadingCanvas({
     stepFrame: navigation.stepFrame,
   });
   const selectArtboard = useArtboardSelection({
-    scene,
     showFrame: navigation.showFrame,
     clearInteriorSelection: interior.clearInteriorSelection,
     stopInteriorText: interior.stopInteriorText,
     setArtboardSelected: canvas.setArtboardSelected,
-    setInspectorClosedFor: canvas.setInspectorClosedFor,
     setInteraction: canvas.setInteraction,
-    freezeView: viewport.freezeView,
-    openInspector: () => panel.open("inspector"),
   });
   const gestures = useStageGestures({
     stage,
@@ -266,6 +263,7 @@ export function ReadingCanvas({
         <CanvasWorkspace
           route={route}
           panel={panel}
+          access={access}
           controls={controls}
           topControls={topControls}
           sceneWrites={sceneWrites}
@@ -286,6 +284,7 @@ export function ReadingCanvas({
           selectArtboard={selectArtboard}
           session={noSession}
           update={noScene}
+          editScene={noScene}
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}

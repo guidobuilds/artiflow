@@ -1,14 +1,12 @@
 import { useState } from "react";
 
-import { DOC_CALLOUT_KINDS, isDocCalendarDate, type DocCalloutKind } from "@artiflow/domain/doc-rich";
+import { DOC_CALLOUT_KINDS, type DocCalloutKind } from "@artiflow/domain/doc-rich";
 
-import type { RichInsertId } from "./doc-controls.ts";
+export type RichDialogId = "callout" | "toggle" | "localSelect";
 
 export type RichInsertPayload =
   | { kind: "callout"; calloutKind: DocCalloutKind; title: string | null }
   | { kind: "toggle"; title: string; open: boolean }
-  | { kind: "date"; start: string; end: string | null }
-  | { kind: "mention"; label: string; userId: string | null }
   | { kind: "localSelect"; options: string[]; multiple: boolean };
 
 const CALLOUT_LABELS: Readonly<Record<DocCalloutKind, string>> = {
@@ -20,11 +18,9 @@ const CALLOUT_LABELS: Readonly<Record<DocCalloutKind, string>> = {
   custom: "Custom",
 };
 
-const DIALOG_LABEL: Readonly<Record<RichInsertId, string>> = {
+const DIALOG_LABEL: Readonly<Record<RichDialogId, string>> = {
   callout: "Insert callout",
   toggle: "Insert toggle",
-  date: "Insert date",
-  mention: "Insert mention",
   localSelect: "Insert local select",
 };
 
@@ -38,7 +34,7 @@ const parseOptions = (raw: string): string[] => {
 };
 
 export type DocRichInsertDialogProps = {
-  kind: RichInsertId;
+  kind: RichDialogId;
   onInsert: (payload: RichInsertPayload) => void;
   onCancel: () => void;
 };
@@ -47,10 +43,6 @@ export function DocRichInsertDialog({ kind, onInsert, onCancel }: DocRichInsertD
   const [calloutKind, setCalloutKind] = useState<DocCalloutKind>("info");
   const [title, setTitle] = useState("");
   const [open, setOpen] = useState(true);
-  const [start, setStart] = useState("2026-01-01");
-  const [end, setEnd] = useState("");
-  const [label, setLabel] = useState("");
-  const [userId, setUserId] = useState("");
   const [optionsRaw, setOptionsRaw] = useState("Pendiente, En progreso, Completado");
   const [multiple, setMultiple] = useState(false);
   const [error, setError] = useState("");
@@ -69,33 +61,6 @@ export function DocRichInsertDialog({ kind, onInsert, onCancel }: DocRichInsertD
     if (kind === "toggle") {
       const trimmed = title.trim();
       onInsert({ kind: "toggle", title: trimmed === "" ? "Toggle" : trimmed, open });
-      return;
-    }
-    if (kind === "date") {
-      if (!isDocCalendarDate(start)) {
-        setError("Use a valid date in YYYY-MM-DD format.");
-        return;
-      }
-      const trimmedEnd = end.trim();
-      if (trimmedEnd !== "" && !isDocCalendarDate(trimmedEnd)) {
-        setError("Use a valid end date in YYYY-MM-DD format or leave it empty.");
-        return;
-      }
-      if (trimmedEnd !== "" && trimmedEnd < start) {
-        setError("The end date must be on or after the start date.");
-        return;
-      }
-      onInsert({ kind: "date", start, end: trimmedEnd === "" ? null : trimmedEnd });
-      return;
-    }
-    if (kind === "mention") {
-      const trimmed = label.trim();
-      if (trimmed === "") {
-        setError("Enter the person to mention.");
-        return;
-      }
-      const target = userId.trim();
-      onInsert({ kind: "mention", label: trimmed, userId: target === "" ? null : target });
       return;
     }
     const options = parseOptions(optionsRaw);
@@ -174,55 +139,6 @@ export function DocRichInsertDialog({ kind, onInsert, onCancel }: DocRichInsertD
               />
               <span>Open by default</span>
             </label>
-          </>
-        ) : null}
-        {kind === "date" ? (
-          <>
-            <label className="doc-table-dialog-field" htmlFor={`${labelId}-start`}>
-              <span>Start date</span>
-              <input
-                id={`${labelId}-start`}
-                aria-label="Start date"
-                type="date"
-                value={start}
-                autoFocus
-                onChange={(event) => setStart(event.target.value)}
-              />
-            </label>
-            <label className="doc-table-dialog-field" htmlFor={`${labelId}-end`}>
-              <span>End date (optional)</span>
-              <input
-                id={`${labelId}-end`}
-                aria-label="End date"
-                type="date"
-                value={end}
-                onChange={(event) => setEnd(event.target.value)}
-              />
-            </label>
-          </>
-        ) : null}
-        {kind === "mention" ? (
-          <>
-            <label className="doc-table-dialog-field" htmlFor={`${labelId}-label`}>
-              <span>Person</span>
-              <input
-                id={`${labelId}-label`}
-                aria-label="Mention name"
-                value={label}
-                autoFocus
-                onChange={(event) => setLabel(event.target.value)}
-              />
-            </label>
-            <label className="doc-table-dialog-field" htmlFor={`${labelId}-user`}>
-              <span>User reference (optional)</span>
-              <input
-                id={`${labelId}-user`}
-                aria-label="Mention user reference"
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-              />
-            </label>
-            <p className="doc-rich-hint">A mention is text metadata and never grants document access.</p>
           </>
         ) : null}
         {kind === "localSelect" ? (

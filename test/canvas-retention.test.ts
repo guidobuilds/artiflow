@@ -127,7 +127,7 @@ test("an interrupted artboard write reads its receipt before any later change is
     },
     state: async (_frameId, opId) => {
       calls.push(`state:${opId}`);
-      return { seq: 7, htmlDigest: DIGEST, opApplied: true };
+      return { seq: 7, htmlDigest: DIGEST, opSeq: 7, opHtmlDigest: DIGEST, opApplied: true };
     },
   };
   const outcome = await sendInteriorWrite({

@@ -6,18 +6,21 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
+  type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
+  type SetStateAction,
 } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
-import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { useDismissLayer, useFloatingDismissLevel } from "@/components/ui/use-dismiss-layer.ts";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -29,17 +32,21 @@ type MenuConfig = {
   size: MenuSize;
   touch: boolean;
   portalContainer?: HTMLElement | null;
-  submenuOpen: boolean;
-  setSubmenuOpen: (open: boolean) => void;
+  submenuOpenId: string | null;
+  setSubmenuOpenId: Dispatch<SetStateAction<string | null>>;
   submenuTriggerRef: RefObject<HTMLDivElement | null>;
+  submenuTriggers: RefObject<Map<string, RefObject<HTMLDivElement | null>>>;
 };
+
+const DEFAULT_SUBMENU_TRIGGERS: RefObject<Map<string, RefObject<HTMLDivElement | null>>> = { current: new Map() };
 
 const MenuConfigContext = createContext<MenuConfig>({
   size: "sm",
   touch: false,
-  submenuOpen: false,
-  setSubmenuOpen: () => {},
+  submenuOpenId: null,
+  setSubmenuOpenId: () => {},
   submenuTriggerRef: { current: null },
+  submenuTriggers: DEFAULT_SUBMENU_TRIGGERS,
 });
 
 export function DropdownMenu({
@@ -80,8 +87,8 @@ export function DropdownMenu({
   children: ReactNode;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
-  const [submenuOpen, setSubmenuOpen] = useState(false);
-  const submenuTriggerRef = useRef<HTMLDivElement | null>(null);
+  const [submenuOpenId, setSubmenuOpenId] = useState<string | null>(null);
+  const submenuTriggers = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
   const pointerOpenedRef = useRef(false);
   const open = controlledOpen ?? innerOpen;
   const setOpen = useCallback(
@@ -92,17 +99,18 @@ export function DropdownMenu({
     [controlledOpen, onOpenChange],
   );
   useEffect(() => {
-    if (!open) setSubmenuOpen(false);
+    if (!open) setSubmenuOpenId(null);
   }, [open]);
   const closeTop = useCallback(() => {
-    if (submenuOpen) {
-      setSubmenuOpen(false);
-      submenuTriggerRef.current?.focus({ preventScroll: true });
+    if (submenuOpenId !== null) {
+      const trigger = submenuTriggers.current.get(submenuOpenId)?.current;
+      setSubmenuOpenId(null);
+      trigger?.focus({ preventScroll: true });
       return;
     }
     setOpen(false);
-  }, [setOpen, submenuOpen]);
-  useDismissLayer(open, closeTop, DISMISS_LEVEL.popover);
+  }, [setOpen, submenuOpenId]);
+  useDismissLayer(open, closeTop, useFloatingDismissLevel(DISMISS_LEVEL.popover));
   const trackedTrigger = isValidElement(trigger)
     ? cloneElement(
         trigger as ReactElement<{
@@ -127,7 +135,15 @@ export function DropdownMenu({
     : trigger;
   return (
     <MenuConfigContext.Provider
-      value={{ size, touch, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}
+      value={{
+        size,
+        touch,
+        portalContainer,
+        submenuOpenId,
+        setSubmenuOpenId,
+        submenuTriggerRef: { current: null },
+        submenuTriggers,
+      }}
     >
       <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
         <MenuPrimitive.Trigger asChild>{trackedTrigger}</MenuPrimitive.Trigger>
@@ -427,11 +443,29 @@ export function DropdownMenuRadioItem({
 }
 
 export function DropdownMenuSub({ children }: { children: ReactNode }) {
-  const { submenuOpen, setSubmenuOpen } = useContext(MenuConfigContext);
+  const parent = useContext(MenuConfigContext);
+  const id = useId();
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const triggers = parent.submenuTriggers.current;
+    triggers.set(id, triggerRef);
+    return () => {
+      triggers.delete(id);
+    };
+  }, [id, parent.submenuTriggers]);
+  const open = parent.submenuOpenId === id;
+  const onOpenChange = (next: boolean) => {
+    parent.setSubmenuOpenId((current) => {
+      if (next) return id;
+      return current === id ? null : current;
+    });
+  };
   return (
-    <MenuPrimitive.Sub open={submenuOpen} onOpenChange={setSubmenuOpen}>
-      {children}
-    </MenuPrimitive.Sub>
+    <MenuConfigContext.Provider value={{ ...parent, submenuTriggerRef: triggerRef }}>
+      <MenuPrimitive.Sub open={open} onOpenChange={onOpenChange}>
+        {children}
+      </MenuPrimitive.Sub>
+    </MenuConfigContext.Provider>
   );
 }
 

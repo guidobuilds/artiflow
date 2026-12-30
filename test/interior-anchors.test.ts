@@ -159,6 +159,34 @@ test("changing a visual style still marks the thread changed, while geometry doe
   }
 });
 
+test("captured shadow and text style styles are ignored while inline ones stay in the digest", () => {
+  const baseStyles = { width: "200px", "background-color": "#ffffff", "border-radius": "0px", opacity: "1" };
+  const captured = { "box-shadow": "0px 4px 12px #000000", "font-weight": "700", "text-align": "center" };
+  const baseInline = "width:200px;background-color:#ffffff;border-radius:0px;opacity:1";
+  const styledInline = `${baseInline};font-weight:700;text-align:center;box-shadow:0px 4px 12px #000000`;
+  const base = node("0/1", { tag: "h1", role: "text", text: "Start free", styles: baseStyles, inline: baseInline });
+  const baseCaptured = node("0/1", {
+    tag: "h1",
+    role: "text",
+    text: "Start free",
+    styles: { ...baseStyles, ...captured },
+    inline: baseInline,
+  });
+  assert.equal(interiorNodeDigestOf(base), "ac20444f50bc8a73");
+  assert.equal(interiorNodeDigestOf(baseCaptured), "ac20444f50bc8a73");
+  const styled = node("0/1", { tag: "h1", role: "text", text: "Start free", styles: baseStyles, inline: styledInline });
+  const styledCaptured = node("0/1", {
+    tag: "h1",
+    role: "text",
+    text: "Start free",
+    styles: { ...baseStyles, ...captured },
+    inline: styledInline,
+  });
+  assert.equal(interiorNodeDigestOf(styled), "e1e09a6d01c0a2bb");
+  assert.equal(interiorNodeDigestOf(styledCaptured), "e1e09a6d01c0a2bb");
+  assert.notEqual(interiorNodeDigestOf(styled), interiorNodeDigestOf(base));
+});
+
 test("the same content at a new path is a move, so the thread follows it without a notice", () => {
   const before = snapshotOf(node("0", {}, [node("0/0", {}, [heading("0/0/0", "Start free")])]));
   const anchor = anchorOn(interiorNodesOf(before).find((entry) => entry.id === "0/0/0") as InteriorNode);
@@ -366,6 +394,55 @@ test("deleting the title while a sibling reindexes onto its route resolves the t
     interiorThreadsToResolve({ snapshot: after, frameId, threads: [{ id: "thread-1", anchor }], confirmed: true }),
     ["thread-1"],
     "the disappeared title resolves once",
+  );
+});
+
+test("adding captured naming data keeps an existing comment anchored", () => {
+  const before = heading("0/1", "Start free");
+  const anchor = anchorOn(before);
+  const withNaming = heading(
+    "0/1",
+    "Start free",
+    {},
+    {
+      naming: { label: "Start free", text: "Start free", hasText: true },
+    },
+  );
+  const snapshot = flat([node("0/0"), withNaming]);
+  assert.equal(interiorNodeDigestOf(before), interiorNodeDigestOf(withNaming));
+  assert.equal(interiorAnchorStatusOf(frameId, snapshot, anchor), "anchored");
+  assert.deepEqual(
+    interiorThreadPlacement(snapshot, frameId, [{ id: "thread-naming", anchor }]).pins.map((pin) => pin.changed),
+    [false],
+  );
+});
+
+test("hidden, role, input type and assistive naming never move an existing comment anchor", () => {
+  const before = heading("0/1", "Start free");
+  const anchor = anchorOn(before);
+  const withNaming = heading(
+    "0/1",
+    "Start free",
+    {},
+    {
+      naming: {
+        label: "Label",
+        text: "Start free",
+        name: "Explicit",
+        role: "button",
+        inputType: "password",
+        hidden: true,
+        hasText: true,
+        assistive: true,
+      },
+    },
+  );
+  const snapshot = flat([node("0/0"), withNaming]);
+  assert.equal(interiorNodeDigestOf(before), interiorNodeDigestOf(withNaming));
+  assert.equal(interiorAnchorStatusOf(frameId, snapshot, anchor), "anchored");
+  assert.deepEqual(
+    interiorThreadPlacement(snapshot, frameId, [{ id: "thread-naming-full", anchor }]).pins.map((pin) => pin.changed),
+    [false],
   );
 });
 

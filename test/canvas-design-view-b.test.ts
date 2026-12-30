@@ -3,6 +3,8 @@ import { afterEach, test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, surfaceLayout, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
+
 await import("./helpers/register-hook-runtime.ts");
 
 const RUNTIME = new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href;
@@ -680,16 +682,10 @@ const withExportDom = (options: { readonly deferRaster?: boolean } = {}): Export
 };
 
 const pickResponse = (html = "<!doctype html><html><body><p>One</p></body></html>") =>
-  new Response(
-    JSON.stringify({
-      frameId: "frame-1",
-      revisionId: REVISION_OLD,
-      htmlSha256: "a".repeat(64),
-      nonce: "nonce-1",
-      html,
-    }),
-    { status: 200, headers: { "content-type": "application/json" } },
-  );
+  new Response(JSON.stringify(pickBodyOf({ frameId: "frame-1", revisionId: REVISION_OLD, html })), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
 
 const errorResponse = () =>
   new Response(JSON.stringify({ error: "not_found" }), {
@@ -1078,71 +1074,17 @@ test("preview and interior identities distinguish equal-length replacements, ove
   );
 });
 
-test("the shared artboard selection command opens the inspector only for an inline artboard", () => {
-  const scene: Scene = {
-    formatVersion: SCENE_FORMAT_VERSION,
-    pages: [{ id: "page-1", name: "Page 1" }],
-    frames: [
-      {
-        id: "frame-1",
-        name: "Board",
-        x: 0,
-        y: 0,
-        w: 400,
-        h: 300,
-        page: "page-1",
-        html: "<!doctype html><html><body><p>Hi</p></body></html>",
-        mode: "fixed",
-        nodes: [],
-      },
-      {
-        id: "node-frame",
-        name: "Node frame",
-        x: 500,
-        y: 0,
-        w: 300,
-        h: 200,
-        page: "page-1",
-        nodes: [{ id: "node-1", type: "rect", x: 10, y: 10, w: 40, h: 40, fill: "#000000" }],
-      },
-    ],
-    nodes: [],
-  };
+test("the shared artboard selection command selects and never opens Properties or freezes the view", () => {
   const calls: string[] = [];
   const select = artboardSelectionCommandOf({
-    scene,
     showFrame: (id: string) => calls.push(`show:${id}`),
     clearInteriorSelection: () => calls.push("clear-selection"),
     stopInteriorText: () => calls.push("stop-text"),
     setArtboardSelected: (id: string) => calls.push(`artboard:${id}`),
-    setInspectorClosedFor: () => calls.push("closed-for"),
     setInteraction: () => calls.push("interaction"),
-    freezeView: () => calls.push("freeze"),
-    openInspector: () => calls.push("inspector"),
   });
   select("frame-1");
-  assert.deepEqual(calls, [
-    "show:frame-1",
-    "clear-selection",
-    "stop-text",
-    "artboard:frame-1",
-    "closed-for",
-    "interaction",
-    "freeze",
-    "inspector",
-  ]);
-  calls.length = 0;
-  select("node-frame");
-  assert.deepEqual(calls, [
-    "show:node-frame",
-    "clear-selection",
-    "stop-text",
-    "artboard:node-frame",
-    "closed-for",
-    "interaction",
-    "freeze",
-  ]);
-  assert.equal(calls.includes("inspector"), false, "a node frame has no artboard inspector");
+  assert.deepEqual(calls, ["show:frame-1", "clear-selection", "stop-text", "artboard:frame-1", "interaction"]);
 });
 
 test("published export uses the displayed revision instead of the route revision or latest", () => {

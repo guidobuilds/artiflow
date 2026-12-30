@@ -49,6 +49,10 @@ export function ArtifactStatusButton({
         width={340}
         portalContainer={portalContainer}
         outsideIgnoreRef={buttonRef}
+        onFocusOutside={(event) => {
+          if (!openedByUser && event.target instanceof Element && event.target.matches(".canvas-stage"))
+            event.preventDefault();
+        }}
         contentId={controlledId}
         returnFocus={openedByUser ? buttonRef : undefined}
         shouldReturnFocus={shouldReturnFocus}

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256HexOfUtf8 } from "../sha256.ts";
 
 import {
   frameArtboardModeOf,
@@ -12,7 +12,7 @@ import {
 
 export type SceneArtboard = { readonly html: string; readonly mode: ArtboardMode; readonly sha256: string };
 
-export const sceneArtboardDigest = (html: string): string => createHash("sha256").update(html, "utf8").digest("hex");
+export const sceneArtboardDigest = (html: string): string => sha256HexOfUtf8(html);
 
 export const sceneArtboardFrameOf = (frame: SceneAnyFrame): SceneArtboard | null => {
   const html = frameHtmlOf(frame);

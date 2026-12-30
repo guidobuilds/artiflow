@@ -1,4 +1,5 @@
-import type { InteriorSession } from "./useInteriorSession.ts";
+import type { InteriorEditTarget, InteriorSession } from "./useInteriorSession.ts";
+import type { InteriorHistoryStep } from "./useSceneHistory.ts";
 import {
   interiorInsertRequestOf,
   interiorOverlayOf,
@@ -9,29 +10,28 @@ import {
   interiorTextToolbarOf,
 } from "../interior-selection.ts";
 import {
-  interiorAppearanceOf,
-  interiorAppearancePatchOf,
-  interiorStylePatchIsValid,
-  type InteriorAppearance,
-} from "@artiflow/domain/interior-appearance";
-import { interiorAppearanceRequestIdOf, interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
-import {
   interiorInsertPositionOf,
   type InteriorInsertKind,
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
-import { interiorPropertiesNodeOf } from "../interior-properties.ts";
+import { frameIsLocked } from "../scene-api.ts";
+import { elementTargetNameOf } from "../inspector/selection-name.ts";
+import type { InteriorRemovalHandle } from "./useInteriorRemovals.ts";
 
 export function useInteriorEdits({
   placementOf,
   scale,
   sceneWrites,
   interior,
+  onLockedAttempt,
 }: {
   placementOf: (id: string) => { readonly x: number; readonly y: number };
   scale: number;
   sceneWrites: boolean;
   interior: InteriorSession;
+  onLockedAttempt?: () => void;
+  recordInteriorStep?: (step: InteriorHistoryStep) => void;
+  canEditFrame?: (frameId: string) => boolean;
 }) {
   const {
     interiorHover,
@@ -40,7 +40,7 @@ export function useInteriorEdits({
     interiorSnapshot,
     interiorChannel,
     interiorSeq,
-    requestInteriorSnapshot,
+    beforeInteriorStructure,
     interiorEditing,
     interiorView,
     interiorInsertIdRef,
@@ -48,35 +48,22 @@ export function useInteriorEdits({
     interiorStructureRef,
     setInteriorSelection,
     interiorText,
+    removals,
   } = interior;
   const interiorHoverBox = interiorHover !== null && interiorHover.frameId === artboardFrame?.id ? interiorHover : null;
   const interiorSelectedBox =
     interiorSelection !== null && interiorSelection.frameId === artboardFrame?.id ? interiorSelection : null;
   const interiorFocusBox = interiorSelectedBox ?? interiorHoverBox;
   const interiorPanelNode =
-    interiorSelectedBox !== null ? interiorPropertiesNodeOf(interiorSnapshot, interiorSelectedBox.hit.id) : null;
-  const interiorAppearanceNode =
-    interiorSelectedBox === null ? null : interiorSnapshotNodeOf(interiorSnapshot, interiorSelectedBox.hit.id);
-  const interiorAppearance = interiorAppearanceNode === null ? null : interiorAppearanceOf(interiorAppearanceNode);
-  const applyInteriorAppearance = (next: InteriorAppearance) => {
-    if (!sceneWrites) return;
-    const channel = interiorChannel.current;
-    const node = interiorAppearanceNode;
-    if (channel === null || node === null) return;
-    const patch = interiorAppearancePatchOf(next);
-    if (!interiorStylePatchIsValid(patch)) return;
-    interiorSeq.current += 1;
-    const requestId = interiorAppearanceRequestIdOf("patch", interiorSeq.current);
-    interior.track(requestId, [
-      {
-        kind: "patch",
-        nodeId: node.id,
-        ops: Object.entries(patch).map(([name, value]) => ({ kind: "inline-style" as const, name, value })),
-      },
-    ]);
-    channel.patchAppearance(requestId, node.id, patch);
-    requestInteriorSnapshot();
-  };
+    interiorSelectedBox !== null ? interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id) : null;
+  const interiorEditTarget: InteriorEditTarget | null =
+    interiorSelectedBox === null || artboardFrame === null
+      ? null
+      : {
+          frameId: interiorSelectedBox.frameId,
+          nodeId: interiorSelectedBox.hit.id,
+          name: elementTargetNameOf(interiorSnapshot, interiorSelectedBox.hit.id, artboardFrame.name),
+        };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
@@ -84,6 +71,10 @@ export function useInteriorEdits({
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
   const applyInteriorInsert = (kind: InteriorInsertKind) => {
     if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
     if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
@@ -94,6 +85,7 @@ export function useInteriorEdits({
       position: interiorInsertPositionOf(kind, anchorNode?.role ?? null),
     });
     if (request === null) return;
+    beforeInteriorStructure("insert");
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
@@ -104,16 +96,41 @@ export function useInteriorEdits({
     channel.insert(requestId, request);
   };
   const applyInteriorStructure = (op: InteriorStructureOp) => {
+    if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
-    if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
+    let removal: ReturnType<NonNullable<typeof removals>["reserve"]> | null = null;
+    let removalHandle: InteriorRemovalHandle | undefined;
+    if (op === "remove" && removals?.enabled) {
+      const recorder = removals;
+      if (!recorder.canEdit(interiorSelectedBox.frameId)) return;
+      removal = recorder.reserve(interiorSelectedBox.frameId, interiorSelectedBox.hit.id);
+      if (removal.status !== "reserved") return;
+      removalHandle = removal.handle;
+    }
+    beforeInteriorStructure(op);
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
-    interior.track(requestId, [{ kind: op, nodeId: interiorSelectedBox.hit.id }]);
-    channel.structure(requestId, op, interiorSelectedBox.hit.id);
+    interior.track(
+      requestId,
+      [{ kind: op, nodeId: interiorSelectedBox.hit.id }],
+      null,
+      removalHandle === undefined ? {} : { removal: removalHandle },
+    );
+    try {
+      channel.structure(requestId, op, interiorSelectedBox.hit.id);
+    } catch (error) {
+      removalHandle?.cancel();
+      throw error;
+    }
   };
   interiorStructureRef.current = applyInteriorStructure;
   const interiorParent =
@@ -133,13 +150,10 @@ export function useInteriorEdits({
       : null;
 
   return {
-    interiorEditNotice: interior.interiorEditNotice,
+    interiorEditTarget,
     interiorSelectedBox,
     interiorFocusBox,
     interiorPanelNode,
-    interiorAppearanceNode,
-    interiorAppearance,
-    applyInteriorAppearance,
     interiorGeometry,
     interiorUnit,
     applyInteriorInsert,

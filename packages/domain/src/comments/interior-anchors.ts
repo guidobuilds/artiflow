@@ -10,6 +10,8 @@ import type { InteriorNode, InteriorSnapshot } from "../html/interior-protocol.t
 export const INTERIOR_ANCHOR_GEOMETRY_STYLE =
   /^(?:width|height|min-width|max-width|min-height|max-height|margin|margin-top|margin-right|margin-bottom|margin-left)$/i;
 
+export const INTERIOR_ANCHOR_IGNORED_STYLE = /^(?:box-shadow|font-weight|text-align)$/i;
+
 const contentInlineOf = (inline: string): string =>
   inline
     .split(";")
@@ -20,7 +22,7 @@ const contentInlineOf = (inline: string): string =>
 
 export function interiorNodeDigestOf(node: InteriorNode): string {
   const styles = Object.entries(node.styles ?? {})
-    .filter(([name]) => !INTERIOR_ANCHOR_GEOMETRY_STYLE.test(name))
+    .filter(([name]) => !INTERIOR_ANCHOR_GEOMETRY_STYLE.test(name) && !INTERIOR_ANCHOR_IGNORED_STYLE.test(name))
     .map(([name, value]) => [name, String(value)])
     .sort((left, right) => left[0]!.localeCompare(right[0]!));
   return interiorDigestOf(JSON.stringify([node.tag, node.role, node.text, contentInlineOf(node.inline), styles]));

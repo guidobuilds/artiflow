@@ -2145,6 +2145,14 @@ test("an agent organizes a design into pages with notes, guides and a locked art
           op: "replace_scene",
           scene: {
             ...JSON.parse(canvasText([HOME(), frameOf("f2", "Approved", [], 400)])),
+            pages: [
+              { id: "page-explore", name: "Exploration" },
+              { id: "page-approved", name: "Approved" },
+            ],
+            frames: [
+              { ...HOME(), page: "page-explore" },
+              { ...frameOf("f2", "Approved", [], 400), page: "page-approved", locked: true },
+            ],
             guides: { kind: "grid", count: 4 },
           },
         },

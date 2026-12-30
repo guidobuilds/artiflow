@@ -5,9 +5,11 @@ import { test } from "node:test";
 import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge } from "./helpers/interior-dom.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
+import { sha256HexOfUtf8 } from "../packages/domain/src/sha256.ts";
 import {
   applyStyleDeclarations,
   artboardAttributeOf,
+  artboardDigestOf,
   artboardElementAt,
   artboardIdentityOf,
   decodeArtboardText,
@@ -18,6 +20,13 @@ import {
 } from "../packages/domain/src/scene/artboard-serialize.ts";
 
 const FIXTURES = new URL("./fixtures/artboard/", import.meta.url);
+
+test("artboard digests use the shared browser-safe sha256 for valid and ill-formed text", () => {
+  const samples = ["", "<p>Hello</p>", "café 😀", "lone high \uD800 and low \uDC00", "pair \uD83D\uDE00"];
+  for (const sample of samples) {
+    assert.equal(artboardDigestOf(sample), sha256HexOfUtf8(sample));
+  }
+});
 
 const fixtureNames = (): string[] =>
   readdirSync(FIXTURES)
@@ -159,6 +168,16 @@ test("a style edit on an element without a style attribute inserts one and nothi
   assert.equal(span.removed, "");
   assert.equal(span.added, ' style="margin: 0"');
   assert.equal(write.html.includes('<p style="margin: 0">Texto'), true);
+});
+
+test("removing the only inline declaration removes the style attribute", () => {
+  const source = "<div><p>Hi</p></div>";
+  const added = serializeArtboardLive(source, [{ kind: "style", path: "0/0", declarations: { color: "red" } }]);
+  assert.equal(added.html, '<div><p style="color: red">Hi</p></div>');
+  const removed = serializeArtboardLive(added.html, [{ kind: "style", path: "0/0", declarations: { color: null } }]);
+  assert.equal(removed.html, source);
+  assert.equal(applyStyleDeclarations("color: red", { color: null }), "");
+  assert.equal(applyStyleDeclarations("color: red; ", { color: null }), "");
 });
 
 test("the same style edit twice is idempotent", () => {

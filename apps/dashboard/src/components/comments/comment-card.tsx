@@ -1,5 +1,8 @@
 import type { CommentAuthor, CommentThread, ThreadReply } from "./comment-types.ts";
 import { commentFullTime, commentTimeLabel } from "./comment-time.ts";
+import { CommentBody } from "./comment-body.tsx";
+import { CommentToolCard } from "./comment-tool-card.tsx";
+import type { CommentThreadTools } from "./comment-thread-tools.ts";
 import { CommentField } from "./comment-field.tsx";
 import { CommentQuote } from "./comment-quote.tsx";
 import { nextResolvedState } from "@/components/comments/comment-visibility.ts";
@@ -27,16 +30,26 @@ export type CommentCardProps = {
   showQuote?: boolean;
   canReply: boolean;
   onActivate: () => void;
-  onResolve?: (thread: CommentThread, resolved: boolean) => void;
+  onResolve?: (thread: CommentThread, resolved: boolean) => void | Promise<void>;
   onDeleteThread?: (thread: CommentThread) => void;
   onDeleteReply?: (thread: CommentThread, reply: ThreadReply) => void;
   replyValue?: string;
   onReplyValueChange?: (value: string) => void;
   onSubmitReply?: (thread: CommentThread, body: string) => string | null | void | Promise<string | null | void>;
   actionError?: string | null;
+  onEditTyped?: (typed: boolean) => void;
+  tools?: CommentThreadTools;
 };
 
-export function CommentCard({
+export function CommentCard(props: CommentCardProps) {
+  return props.tools === undefined ? (
+    <PlainCommentCard {...props} />
+  ) : (
+    <CommentToolCard {...props} tools={props.tools} />
+  );
+}
+
+function PlainCommentCard({
   thread,
   active,
   viewerId,
@@ -103,7 +116,7 @@ export function CommentCard({
             icon={resolved ? "undo" : "check"}
             size="sm"
             tooltipAlign="end"
-            onClick={() => onResolve(thread, nextResolvedState(thread))}
+            onClick={() => void onResolve(thread, nextResolvedState(thread))}
             className={HEAD_BUTTON}
           />
         ) : null}
@@ -112,7 +125,7 @@ export function CommentCard({
       {showQuote && thread.stale ? (
         <p className="mt-1.5 text-[13px] text-fg-muted">{thread.staleLabel ?? "Text changed"}</p>
       ) : null}
-      <p className="mt-1.5 text-[14px] leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere]">{thread.body}</p>
+      <CommentBody body={thread.body} />
       {thread.replies.length === 0 ? null : (
         <ol className="m-0 list-none p-0">
           {thread.replies.map((reply) => (
@@ -140,9 +153,7 @@ export function CommentCard({
                   />
                 ) : null}
               </div>
-              <p className="mt-1.5 text-[14px] leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {reply.body}
-              </p>
+              <CommentBody body={reply.body} />
             </li>
           ))}
         </ol>

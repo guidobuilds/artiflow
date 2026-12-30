@@ -40,6 +40,9 @@ import {
 import { navigationShortcutOf } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
 import { zoomBarItems, zoomMenuItems } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashboard/src/canvas/scene-api.ts";
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
+import { selectionBarOf } from "../apps/dashboard/src/canvas/selection-actions.ts";
+import type { ArtboardCommands } from "../apps/dashboard/src/canvas/hooks/useArtboardCommands.ts";
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
@@ -72,14 +75,15 @@ const shimServer = await createServer({
 let barModule: Record<string, unknown>;
 let zoomModule: Record<string, unknown>;
 let pagesModule: Record<string, unknown>;
-let inspectorModule: Record<string, unknown>;
-let artboardInspectorModule: Record<string, unknown>;
+let inspectorPanelModule: Record<string, unknown>;
+let propertyEditsModule: Record<string, unknown>;
 let interiorModule: Record<string, unknown>;
 let stagePillModule: Record<string, unknown>;
 let stageModule: Record<string, unknown>;
 let overlayModule: Record<string, unknown>;
 let headerModule: Record<string, unknown>;
 let elementModule: Record<string, unknown>;
+let selectionBarModule: Record<string, unknown>;
 let shimPagesModule: Record<string, unknown>;
 let shimTooltipModule: Record<string, unknown>;
 let pageModule: Record<string, unknown>;
@@ -92,7 +96,6 @@ try {
   barModule = await server.ssrLoadModule("/src/canvas/chrome/CanvasBar.tsx");
   zoomModule = await server.ssrLoadModule("/src/canvas/chrome/ZoomControl.tsx");
   pagesModule = await server.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
-  inspectorModule = await server.ssrLoadModule("/src/canvas/inspector/SelectionInspector.tsx");
   stageModule = await server.ssrLoadModule("/src/canvas/stage/CanvasStage.tsx");
   overlayModule = await server.ssrLoadModule("/src/canvas/stage/SelectionOverlay.tsx");
   pageModule = await server.ssrLoadModule("/src/canvas/CanvasEditorPage.tsx");
@@ -105,7 +108,9 @@ try {
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   headerModule = await shimServer.ssrLoadModule("/src/canvas/stage/ArtboardHeader.tsx");
   elementModule = await shimServer.ssrLoadModule("/src/canvas/stage/ElementBar.tsx");
-  artboardInspectorModule = await shimServer.ssrLoadModule("/src/canvas/inspector/ArtboardInspector.tsx");
+  selectionBarModule = await shimServer.ssrLoadModule("/src/canvas/stage/SelectionBar.tsx");
+  inspectorPanelModule = await shimServer.ssrLoadModule("/src/canvas/inspector/InspectorPanel.tsx");
+  propertyEditsModule = await shimServer.ssrLoadModule("/src/canvas/property-edits.ts");
   shimPagesModule = await shimServer.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
   shimTooltipModule = await shimServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
 } catch (error) {
@@ -133,12 +138,17 @@ after(async () => {
 const CanvasBar = barModule.CanvasBar as ComponentType<Record<string, unknown>>;
 const ZoomControl = zoomModule.ZoomControl as ComponentType<Record<string, unknown>>;
 const PagesPanel = pagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
-const SelectionInspector = inspectorModule.SelectionInspector as ComponentType<Record<string, unknown>>;
 const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<string, unknown>>;
 const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
 const ElementBar = elementModule.ElementBar as ComponentType<Record<string, unknown>>;
-const ArtboardInspector = artboardInspectorModule.ArtboardInspector as ComponentType<Record<string, unknown>>;
+const SelectionBar = selectionBarModule.SelectionBar as ComponentType<Record<string, unknown>>;
+const InspectorPanel = inspectorPanelModule.InspectorPanel as ComponentType<Record<string, unknown>>;
+const PropertyEditsProvider = propertyEditsModule.PropertyEditsProvider as ComponentType<{
+  value: unknown;
+  children?: ReactNode;
+}>;
+const createPropertyEdits = propertyEditsModule.createPropertyEdits as () => unknown;
 const InteriorCommentLayer = interiorModule.InteriorCommentLayer as ComponentType<Record<string, unknown>>;
 const StagePill = stagePillModule.StagePill as ComponentType<Record<string, unknown>>;
 const ShimPagesPanel = shimPagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
@@ -729,57 +739,54 @@ test("arrange narrows an enabled control when the canvas is locked", () => {
   });
 });
 
-test("a multi-selection inspector renders the Arrange section with the count, actions and blocked reason", () => {
-  const enabled = withProvider(
-    createElement(SelectionInspector, {
-      title: "Selection",
-      count: 2,
-      control: { kind: "enabled" },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-      onClose: () => {},
-    }),
-  );
-  assert.match(enabled, /aria-label="Arrange"/);
-  assert.match(enabled, />Arrange</);
-  assert.match(enabled, />2 selected</);
-  assert.deepEqual(buttonLabels(enabled), [
-    "Close",
-    "Bring selection to front",
-    "Send selection to back",
-    "Delete selection",
-  ]);
-  for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
-    assert.equal(buttonTag(enabled, label).includes('aria-disabled="true"'), false);
-  const blocked = withProvider(
-    createElement(SelectionInspector, {
-      title: "Frame A",
-      count: 3,
-      control: { kind: "blocked", reason: CANVAS_LOCKED_REASON },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-      onClose: () => {},
-    }),
-  );
-  assert.match(blocked, />3 selected</);
-  assert.match(blocked, />Frame A</);
-  for (const label of ["Bring selection to front", "Send selection to back", "Delete selection"])
-    assert.equal(buttonTag(blocked, label).includes('aria-disabled="true"'), true);
-  assert.equal(/\sdisabled(?:\s|=|>)/.test(blocked), false);
-  const absent = withProvider(
-    createElement(SelectionInspector, {
-      title: "Selection",
-      count: 2,
-      control: { kind: "absent" },
-      onBringToFront: () => {},
-      onSendToBack: () => {},
-      onDelete: () => {},
-      onClose: () => {},
-    }),
-  );
-  assert.equal(absent.includes('aria-label="Arrange"'), false);
+test("a multi-selection inspector leaves reorder and delete to the selection bar", () => {
+  const frame = {
+    id: "frame-1",
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 300,
+    page: "page-1",
+    nodes: [
+      { id: "a", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#000" },
+      { id: "b", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#000" },
+    ],
+  } as unknown as SceneFrame;
+  const scene: Scene = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Web" }],
+    frames: [frame],
+    nodes: [],
+  };
+  const selection = { kind: "nodes", nodes: frame.nodes } as never;
+  const inspector = (arrange: ControlState) =>
+    withProvider(
+      createElement(
+        PropertyEditsProvider,
+        { value: createPropertyEdits() },
+        createElement(InspectorPanel, {
+          selection,
+          scene,
+          access: "edit",
+          oldVersion: false,
+          locked: false,
+          load: { status: "ready" },
+          commands: null,
+          arrange,
+          editScene: () => {},
+          onBringToFront: () => {},
+          onSendToBack: () => {},
+          onDelete: () => {},
+        }),
+      ),
+    );
+  for (const control of [{ kind: "enabled" }, { kind: "blocked", reason: CANVAS_LOCKED_REASON }] as const) {
+    const html = inspector(control);
+    assert.equal(html.includes(">Actions<"), false);
+    for (const label of ["Bring to front", "Send to back", "Delete"])
+      assert.equal(buttonLabels(html).includes(label), false, `${label} is only in the bar`);
+  }
 });
 
 test("the pages dock opens closed, lists the real pages once with counts and keeps its actions by role", () => {
@@ -1000,55 +1007,212 @@ const headerOf = (interact: ControlState, play: ControlState, ready: boolean, li
     }),
   );
 
-const inspectorOf = (arrange: ControlState, download: ControlState, pending = false) =>
-  withShim(
-    createElement(ArtboardInspector, {
-      frameId: "frame-1",
-      name: "Board",
-      width: 1280,
-      height: 800,
-      locked: false,
-      pageId: "page-1",
-      pages: [
-        { id: "page-1", name: "Web" },
-        { id: "page-2", name: "Mobile" },
-      ],
-      arrange,
-      download,
-      exportPending: pending,
-      exportNotice: null,
-      exportError: null,
-      revisionId: null,
-      onPlay: () => {},
-      onToggleLock: () => {},
-      onMoveToPage: () => {},
-      onExport: () => {},
-      onClose: () => {},
-    }),
+const inspectorOf = (arrange: ControlState, download: ControlState, pending = false, oldVersion = false) => {
+  const frame = {
+    id: "frame-1",
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 1280,
+    h: 800,
+    page: "page-1",
+    html: "<!doctype html><html><body><p>Hi</p></body></html>",
+    mode: "fixed",
+  } as unknown as SceneFrame;
+  const scene: Scene = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [
+      { id: "page-1", name: "Web" },
+      { id: "page-2", name: "Mobile" },
+    ],
+    frames: [frame],
+    nodes: [],
+  };
+  return withShim(
+    createElement(
+      PropertyEditsProvider,
+      { value: createPropertyEdits() },
+      createElement(InspectorPanel, {
+        selection: { kind: "artboard", frame },
+        scene,
+        access: "edit",
+        oldVersion,
+        locked: false,
+        load: { status: "ready" },
+        arrange,
+        editScene: () => {},
+        onPlay: () => {},
+        commands: {
+          frameId: "frame-1",
+          lock: { control: arrange, pressed: false, run: () => {} },
+          move: {
+            control: arrange,
+            pageId: "page-1",
+            pages: [
+              { id: "page-1", name: "Web" },
+              { id: "page-2", name: "Mobile" },
+            ],
+            run: () => {},
+          },
+          copyLink: { control: { kind: "enabled" }, notice: null, run: async () => {} },
+          download: {
+            control: download,
+            pending,
+            notice: null,
+            error: null,
+            run: () => {},
+          },
+        },
+      }),
+    ),
   );
+};
 
 const ENABLED: ControlState = { kind: "enabled" };
 const BLOCKED_OLD: ControlState = { kind: "blocked", reason: OLD_VERSION_REASON };
+
+const elementTarget = {
+  kind: "element",
+  key: "element:frame-1:0/1",
+  name: "Container",
+  title: "Container",
+  detail: "Container · Board",
+  frameId: "frame-1",
+  nodeId: "0/1",
+  state: "ready",
+} as const;
+
+const barSelection = { x: 10, y: 20, w: 100, h: 40 };
+
+const barHandlers = {
+  onEditText: () => {},
+  onInsert: () => {},
+  onStructure: () => {},
+  onSelectParent: () => {},
+  onToggleProperties: () => {},
+  onBringToFront: () => {},
+  onSendToBack: () => {},
+  onDelete: () => {},
+  onFocusStage: () => {},
+};
 
 const elementBarMarkup = (writeReason: string | null, busy = false) =>
   withShim(
     createElement(ElementBar, {
       controls: canvasControlsOf({ access: "edit", readOnly: false }),
-      tag: "div",
-      left: 10,
-      top: 20,
-      anchor: "above",
-      inverse: 1,
+      target: elementTarget,
+      propertiesControl: ENABLED,
+      propertiesVisible: false,
+      tool: "select",
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      stage: { current: null },
       busy,
       writeReason,
       canSelectParent: false,
       canEditText: true,
+      canInsert: true,
       onSelectParent: () => {},
       onEditText: () => {},
       onInsert: () => {},
       onStructure: () => {},
+      onToggleProperties: () => {},
+      onFocusStage: () => {},
     }),
   );
+
+const readerCommands = (patch: Partial<ArtboardCommands> = {}): ArtboardCommands => ({
+  frameId: "frame-1",
+  lock: { control: { kind: "absent" }, pressed: false, run: () => {} },
+  move: {
+    control: { kind: "absent" },
+    pageId: "page-1",
+    pages: [
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ],
+    run: () => {},
+  },
+  copyLink: { control: ENABLED, notice: null, run: async () => {} },
+  download: { control: ENABLED, pending: false, notice: null, error: null, run: () => {} },
+  ...patch,
+});
+
+const selectionBarMarkup = (model: unknown, patch: Record<string, unknown> = {}) =>
+  withShim(
+    createElement(SelectionBar, {
+      model,
+      stage: { current: null },
+      selection: barSelection,
+      header: 0,
+      hidden: false,
+      busy: false,
+      commands: null,
+      handlers: barHandlers,
+      ...patch,
+    }),
+  );
+
+const artboardBoard = {
+  id: "frame-1",
+  name: "Board",
+  x: 0,
+  y: 0,
+  w: 400,
+  h: 300,
+  nodes: [],
+} as unknown as SceneFrame;
+
+const artboardBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: {
+      kind: "artboard",
+      key: "artboard:frame-1",
+      name: "Board",
+      title: "Board",
+      detail: "Artboard · Page 1",
+      frame: artboardBoard,
+    },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: false,
+    arrange: { kind: "absent" },
+    writeReason: null,
+    busy: false,
+    canInsert: true,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: readerCommands(),
+    ...patch,
+  });
+
+const itemBarModel = (patch: Record<string, unknown> = {}) =>
+  selectionBarOf({
+    target: {
+      kind: "selection",
+      key: "selection:a,b,c",
+      name: "Orders",
+      title: "Orders",
+      detail: "3 objects",
+      count: 3,
+    },
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: false,
+    canInsert: true,
+    hasText: false,
+    hasParent: false,
+    textEditing: false,
+    artboard: null,
+    ...patch,
+  });
 
 const oldVersionPages = () =>
   withShim(
@@ -1103,23 +1267,23 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   }
   assert.equal(waiting.includes("Not ready yet"), true);
 
-  const old = inspectorOf(BLOCKED_OLD, ENABLED);
-  const page = tagBefore(old, ">Page<", "span");
-  assert.match(page, /text-fg-muted/);
-  const pageSelect = tagBefore(old, 'aria-label="Page"', "button");
-  assert.match(pageSelect, /role="combobox"/);
-  assert.match(pageSelect, /\sdisabled(?:\s|=|>)/, "the page field is disabled for an old version");
-  const lock = tagBefore(old, "Lock position", "button");
-  assert.match(lock, /aria-disabled="true"/, "Lock position is announced blocked");
-  assert.equal(hasNativeDisabled(lock), false, "Lock position is not natively disabled");
+  const old = inspectorOf(BLOCKED_OLD, ENABLED, false, true);
+  assert.match(old, />Page</);
+  assert.match(old, />Web</);
+  assert.match(old, />Lock artboard</);
+  assert.match(old, />Not locked</);
+  assert.equal(old.includes('role="combobox"'), false, "an old version has no page select");
+  assert.equal(old.includes('role="switch"'), false, "an old version has no lock switch");
+  assert.equal(old.includes("<input"), false, "an old version has no edit field");
   assert.equal(old.includes(OLD_VERSION_REASON), true);
+  assert.equal(old.includes("You’re viewing an old version."), true);
+  assert.equal(old.includes(">Go to current version<"), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
-  const play = tagBefore(old, "Play", "button");
-  assert.equal(play.includes("aria-disabled"), false, "Play stays available on an old version");
+  assert.equal(old.includes('aria-label="Play"'), false, "Play lives in the artboard header");
   const editable = inspectorOf(ENABLED, ENABLED);
-  const freeLock = tagBefore(editable, "Lock position", "button");
-  assert.equal(freeLock.includes("aria-disabled"), false, "an editable version leaves Lock free");
+  const freeLock = tagBefore(editable, 'role="switch"', "button");
+  assert.equal(/\sdisabled(?:\s|=|>)/.test(freeLock), false, "an editable version leaves Lock artboard usable");
   const freePage = tagBefore(editable, 'aria-label="Page"', "button");
   assert.match(freePage, /role="combobox"/);
   assert.equal(/\sdisabled(?:\s|=|>)/.test(freePage), false);
@@ -1175,7 +1339,7 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(ready, /canvas-artboard-name-text[^>]*>Board</);
   assert.equal(ready.includes('aria-label="Play from here"'), true);
   assert.equal(ready.includes("<svg"), true);
-  assert.equal(ready.includes('aria-label="Play"'), false, "Play lives in the artboard panel");
+  assert.equal(ready.includes('aria-label="Play"'), false, "the header names it Play from here");
   const blocked = headerOf({ kind: "blocked", reason: "Wait for the agent to finish" }, ENABLED, true);
   assert.match(tagBefore(blocked, "Interact here", "button"), /aria-disabled="true"/);
   assert.equal(blocked.includes("Wait for the agent to finish"), true);
@@ -1191,11 +1355,118 @@ test("the rendered header and inspector expose their control states and reasons"
   const pageSelect = tagBefore(locked, 'aria-label="Page"', "button");
   assert.match(pageSelect, /role="combobox"/);
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/);
-  assert.equal(locked.includes(`Page: ${CANVAS_LOCKED_REASON}`), true);
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
-  assert.match(tagBefore(locked, "Lock position", "button"), /aria-disabled="true"/);
-  assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
-  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
+  assert.match(tagBefore(locked, 'role="switch"', "button"), /\sdisabled(?:\s|=|>)/);
+  assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[682px\]:h-11/);
+});
+
+test("SelectionBar renders blocked and busy element states with their reasons", () => {
+  const target = {
+    kind: "element",
+    key: "element:frame-1:0/1",
+    name: "Container",
+    title: "Container",
+    detail: "Container · Board",
+    frameId: "frame-1",
+    nodeId: "0/1",
+    state: "ready",
+  } as const;
+  const model = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: CANVAS_LOCKED_REASON,
+    busy: false,
+    canInsert: true,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const blocked = selectionBarMarkup(model);
+  for (const label of ["Edit text", "Insert", "Duplicate", "Delete"]) {
+    const tag = buttonTag(blocked, label);
+    assert.match(tag, /aria-disabled="true"/, `${label} is announced blocked`);
+    assert.equal(hasNativeDisabled(tag), false);
+  }
+  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
+  for (const label of ["Select parent", "Properties"]) {
+    assert.equal(buttonTag(blocked, label).includes("aria-disabled"), false, `${label} stays free`);
+  }
+  const busyModel = selectionBarOf({
+    target,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select",
+    canEdit: true,
+    arrange: ENABLED,
+    writeReason: null,
+    busy: true,
+    canInsert: true,
+    hasText: true,
+    hasParent: true,
+    textEditing: false,
+    artboard: null,
+  });
+  const busy = selectionBarMarkup(busyModel);
+  assert.equal(busy.includes("Working…"), true);
+  assert.match(buttonTag(busy, "Duplicate"), /aria-disabled="true"/);
+  assert.match(buttonTag(busy, "Properties"), /aria-controls="canvas-properties"/);
+});
+
+test("SelectionBar renders several items with the visible count first", () => {
+  const html = selectionBarMarkup(itemBarModel());
+  assert.match(html, /aria-label="Actions for 3 selected items"/);
+  const countAt = html.indexOf("3 selected");
+  assert.notEqual(countAt, -1);
+  assert.ok(countAt < html.indexOf('aria-label="Bring to front"'), "the count comes before the actions");
+  const labels = buttonLabels(html);
+  for (const label of ["Bring to front", "Send to back", "Delete", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Edit text"), false);
+  assert.equal(labels.includes("Insert"), false);
+});
+
+test("SelectionBar renders a reader artboard with copy link, download and properties only", () => {
+  const model = artboardBarModel();
+  assert.notEqual(model, null);
+  const html = selectionBarMarkup(model, { commands: readerCommands() });
+  assert.match(html, /aria-label="Actions for Board"/);
+  const labels = buttonLabels(html);
+  for (const label of ["Copy link to this artboard", "Download PNG", "Properties"]) {
+    assert.equal(labels.includes(label), true, `${label} is rendered`);
+  }
+  assert.equal(labels.includes("Lock artboard"), false);
+  assert.equal(labels.includes("Move to page"), false);
+  const properties = buttonTag(html, "Properties");
+  assert.match(properties, /aria-controls="canvas-properties"/);
+  assert.match(properties, /aria-pressed="false"/);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), {
+    commands: readerCommands(),
+  });
+  assert.match(buttonTag(open, "Properties"), /aria-pressed="true"/);
+});
+
+test("SelectionBar always confirms a copied link and leaves PNG notices to Properties while it is open", () => {
+  const commands = readerCommands({ copyLink: { control: ENABLED, notice: "Link copied", run: async () => {} } });
+  const closed = selectionBarMarkup(artboardBarModel(), { commands });
+  assert.match(closed, /role="status"[^>]*>Link copied</);
+  const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands });
+  assert.match(open, /role="status"[^>]*>Link copied</);
+  const downloaded = readerCommands({
+    download: { control: ENABLED, pending: false, notice: "PNG downloaded", error: null, run: () => {} },
+  });
+  assert.match(selectionBarMarkup(artboardBarModel(), { commands: downloaded }), />PNG downloaded</);
+  assert.equal(
+    selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands: downloaded }).includes(
+      ">PNG downloaded<",
+    ),
+    false,
+  );
 });
 
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
@@ -1289,24 +1560,30 @@ test("the rendered editor components narrow editing controls by access", () => {
   );
   assert.equal(pages.includes("Actions for"), false, "a viewer pages dock keeps no editing actions");
   const elementBarBase = {
-    tag: "div",
-    left: 10,
-    top: 20,
-    anchor: "above" as const,
-    inverse: 1,
+    target: elementTarget,
+    propertiesControl: ENABLED,
+    propertiesVisible: false,
+    tool: "select" as const,
+    selection: barSelection,
+    header: 0,
+    hidden: false,
+    stage: { current: null },
     busy: false,
     writeReason: null,
     canSelectParent: false,
     canEditText: true,
+    canInsert: true,
     onSelectParent: () => {},
     onEditText: () => {},
     onInsert: () => {},
     onStructure: () => {},
+    onToggleProperties: () => {},
+    onFocusStage: () => {},
   };
   assert.equal(withShim(createElement(ElementBar, { ...elementBarBase, controls: view })), "");
   assert.match(
     withShim(createElement(ElementBar, { ...elementBarBase, controls: edit })),
-    /aria-label="Element actions for div"/,
+    /aria-label="Actions for Container"/,
   );
   const box = { x: 0, y: 0, width: 100, height: 60 };
   const hit = { id: "node-1", tag: "div", role: "box", box, styles: {}, inline: "", children: [] };
@@ -1548,11 +1825,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ArtboardCard } from "/src/canvas/artboard-frame.tsx";
 import { ArtboardHeader } from "/src/canvas/stage/ArtboardHeader.tsx";
 import { DeckSlide } from "/src/deck/DeckStage.tsx";
-import { ArtboardInspector } from "/src/canvas/inspector/ArtboardInspector.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
 import { SceneComments } from "/src/canvas/scene-comments.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { canvasDownloadOf } from "/src/canvas/canvas-access.ts";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const heldListeners = [];
 let holdSceneSelect = false;
 const wrappedBy = new WeakMap();
@@ -1598,8 +1877,8 @@ const frames = {
   two: { id: "frame-1", name: "Board two", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlTwo, mode: "fixed" },
   fail: { id: "frame-fail", name: "Board fail", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlOne, mode: "fixed" },
 };
-const pickResponse = (html) => new Response(
-  JSON.stringify({ frameId: "frame-1", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", htmlSha256: "a".repeat(64), nonce: "nonce-1", html }),
+const pickResponse = async (html) => new Response(
+  JSON.stringify(await pickBodyOf({ frameId: "frame-1", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", html })),
   { status: 200, headers: { "content-type": "application/json" } },
 );
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -1715,13 +1994,34 @@ function App() {
         }),
       ),
       createElement("div", { id: "card-inspector" },
-        createElement(ArtboardInspector, {
-          frameId: frame.id, name: frame.name, width: frame.w, height: frame.h, locked: false,
-          pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], arrange: enabled, download,
-          exportPending: false, exportNotice: null, exportError: null, revisionId: null,
-          onPlay: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
-          onExport: () => { calls.export += 1; }, onClose: () => {},
-        }),
+        createElement(
+          PropertyEditsProvider,
+          { value: createPropertyEdits() },
+          createElement(InspectorPanel, {
+            selection: { kind: "artboard", frame },
+            scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [frame], nodes: [] },
+            access: "edit",
+            oldVersion: false,
+            locked: false,
+            load: { status: "ready" },
+            arrange: enabled,
+            editScene: () => {},
+            onPlay: () => {},
+            commands: {
+              frameId: frame.id,
+              lock: { control: enabled, pressed: false, run: () => {} },
+              move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+              copyLink: { control: enabled, notice: null, run: async () => {} },
+              download: {
+                control: download,
+                pending: false,
+                notice: null,
+                error: null,
+                run: () => { if (download.kind === "enabled") calls.export += 1; },
+              },
+            },
+          }),
+        ),
       ),
     ),
   );
@@ -1736,6 +2036,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadingCanvas } from "/src/canvas/canvas-reading.tsx";
 import { ToastProvider } from "/src/components/ui/toast.tsx";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const calls = { picks: [], writes: [], draft: [], events: [] };
 globalThis.__readingCalls = calls;
 const heldPicks = [];
@@ -1748,12 +2049,7 @@ const commenterMode = params.get("commenter") === "1";
 if (params.get("css") === "1") await import("/src/styles/globals.css");
 const oldServedStyle = "h1 { color: rgb(1, 1, 1); }";
 let servedStyle = params.get("style") === "old" ? oldServedStyle : "";
-const styledHtml = (raw) =>
-  servedStyle === "" || typeof raw !== "string"
-    ? raw
-    : raw.includes("</body>")
-      ? raw.replace("</body>", "<style>" + servedStyle + "</style></body>")
-      : raw + "<style>" + servedStyle + "</style>";
+const servedDesignOf = () => (servedStyle === "" ? "" : "<style>" + servedStyle + "</style>");
 const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const html = '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Hi</h1></body></html>';
@@ -1877,6 +2173,7 @@ globalThis.fetch = async (input, init) => {
   const url = String(input);
   const method = init && init.method ? init.method : "GET";
   const path = url.split("?")[0];
+  if (path === "/__artboard_pick_body__") return nativeFetch(input, init);
   if (method !== "GET" && url.includes("/api/artifacts/design-1")) calls.writes.push(method + " " + url);
   const parsed = new URL(url, location.href);
   const revision = parsed.searchParams.get("revision");
@@ -1911,9 +2208,11 @@ globalThis.fetch = async (input, init) => {
     }
     if (frameHtml === null || frameHtml === undefined)
       return new Response(JSON.stringify({ error: "unknown_frame" }), { status: 404, headers: { "content-type": "application/json" } });
-    const htmlSha256 = frameHtml === slowHtml ? digestSlow : frameHtml === liveHtml ? digestLive : await digestOf(frameHtml);
-    const respond = () =>
-      new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256, nonce: "nonce-1", html: styledHtml(frameHtml) }), { status: 200, headers: { "content-type": "application/json" } });
+    const respond = async () =>
+      new Response(
+        JSON.stringify(await pickBodyOf({ frameId, revisionId: null, html: frameHtml, design: servedDesignOf() })),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
     if (published && holdNext) {
       holdNext = false;
       return new Promise((resolve) => heldPicks.push(() => resolve(respond())));
@@ -1995,10 +2294,13 @@ type HarnessLocator = {
   readonly waitFor: (options?: { state?: string; timeout?: number }) => Promise<void>;
   readonly fill: (value: string) => Promise<void>;
   readonly click: () => Promise<void>;
+  readonly hover: () => Promise<void>;
   readonly inputValue: () => Promise<string>;
   readonly getAttribute: (name: string) => Promise<string | null>;
+  readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
   readonly focus: () => Promise<void>;
   readonly first: () => HarnessLocator;
+  readonly count: () => Promise<number>;
 };
 type HarnessPage = {
   readonly frames: () => {
@@ -2006,15 +2308,31 @@ type HarnessPage = {
     readonly evaluate: <T>(fn: () => T | Promise<T>) => Promise<T>;
   }[];
   readonly close: () => Promise<void>;
+  readonly setViewportSize: (viewport: { readonly width: number; readonly height: number }) => Promise<void>;
+  readonly emulateMedia: (options: { readonly reducedMotion?: "reduce" | "no-preference" }) => Promise<void>;
   readonly goto: (url: string, options?: { waitUntil?: string }) => Promise<unknown>;
   readonly locator: (selector: string) => HarnessLocator;
   readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
   readonly getByText: (text: string) => HarnessLocator;
   readonly evaluate: <T, A = undefined>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
-  readonly mouse: { readonly click: (x: number, y: number) => Promise<void> };
-  readonly keyboard: { readonly press: (key: string) => Promise<void>; readonly type: (text: string) => Promise<void> };
+  readonly mouse: {
+    readonly click: (x: number, y: number, options?: Record<string, unknown>) => Promise<void>;
+    readonly move: (x: number, y: number) => Promise<void>;
+    readonly down: (options?: Record<string, unknown>) => Promise<void>;
+    readonly up: (options?: Record<string, unknown>) => Promise<void>;
+  };
+  readonly keyboard: {
+    readonly press: (key: string) => Promise<void>;
+    readonly type: (text: string) => Promise<void>;
+    readonly down: (key: string) => Promise<void>;
+    readonly up: (key: string) => Promise<void>;
+  };
+  readonly touchscreen: { readonly tap: (x: number, y: number) => Promise<void> };
 };
-type HarnessBrowser = { readonly newPage: () => Promise<HarnessPage>; readonly close: () => Promise<void> };
+type HarnessBrowser = {
+  readonly newPage: (options?: Record<string, unknown>) => Promise<HarnessPage>;
+  readonly close: () => Promise<void>;
+};
 
 let sharedHarness: Promise<{
   readonly browser: HarnessBrowser;
@@ -2094,6 +2412,271 @@ const root = createRoot(document.getElementById("root"));
 root.render(createElement(App));
 `;
 
+const INSPECTOR_PANEL_HARNESS_SOURCE = String.raw`
+import { act, createElement, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { PropertiesPanel } from "/src/canvas/inspector/PropertiesPanel.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
+import { propertiesTargetOf } from "/src/canvas/properties-target.ts";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+
+const enabled = { kind: "enabled" };
+const frame = {
+  id: "art-1",
+  name: "Trail landing",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 320,
+  page: "page-1",
+  html: "<!doctype html><html><body><button>Book a ride</button></body></html>",
+  mode: "fixed",
+};
+const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [frame], nodes: [] };
+const box = { x: 0, y: 0, width: 120, height: 40 };
+const styles = {
+  width: "120px",
+  "font-size": "16px",
+  "font-weight": "700",
+  color: "rgb(17, 34, 51)",
+  "text-align": "left",
+  "padding-top": "4px",
+  "padding-right": "8px",
+  "padding-bottom": "12px",
+  "padding-left": "16px",
+  "background-color": "#ff0000",
+  "border-width": "2.77778px",
+  "border-style": "solid",
+  "border-color": "#112233",
+  "border-radius": "4px 8px 4px 4px",
+  "box-shadow": "rgb(0, 0, 0) 0px 4px 12px 0px",
+  opacity: "0.5",
+};
+const inline =
+  "width: 120px; padding-top: 4px; background-color: #ff0000; border-style: solid; border-color: #112233; border-radius: 4px 8px 4px 4px; box-shadow: 0px 4px 12px #000000; opacity: 0.5";
+const snapshotFor = (text) => ({
+  root: {
+    id: "0",
+    tag: "html",
+    role: "column",
+    box: { x: 0, y: 0, width: 390, height: 320 },
+    text: "",
+    styles: {},
+    inline: "",
+    children: [
+      {
+        id: "0/0",
+        tag: "body",
+        role: "column",
+        box: { x: 0, y: 0, width: 390, height: 320 },
+        text: "",
+        styles: {},
+        inline: "",
+        children: [
+          {
+            id: "0/0/0",
+            tag: "button",
+            role: "button",
+            box,
+            text,
+            styles,
+            inline,
+            naming: { text, hasText: true },
+            children: [],
+          },
+        ],
+      },
+    ],
+  },
+  digest: "0123456789abcdef",
+  nodes: 3,
+  depth: 3,
+  bytes: 256,
+  truncated: false,
+  truncation: [],
+  devicePixelRatio: 1.8,
+});
+const elementFor = () => ({
+  frameId: "art-1",
+  pageId: "page-1",
+  hit: { id: "0/0/0", ancestors: ["0", "0/0"], tag: "button", box },
+});
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => {
+      fn();
+    });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+const patches = [];
+const actions = { retry: 0, saved: 0 };
+function App() {
+  const [selected, setSelected] = useState(false);
+  const [text, setText] = useState("Book a ride");
+  const [refusal, setRefusal] = useState(null);
+  const [propertyEdits] = useState(createPropertyEdits);
+  const panelRef = useRef(null);
+  const snapshot = snapshotFor(text);
+  const element = selected ? elementFor() : null;
+  const target = propertiesTargetOf({
+    scene,
+    frames: scene.frames,
+    notes: [],
+    selected: [],
+    element,
+    elementRead: "ready",
+    artboardSelected: selected ? null : "art-1",
+    snapshot: selected ? snapshot : null,
+    artboardName: selected ? "Trail landing" : null,
+  });
+  const selection = selected
+    ? { kind: "element", snapshot, nodeId: "0/0/0" }
+    : { kind: "artboard", frame };
+  const commands = {
+    frameId: "art-1",
+    lock: { control: enabled, pressed: false, run: () => {} },
+    move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+    copyLink: { control: enabled, notice: null, run: async () => {} },
+    download: { control: enabled, pending: false, notice: null, error: null, run: () => {} },
+  };
+  globalThis.__inspectorPanelApi = {
+    selectElement: () => runAct(() => setSelected(true)),
+    setText: (next) => runAct(() => setText(next)),
+    setRefusal: (next) => runAct(() => setRefusal(next)),
+    actions: () => ({ ...actions }),
+    patches: () => patches.slice(),
+  };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      "div",
+      { "data-artifact-frame": "", style: { position: "relative", width: "100vw", height: "100vh" } },
+      createElement(
+        PropertyEditsProvider,
+        { value: propertyEdits },
+        createElement(
+          PropertiesPanel,
+          { target, panelRef, onClose: () => {}, onLeave: () => {} },
+          createElement(InspectorPanel, {
+            selection,
+            scene,
+            access: "edit",
+            oldVersion: false,
+            locked: false,
+            load: { status: "ready" },
+            commands,
+            arrange: enabled,
+            elementSize: null,
+            elementFrameId: selected ? "art-1" : null,
+            editScene: () => {},
+            liveScene: () => scene,
+            interior: {
+              interiorWriteRefusal: refusal,
+              requestInteriorPatch: (editTarget, ops, meta) => {
+                patches.push({ target: editTarget, ops, meta });
+              },
+              retryInteriorWrite: async () => {
+                actions.retry += 1;
+                setRefusal(null);
+              },
+              useSavedInteriorValue: () => {
+                actions.saved += 1;
+                setRefusal(null);
+              },
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+await runAct(() => root.render(createElement(App)));
+`;
+
+const MENU_HARNESS_SOURCE = String.raw`
+import { createElement, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { SelectionBar } from "/src/canvas/stage/SelectionBar.tsx";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { DropdownMenu, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from "/src/components/ui/dropdown-menu.tsx";
+function App() {
+  const [picked, setPicked] = useState("");
+  globalThis.__menuApi = { state: () => ({ picked }) };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      DropdownMenu,
+      {
+        label: "Actions",
+        trigger: createElement("button", { type: "button", id: "menu-trigger" }, "Open actions"),
+      },
+      createElement(DropdownMenuItem, { onSelect: () => setPicked("first") }, "First action"),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu one"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu one" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("one") }, "One"),
+        ),
+      ),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu two"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu two" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("two") }, "Two"),
+        ),
+      ),
+    ),
+  );
+}
+const barCalls = [];
+const barAction = (id, group, pressed) => ({ id, group, control: { kind: "enabled" }, ...(pressed === undefined ? {} : { pressed }) });
+const barActions = [barAction("edit-text", 0), barAction("insert", 0), barAction("duplicate", 1), barAction("delete", 1), barAction("properties", 2, false)];
+const barHandlers = Object.fromEntries(
+  ["onEditText", "onInsert", "onStructure", "onSelectParent", "onToggleProperties", "onBringToFront", "onSendToBack", "onDelete", "onFocusStage"].map(
+    (name) => [name, () => barCalls.push(name)],
+  ),
+);
+function BarApp() {
+  const stage = useRef(null);
+  const [name, setName] = useState("Heading");
+  globalThis.__barApi = { setName, calls: () => barCalls.slice() };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      "div",
+      { ref: stage, tabIndex: -1, style: { position: "relative", width: 900, height: 600 } },
+      createElement(SelectionBar, {
+        model: { kind: "element", name, count: null, actions: barActions },
+        stage,
+        selection: { x: 200, y: 200, w: 300, h: 100 },
+        commands: null,
+        handlers: barHandlers,
+      }),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(new URL(location.href).searchParams.has("bar") ? BarApp : App));
+`;
+
 const STAGE_HARNESS_SOURCE = String.raw`
 import { act, createElement, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -2105,26 +2688,33 @@ import { canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
 import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
+import { interiorOverlayOf } from "/src/canvas/interior-selection.ts";
 import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { commentsQuery } from "/src/query/comments.ts";
+import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 const calls = { picks: [], present: [], interact: [], selects: [] };
 globalThis.__stageCalls = calls;
 const htmlFor = (id) =>
   id === "board-1"
     ? '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board one</h1></body></html>'
     : '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board two</h1></body></html>';
-const frames = [
+const baseFrames = [
   { id: "board-1", name: "Board 1", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-1"), mode: "fixed" },
   { id: "board-2", name: "Board 2", x: 480, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-2"), mode: "fixed" },
 ];
-const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames, nodes: [] };
-const layout = surfaceLayout(frames, []);
+const interiorSelected = {
+  frameId: "board-1",
+  pageId: "page-1",
+  hit: { id: "0/1", tag: "h1", role: "text", text: "Board one", box: { x: 30, y: 25, width: 100, height: 20 }, styles: {}, inline: "", children: [] },
+};
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 queryClient.setQueryData(commentsQuery("artifact-1", "rev-1").queryKey, { ok: true, value: { canComment: true, comments: [] } });
+const nativeFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const url = String(input);
   const path = url.split("?")[0];
+  if (path === "/__artboard_pick_body__") return nativeFetch(input, init);
   const method = init && init.method ? init.method : "GET";
   if (path.includes("/api/artifacts/artifact-1/comments")) {
     if (method === "POST")
@@ -2135,7 +2725,7 @@ globalThis.fetch = async (input, init) => {
   if (pickMatch !== null) {
     calls.picks.push(url);
     const frameId = decodeURIComponent(pickMatch[1]);
-    return new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256: "a".repeat(64), nonce: "nonce-1", html: htmlFor(frameId) }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(await pickBodyOf({ frameId, revisionId: null, html: htmlFor(frameId) })), { status: 200, headers: { "content-type": "application/json" } });
   }
   return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
 };
@@ -2149,6 +2739,10 @@ const runAct = async (fn) => {
 };
 function App() {
   const stage = useRef(null);
+  const [locked, setLocked] = useState(false);
+  const frames = useMemo(() => baseFrames.map((entry) => (entry.id === "board-1" ? { ...entry, locked } : entry)), [locked]);
+  const scene = useMemo(() => ({ formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames, nodes: [] }), [frames]);
+  const layout = useMemo(() => surfaceLayout(frames, []), [frames]);
   const [activeFrame, setActiveFrame] = useState("board-1");
   const [artboardSelected, setArtboardSelected] = useState("board-1");
   const [selected, setSelected] = useState([]);
@@ -2253,22 +2847,23 @@ function App() {
     setArtboardSelected(null);
     setInteraction({ frameId, pageId: "page-1" });
   };
-  const edits = useMemo(
-    () => ({
-      interiorSelectedBox: {
-        frameId: "board-1",
-        pageId: "page-1",
-        hit: { id: "0/1", tag: "h1", role: "text", text: "Board one", box: { x: 30, y: 25, width: 100, height: 20 }, styles: {}, inline: "", children: [] },
-      },
-      interiorUnit: 1,
-    }),
-    [],
-  );
+  const interiorGeometry = interiorOverlayOf({
+    box: interiorSelected.hit.box,
+    placement: placementOf("board-1"),
+    scale: 1,
+  });
+  const edits = {
+    interiorSelectedBox: interiorSelected,
+    interiorFocusBox: interiorSelected,
+    interiorGeometry,
+    interiorUnit: 1,
+  };
   globalThis.__stageApi = {
     state: () => ({
       activeFrame,
       artboardSelected,
       interaction,
+      locked,
       selecting: sceneComments.selecting,
       draft: sceneComments.draft !== null,
       interiorComposing: sceneComments.interiorComposing,
@@ -2276,6 +2871,7 @@ function App() {
       snapshotFrame: interior.interiorSnapshotFrame,
     }),
     calls: () => calls,
+    setFrameLocked: (next) => runAct(() => setLocked(next)),
   };
   return createElement(
     SceneComments,
@@ -2323,6 +2919,390 @@ const root = createRoot(document.getElementById("root"));
 root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(App)));
 `;
 
+const NATIVE_INSPECT_HARNESS_SOURCE = String.raw`
+import { act, createElement, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { frameNodesOf, surfaceLayout } from "@artiflow/domain/scene";
+import { ScenePinsSuppressed } from "/src/canvas/scene-comments.tsx";
+import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
+import { LayersPanel } from "/src/canvas/chrome/LayersPanel.tsx";
+import { PropertiesPanel } from "/src/canvas/inspector/PropertiesPanel.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
+import { propertiesTargetOf } from "/src/canvas/properties-target.ts";
+import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
+import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
+import { useNodeRenderers } from "/src/canvas/stage/useNodeRenderers.tsx";
+import { useArtboardCommands } from "/src/canvas/hooks/useArtboardCommands.ts";
+import { useArtboardSelection } from "/src/canvas/hooks/useArtboardSelection.ts";
+import { canvasArrangeOf, canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access.ts";
+import { layerRows, locateNode } from "/src/canvas/scene-api.ts";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+const mode = new URL(location.href).searchParams.get("mode") ?? "editor";
+const configs = {
+  editor: { access: "edit", readOnly: false, allowEdits: true, oldVersion: false, locked: false, role: "owner" },
+  lockedEditor: { access: "edit", readOnly: false, allowEdits: true, oldVersion: false, locked: true, role: "owner" },
+  reader: { access: "view", readOnly: true, allowEdits: false, oldVersion: false, locked: false, role: "reader" },
+  commenter: { access: "comment", readOnly: true, allowEdits: false, oldVersion: false, locked: false, role: "commenter" },
+  oldVersion: { access: "view", readOnly: true, allowEdits: false, oldVersion: true, locked: false, role: "owner" },
+};
+const config = configs[mode] ?? configs.editor;
+const calls = { updates: 0, commits: 0, edits: 0, lockedAttempts: 0, pans: 0, current: 0, selects: [] };
+const frameBase = {
+  id: "frame-1",
+  name: "Frame",
+  x: 0,
+  y: 0,
+  w: 320,
+  h: 240,
+  page: "page-1",
+  nodes: [
+    { id: "rect-1", type: "rect", x: 10, y: 10, w: 60, h: 40, fill: "#ff0000", radius: 2 },
+    { id: "rect-2", type: "rect", x: 90, y: 10, w: 60, h: 40, fill: "#00ff00", radius: 6 },
+    { id: "text-1", type: "text", x: 10, y: 70, w: 120, h: 30, text: "Hello" },
+    { id: "note-1", type: "text", x: 150, y: 70, w: 120, h: 30, text: "Note text", annotation: { kind: "note" } },
+    { id: "image-1", type: "image", x: 10, y: 110, w: 80, h: 50, assetId: "asset-1234567890" },
+    { id: "path-1", type: "path", x: 110, y: 110, w: 80, h: 50, d: "M0 0L10 10", stroke: "#123456", strokeWidth: 3 },
+  ],
+};
+const looseNodes = [
+  { id: "loose-rect", type: "rect", x: 40, y: 280, w: 60, h: 40, fill: "#3366ff" },
+  { id: "loose-note", type: "text", x: 140, y: 280, w: 120, h: 40, text: "Loose note", annotation: { kind: "note" } },
+];
+function App() {
+  const stage = useRef(null);
+  const panelRef = useRef(null);
+  const spaceHeld = useRef(false);
+  const [scene, setScene] = useState(() => ({
+    formatVersion: 2,
+    pages: [
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ],
+    frames: [{ ...frameBase, locked: config.locked }],
+    nodes: looseNodes,
+  }));
+  const [selected, setSelected] = useState([]);
+  const [artboardSelected, setArtboardSelected] = useState(null);
+  const [activeFrame, setActiveFrame] = useState("frame-1");
+  const [marquee, setMarquee] = useState(null);
+  const [interaction, setInteraction] = useState(null);
+  const [propertyEdits] = useState(createPropertyEdits);
+  const frame = scene.frames.find((entry) => entry.id === activeFrame) ?? scene.frames[0] ?? null;
+  const visibleNotes = scene.nodes ?? [];
+  const layout = useMemo(() => surfaceLayout(scene.frames, visibleNotes), [scene, visibleNotes]);
+  const placementOf = (id) => {
+    const placement = layout.placements.find((entry) => entry.frameId === id);
+    return placement === undefined ? { x: 0, y: 0 } : { x: placement.x, y: placement.y };
+  };
+  const interior = useInteriorSession({
+    interiorKey: null,
+    frame,
+    artboardView: { frameId: frame === null ? null : frame.id, pageId: "page-1" },
+    interaction,
+    writesSettled: true,
+  });
+  const controls = canvasControlsOf({ access: config.access, readOnly: config.readOnly });
+  const topControls = canvasTopControlsOf({
+    role: config.role,
+    agentWorking: false,
+    comparing: false,
+    oldVersion: config.oldVersion,
+    frames: scene.frames.length,
+    looseNodes: visibleNotes.length,
+    playable: false,
+    anchorable: true,
+  });
+  const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
+  const arrange = canvasArrangeOf(topControls.arrange, controls.editLocked);
+  const showFrame = (id) => setActiveFrame(id);
+  const selectArtboard = useArtboardSelection({
+    showFrame,
+    clearInteriorSelection: interior.clearInteriorSelection,
+    stopInteriorText: interior.stopInteriorText,
+    setArtboardSelected,
+    setInteraction,
+  });
+  const isSelected = (id) => selected.includes(id);
+  const toggle = (id) =>
+    setSelected((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  const selectedNode = selected.length === 1 ? (locateNode(scene, selected[0] ?? "")?.node ?? null) : null;
+  const update = () => {
+    calls.updates += 1;
+  };
+  const commitEdit = () => {
+    calls.commits += 1;
+  };
+  const endTextEdit = () => {};
+  const onLockedAttempt = () => {
+    calls.lockedAttempts += 1;
+  };
+  const freezeView = () => {};
+  const startPan = () => {
+    calls.pans += 1;
+  };
+  const gestures = useStageGestures({
+    stage,
+    scale: 1,
+    placementOf,
+    view: { x: 0, y: 0 },
+    layout,
+    visibleNotes,
+    frame,
+    readOnly: config.readOnly,
+    allowEdits: config.allowEdits,
+    sceneWrites,
+    endTextEdit,
+    isSelected,
+    selected,
+    setSelected,
+    session: { current: null },
+    scene,
+    update,
+    commitEdit,
+    spaceHeld,
+    startPan,
+    panDrag: { current: null },
+    onPanMove: () => {},
+    endPan: () => {},
+    setMarquee,
+    setArtboardSelected,
+    artboardSelected,
+    selectArtboard,
+    interaction,
+    setInteraction,
+    showFrame,
+    freezeView,
+    interior,
+    onLockedAttempt,
+  });
+  const { layerRow, nodeMarkup } = useNodeRenderers({
+    scene,
+    isSelected,
+    toggle,
+    setSelected,
+    selectedNode,
+    gestures,
+    controls,
+    layerDrag: false,
+    sceneWrites,
+    update,
+    session: { current: null },
+    trackTextEdit: () => {},
+    endTextEdit,
+    onLockedAttempt,
+  });
+  const target = propertiesTargetOf({
+    scene,
+    frames: scene.frames,
+    notes: visibleNotes,
+    selected,
+    element: null,
+    elementRead: "ready",
+    artboardSelected,
+    snapshot: null,
+    artboardName: null,
+  });
+  const inspectorNodes = selected.flatMap((id) => {
+    const located = locateNode(scene, id);
+    return located === null ? [] : [located.node];
+  });
+  const selection = inspectorNodes.length > 0
+    ? { kind: "nodes", nodes: inspectorNodes }
+    : target.kind === "artboard"
+      ? { kind: "artboard", frame: target.frame }
+      : { kind: "none" };
+  const lockedFrame = scene.frames.find((entry) =>
+    entry.locked === true &&
+    (artboardSelected === entry.id || selected.some((id) => frameNodesOf(entry).some((node) => node.id === id))),
+  ) ?? null;
+  const inspectorLocked = lockedFrame !== null;
+  const editScene = (next) => {
+    calls.edits += 1;
+    setScene(next);
+  };
+  const commandFrame = target.kind === "artboard" ? target.frame : lockedFrame;
+  const commands = useArtboardCommands({
+    frame: commandFrame,
+    access: config.access,
+    oldVersion: config.oldVersion,
+    editLocked: controls.editLocked,
+    pages: scene.pages ?? [],
+    pageId: commandFrame?.page ?? "page-1",
+    revisionId: null,
+    previews: {},
+    previewKey: null,
+    activeArtboardId: null,
+    snapshotReady: false,
+    exportState: { pending: false, notice: null, error: null },
+    onToggleLock: (frameId) => {
+      const current = scene.frames.find((entry) => entry.id === frameId);
+      if (current === undefined) return;
+      editScene({
+        ...scene,
+        frames: scene.frames.map((entry) => (entry.id === frameId ? { ...entry, locked: entry.locked !== true } : entry)),
+      });
+    },
+    onMoveToPage: () => {},
+    onExport: () => {},
+  });
+  const layerRowList = layerRows({ nodes: frame === null ? [] : frameNodesOf(frame) });
+  const looseRowList = layerRows({ nodes: visibleNotes });
+  globalThis.__inspectHarness = {
+    state: () => ({
+      selected: selected.slice(),
+      artboardSelected,
+      activeFrame,
+      locked: scene.frames[0]?.locked === true,
+      updates: calls.updates,
+      commits: calls.commits,
+      edits: calls.edits,
+      lockedAttempts: calls.lockedAttempts,
+      pans: calls.pans,
+      current: calls.current,
+      selects: calls.selects.slice(),
+    }),
+    setFrameLocked: (locked) =>
+      runAct(() =>
+        setScene((current) => ({
+          ...current,
+          frames: current.frames.map((entry) => (entry.id === "frame-1" ? { ...entry, locked } : entry)),
+        })),
+      ),
+    setSpaceHeld: (held) => {
+      spaceHeld.current = held;
+    },
+    clear: () =>
+      runAct(() => {
+        setSelected([]);
+        setArtboardSelected(null);
+      }),
+    resetCalls: () => {
+      calls.updates = 0;
+      calls.commits = 0;
+      calls.edits = 0;
+      calls.lockedAttempts = 0;
+      calls.pans = 0;
+      calls.current = 0;
+      calls.selects.splice(0);
+    },
+  };
+  return createElement(
+    ScenePinsSuppressed,
+    null,
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(CanvasStage, {
+        stageRef: stage,
+        controls,
+        topControls,
+        hasSurface: true,
+        tool: "select",
+        onTool: () => {},
+        view: { x: 0, y: 0 },
+        scale: 1,
+        guidesVisible: false,
+        scene,
+        layout,
+        frames: scene.frames,
+        placementOf,
+        frame,
+        artboardSelected,
+        interaction,
+        readOnly: config.readOnly,
+        writeReason: null,
+        onPresent: () => {},
+        toggleInteraction: () => {},
+        selectArtboard,
+        nodeMarkup,
+        artifactId: "artifact-1",
+        visibleNotes,
+        interior,
+        gestures,
+        edits: undefined,
+        systemSignature: "",
+        publishedArtboards: false,
+        publishedRevision: null,
+        agent: null,
+      }),
+      createElement(
+        "div",
+        { id: "layers-host" },
+        createElement(LayersPanel, {
+          layerDrag: false,
+          layerRowList,
+          looseRowList,
+          layerRow,
+          artboard:
+            frame === null
+              ? null
+              : {
+                  id: frame.id,
+                  name: frame.name,
+                  selected: artboardSelected === frame.id,
+                  onSelect: () => selectArtboard(frame.id),
+                },
+          interiorMoveRefusal: null,
+          interiorLayersShown: false,
+          interiorKey: null,
+          interiorSnapshot: null,
+          interiorSelection: null,
+          interiorView: { current: { frameId: null, pageId: null } },
+          requestInteriorMove: () => {},
+          setInteriorMoveRefusal: () => {},
+          setInteriorSelection: () => {},
+        }),
+      ),
+      createElement(
+        "div",
+        { id: "inspector-host" },
+        createElement(
+          PropertyEditsProvider,
+          { value: propertyEdits },
+          createElement(
+            PropertiesPanel,
+            { target, panelRef, onClose: () => {}, onLeave: () => {} },
+            createElement(InspectorPanel, {
+              selection,
+              scene,
+              access: config.access,
+              oldVersion: config.oldVersion,
+              locked: inspectorLocked,
+              load: { status: "ready" },
+              commands,
+              arrange,
+              editScene,
+              liveScene: () => scene,
+              onGoToCurrentVersion: () => {
+                calls.current += 1;
+              },
+              onTryAgain: () => {},
+              onSelectArtboard: () => {},
+              onPlay: () => {},
+              onBringToFront: () => {},
+              onSendToBack: () => {},
+              onDelete: () => {},
+              interior,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+await runAct(() => root.render(createElement(App)));
+`;
+
 const harnessOf = () => {
   if (sharedHarness !== null) return sharedHarness;
   sharedHarness = (async () => {
@@ -2333,7 +3313,11 @@ const harnessOf = () => {
         if (id === "/__canvas_card_harness__.ts") return "\0card-harness.ts";
         if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
+        if (id === "/__canvas_inspect_harness__.ts") return "\0inspect-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "/__menu_harness__.ts") return "\0menu-harness.ts";
+        if (id === "/__canvas_inspector_harness__.ts") return "\0inspector-panel-harness.ts";
+        if (id === "/__artboard_pick_helper__.ts") return "\0artboard-pick-helper.ts";
         if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
         return null;
       },
@@ -2342,7 +3326,23 @@ const harnessOf = () => {
         if (id === "\0card-harness.ts") return CARD_HARNESS_SOURCE;
         if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
+        if (id === "\0inspect-harness.ts") return NATIVE_INSPECT_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0menu-harness.ts") return MENU_HARNESS_SOURCE;
+        if (id === "\0inspector-panel-harness.ts") return INSPECTOR_PANEL_HARNESS_SOURCE;
+        if (id === "\0artboard-pick-helper.ts") {
+          return [
+            "const pickBodyOf = async (input) => {",
+            '  const response = await fetch("/__artboard_pick_body__", {',
+            '    method: "POST",',
+            '    headers: { "content-type": "application/json" },',
+            "    body: JSON.stringify(input),",
+            "  });",
+            "  return await response.json();",
+            "};",
+            "export { pickBodyOf };",
+          ].join("\n");
+        }
         if (id === "\0react-router-stub.ts") return "export const useNavigate = () => () => Promise.resolve();";
         return null;
       },
@@ -2351,6 +3351,18 @@ const harnessOf = () => {
         server.middlewares.use((req, res, next) => {
           const requestUrl = req.url ?? "";
           const pathname = requestUrl.split("?")[0] ?? "";
+          if (pathname === "/__artboard_pick_body__") {
+            let raw = "";
+            req.on("data", (chunk: string | Uint8Array) => {
+              raw += String(chunk);
+            });
+            req.on("end", () => {
+              const input = JSON.parse(raw) as Parameters<typeof pickBodyOf>[0];
+              res.setHeader("content-type", "application/json");
+              res.end(JSON.stringify(pickBodyOf(input)));
+            });
+            return;
+          }
           if (pathname === "/__slow_image__") {
             setTimeout(() => {
               res.setHeader("content-type", "image/gif");
@@ -2376,30 +3388,44 @@ const harnessOf = () => {
             pathname !== "/__canvas_card_harness__" &&
             pathname !== "/__canvas_reading_harness__" &&
             pathname !== "/__canvas_stage_harness__" &&
-            pathname !== "/__canvas_style_harness__"
+            pathname !== "/__canvas_inspect_harness__" &&
+            pathname !== "/__canvas_style_harness__" &&
+            pathname !== "/__menu_harness__" &&
+            pathname !== "/__canvas_inspector_harness__"
           )
             return next();
           res.setHeader("content-type", "text/html");
           const card = pathname === "/__canvas_card_harness__";
           const reading = pathname === "/__canvas_reading_harness__";
           const stageHarness = pathname === "/__canvas_stage_harness__";
+          const inspectHarness = pathname === "/__canvas_inspect_harness__";
           const styleHarness = pathname === "/__canvas_style_harness__";
+          const menuHarness = pathname === "/__menu_harness__";
+          const inspectorHarness = pathname === "/__canvas_inspector_harness__";
           const style = reading
             ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
             : stageHarness
               ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
-              : styleHarness
-                ? "html,body{margin:0;padding:0}"
-                : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
+              : inspectHarness
+                ? "html,body{margin:0;padding:0}.canvas-stage{position:fixed;left:0;top:0;width:700px;height:620px;overflow:hidden;touch-action:none;user-select:none;background:#fff}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-frame{position:absolute;top:0;left:0;background:#fafafa}.canvas-node{position:absolute;box-sizing:border-box}.canvas-frame:not(.canvas-frame-active) .canvas-node{pointer-events:none}.canvas-node-selected{outline:1px solid #2563eb}#layers-host{position:fixed;left:700px;top:0;width:200px;height:620px;overflow:auto;background:#fff}#inspector-host{position:fixed;left:900px;top:0;width:300px;height:620px;overflow:auto;background:#fff}"
+                : styleHarness || inspectorHarness || menuHarness
+                  ? "html,body{margin:0;padding:0}"
+                  : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
           const script = card
             ? "/__canvas_card_harness__.ts"
             : reading
               ? "/__canvas_reading_harness__.ts"
               : stageHarness
                 ? "/__canvas_stage_harness__.ts"
-                : styleHarness
-                  ? "/__canvas_style_harness__.ts"
-                  : "/__canvas_harness__.ts";
+                : inspectHarness
+                  ? "/__canvas_inspect_harness__.ts"
+                  : styleHarness
+                    ? "/__canvas_style_harness__.ts"
+                    : inspectorHarness
+                      ? "/__canvas_inspector_harness__.ts"
+                      : menuHarness
+                        ? "/__menu_harness__.ts"
+                        : "/__canvas_harness__.ts";
           const html =
             "<!doctype html><html><head><style>" +
             style +
@@ -2562,6 +3588,32 @@ const openStageHarness = async (run: (page: HarnessPage) => Promise<void>) => {
   }
 };
 
+const openInspectHarness = async (
+  run: (page: HarnessPage) => Promise<void>,
+  options: { readonly mode?: string; readonly touch?: boolean } = {},
+) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage(options.touch === true ? { hasTouch: true } : undefined);
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_inspect_harness__?mode=${options.mode ?? "editor"}`);
+    await page.locator(".canvas-frame[data-frame-id='frame-1']").waitFor({ timeout: 90_000 });
+    await until(
+      () =>
+        page.evaluate(
+          () => typeof (globalThis as unknown as { __inspectHarness?: unknown }).__inspectHarness === "object",
+        ),
+      (ready) => ready,
+      "the inspect harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
 const openStyleHarness = async (run: (page: HarnessPage) => Promise<void>) => {
   const shared = await harnessOf();
   const address = shared.server.httpServer?.address();
@@ -2576,6 +3628,212 @@ const openStyleHarness = async (run: (page: HarnessPage) => Promise<void>) => {
     await page.close();
   }
 };
+
+const openInspectorPanelHarness = async (
+  run: (page: HarnessPage) => Promise<void>,
+  viewport: { readonly width: number; readonly height: number } = { width: 390, height: 1600 },
+) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  await page.setViewportSize(viewport);
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_inspector_harness__`);
+    await page.locator("[data-artifact-frame] section[aria-label='Properties']").waitFor({ timeout: 90_000 });
+    await until(
+      () =>
+        page.evaluate(
+          () => typeof (globalThis as unknown as { __inspectorPanelApi?: unknown }).__inspectorPanelApi === "object",
+        ),
+      (ready) => ready,
+      "the inspector harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const selectInspectorElement = async (page: HarnessPage) => {
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as { __inspectorPanelApi: { selectElement: () => Promise<void> } }
+    ).__inspectorPanelApi.selectElement(),
+  );
+  await page.locator('section[aria-label="Properties"] [data-inspector-section="appearance"]').waitFor({
+    timeout: 10_000,
+  });
+};
+
+const openAllAppearanceRows = async (page: HarnessPage) => {
+  await page.getByRole("button", { name: "Edit each corner" }).click();
+  await page.getByRole("button", { name: "Border details" }).click();
+  await page.getByRole("button", { name: "Shadow details" }).click();
+};
+
+const evaluateScript = <T>(page: HarnessPage, script: string): Promise<T> =>
+  (page.evaluate as unknown as (expression: string) => Promise<T>)(script);
+
+type PanelLayout = {
+  readonly panel: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly headerBottom: number;
+  readonly firstSectionTop: number;
+  readonly bodyScrollWidth: number;
+  readonly bodyClientWidth: number;
+  readonly gridWidth: number;
+  readonly border: CompoundLayout | null;
+  readonly radius: CompoundLayout | null;
+  readonly shadow: CompoundLayout | null;
+  readonly pairs: {
+    readonly width: number | null;
+    readonly height: number | null;
+    readonly top: number | null;
+    readonly right: number | null;
+  };
+  readonly outOfBounds: readonly string[];
+  readonly overlaps: readonly string[];
+  readonly cutInputs: readonly string[];
+};
+
+type CompoundLayout = {
+  readonly width: number;
+  readonly right: number;
+  readonly left: number;
+  readonly innerWidth: number | null;
+  readonly innerLeft: number | null;
+  readonly innerRight: number | null;
+  readonly firstTop: number | null;
+  readonly secondTop: number | null;
+  readonly firstLeft: number | null;
+  readonly secondLeft: number | null;
+  readonly cornerLabels: readonly string[];
+  readonly cornerLabelRects: readonly ({ readonly width: number; readonly height: number } | null)[];
+};
+
+const panelLayoutOf = (page: HarnessPage) =>
+  evaluateScript<PanelLayout>(
+    page,
+    String.raw`(() => {
+      const boxOf = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height });
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const panelRect = panel.getBoundingClientRect();
+      const header = panel.firstElementChild;
+      const firstSection = panel.querySelector("[data-inspector-section]");
+      if (header === null || firstSection === null) throw new Error("Properties header or section is missing");
+      const body = panel.lastElementChild;
+      if (body !== null) body.scrollTop = 0;
+      const grid = panel.querySelector(".inspector-property-grid");
+      if (grid === null) throw new Error("property grid is missing");
+      const gridRect = grid.getBoundingClientRect();
+      const rows = Array.from(panel.querySelectorAll("[data-inspector-row]"));
+      const rowByLabel = (label) =>
+        rows.find((row) => row.querySelector(":scope > div:first-child > span:first-child")?.textContent?.trim() === label) ?? null;
+      const compoundOf = (label) => {
+        const row = rowByLabel(label);
+        if (row === null) return null;
+        const rect = row.getBoundingClientRect();
+        const inner = row.querySelector(".inspector-property-grid");
+        const innerRows = inner === null ? [] : Array.from(inner.querySelectorAll("[data-inspector-row]"));
+        const first = innerRows[0]?.getBoundingClientRect() ?? null;
+        const second = innerRows[1]?.getBoundingClientRect() ?? null;
+        return {
+          width: rect.width,
+          right: rect.right,
+          left: rect.left,
+          innerWidth: inner?.getBoundingClientRect().width ?? null,
+          innerLeft: inner?.getBoundingClientRect().left ?? null,
+          innerRight: inner?.getBoundingClientRect().right ?? null,
+          firstTop: first?.top ?? null,
+          secondTop: second?.top ?? null,
+          firstLeft: first?.left ?? null,
+          secondLeft: second?.left ?? null,
+          cornerLabels: innerRows.map((entry) => entry.querySelector(":scope > div:first-child > span:first-child")?.textContent?.trim() ?? ""),
+          cornerLabelRects: innerRows.map((entry) => {
+            const label = entry.querySelector(":scope > div:first-child > span:first-child");
+            if (label === null) return null;
+            const labelRect = label.getBoundingClientRect();
+            return { width: labelRect.width, height: labelRect.height };
+          }),
+        };
+      };
+      const inputBox = (label) => {
+        const input = panel.querySelector('input[aria-label="' + label + '"]');
+        if (input === null) return null;
+        return boxOf(input.getBoundingClientRect());
+      };
+      const outOfBounds = [];
+      for (const element of Array.from(panel.querySelectorAll("*"))) {
+        if (!(element instanceof HTMLElement) || element.closest(".sr-only") !== null) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const label = element.getAttribute("aria-label") ?? element.textContent?.slice(0, 24) ?? element.tagName;
+        if (rect.left < panelRect.left - 0.5 || rect.right > panelRect.right + 0.5)
+          outOfBounds.push(label + ": " + rect.left + "-" + rect.right + " outside " + panelRect.left + "-" + panelRect.right);
+      }
+      const textRects = [];
+      const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const text = node.textContent?.trim() ?? "";
+        if (text === "") continue;
+        const parent = node.parentElement;
+        if (parent === null || parent.closest(".sr-only") !== null) continue;
+        const style = getComputedStyle(parent);
+        if (style.visibility === "hidden" || style.display === "none") continue;
+        if (parent.closest("option") !== null) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        textRects.push({ text, box: boxOf(rect) });
+      }
+      const overlaps = [];
+      for (let first = 0; first < textRects.length; first += 1) {
+        const a = textRects[first];
+        for (let second = first + 1; second < textRects.length; second += 1) {
+          const b = textRects[second];
+          const overlapX = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+          const overlapY = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+          if (overlapX > 1 && overlapY > 1)
+            overlaps.push(a.text + " overlaps " + b.text + " (" + overlapX.toFixed(1) + "x" + overlapY.toFixed(1) + ")");
+        }
+      }
+      const cutInputs = [];
+      for (const input of Array.from(panel.querySelectorAll("input"))) {
+        if (input.scrollWidth > input.clientWidth + 1)
+          cutInputs.push((input.getAttribute("aria-label") ?? "input") + ": " + input.scrollWidth + " > " + input.clientWidth);
+      }
+      return {
+        panel: boxOf(panelRect),
+        headerBottom: header.getBoundingClientRect().bottom,
+        firstSectionTop: firstSection.getBoundingClientRect().top,
+        bodyScrollWidth: body?.scrollWidth ?? 0,
+        bodyClientWidth: body?.clientWidth ?? 0,
+        gridWidth: gridRect.width,
+        border: compoundOf("Border"),
+        radius: compoundOf("Radius"),
+        shadow: compoundOf("Shadow"),
+        pairs: {
+          width: inputBox("W")?.top ?? null,
+          height: inputBox("H")?.top ?? null,
+          top: inputBox("Top")?.top ?? null,
+          right: inputBox("Right")?.top ?? null,
+        },
+        outOfBounds,
+        overlaps,
+        cutInputs,
+      };
+    })()`,
+  );
 
 const dockField = '.canvas-comment-dock textarea[aria-label="Comment"]';
 
@@ -2618,6 +3876,25 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, mes
     last = await read();
   }
   return last;
+};
+
+const openMenuHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__`);
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __menuApi?: unknown }).__menuApi === "object"),
+      (ready) => ready,
+      "the menu harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
 };
 
 const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: NO_BROWSER_REASON }, run);
@@ -3125,6 +4402,11 @@ test("the loading frame uses the same bar and frame with a title, role and three
   assert.match(owner, /style="width:70px"/);
   assert.match(owner, /style="width:80px"/);
   assert.match(owner, /style="width:90px"/);
+  assert.match(
+    owner,
+    /<button[^>]*aria-label="Share"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Share"/,
+    "Share waits for the design, because its window would close when the design replaces this frame",
+  );
   assert.match(owner, /aria-label="Back to library"/);
   assert.match(owner, />Design</);
   assert.deepEqual(
@@ -3662,6 +4944,10 @@ testBrowser(
           .querySelector(".canvas-frame [aria-label^='Select ']")
           ?.click(),
       );
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       const ready = await until(
         () =>
           page.evaluate(() => {
@@ -3671,7 +4957,7 @@ testBrowser(
                   querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
                 };
               }
-            ).document.querySelector('button[aria-label="Download PNG"]');
+            ).document.querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]');
             return button !== null && button.getAttribute("aria-disabled") !== "true";
           }),
         (state) => state,
@@ -3684,7 +4970,7 @@ testBrowser(
             document: { querySelector: (selector: string) => { click: () => void } | null };
           }
         ).document
-          .querySelector('button[aria-label="Download PNG"]')
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
           ?.click(),
       );
       const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -3723,7 +5009,11 @@ testBrowser(
     await openReadingHarness(async (page) => {
       await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
       await page.getByRole("button", { name: "Select Live board" }).click();
-      const download = page.locator('button[aria-label="Download PNG"]');
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      const download = page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]');
       await until(
         () =>
           page.evaluate(() => {
@@ -3732,7 +5022,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the live-only frame preview and snapshot become ready",
@@ -3891,7 +5185,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "the published preview and snapshot become ready again",
@@ -3921,7 +5219,13 @@ testBrowser(
   async () => {
     await openReadingHarness(async (page) => {
       await page.getByRole("button", { name: "Select Board" }).click();
-      await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+      await page
+        .locator('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+        .waitFor({ timeout: 10_000 });
       const eventsWhileLoading = await until(
         () =>
           page.evaluate(
@@ -3943,7 +5247,14 @@ testBrowser(
           }
         ).document;
         const attributes = (label: string) =>
-          doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+          doc
+            .querySelector(
+              (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                'button[aria-label="' +
+                label +
+                '"]',
+            )
+            ?.getAttribute("aria-disabled") ?? null;
         return {
           interact: attributes("Interact here"),
           play: attributes("Play from here"),
@@ -3974,7 +5285,14 @@ testBrowser(
               }
             ).document;
             const attributes = (label: string) =>
-              doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+              doc
+                .querySelector(
+                  (label === "Download PNG" ? 'section[aria-label="Properties"] ' : "") +
+                    'button[aria-label="' +
+                    label +
+                    '"]',
+                )
+                ?.getAttribute("aria-disabled") ?? null;
             return {
               interact: attributes("Interact here"),
               play: attributes("Play from here"),
@@ -4006,6 +5324,10 @@ testBrowser(
         "an inactive loaded card requests no snapshot",
       );
       await page.getByRole("button", { name: "Select Mixed board" }).click();
+      await page
+        .getByRole("toolbar", { name: "Properties" })
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
       await until(
         eventsOf,
         (events) => events.includes("snapshot:complete"),
@@ -4019,7 +5341,11 @@ testBrowser(
                 document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
               }
             ).document;
-            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+            return (
+              doc
+                .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+                ?.getAttribute("aria-disabled") !== "true"
+            );
           }),
         (ready) => ready,
         "Download enables for the already loaded mixed card",
@@ -4034,6 +5360,10 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
       page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
     await until(eventsOf, (events) => events.includes("loaded:frame-2"), "the mixed HTML card loads");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await until(
       () =>
         page.evaluate(() => {
@@ -4042,7 +5372,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
               document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
             }
           ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          return (
+            doc
+              .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+              ?.getAttribute("aria-disabled") !== "true"
+          );
         }),
       (ready) => ready,
       "Download becomes ready",
@@ -4053,7 +5387,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
     await page.evaluate(() =>
       (globalThis as unknown as { __readingApi: { holdNextPick: () => void } }).__readingApi.holdNextPick(),
     );
-    await page.locator('button[aria-label="Download PNG"]').click();
+    await page.locator('section[aria-label="Properties"] button[aria-label="Download PNG"]').click();
     await until(
       () =>
         page.evaluate(() =>
@@ -4093,7 +5427,11 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
           document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
         }
       ).document;
-      return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+      return (
+        doc
+          .querySelector('section[aria-label="Properties"] button[aria-label="Download PNG"]')
+          ?.getAttribute("aria-disabled") !== "true"
+      );
     });
     assert.equal(ready, true, "Download stays enabled after the unrelated load");
   }, "?mixed=1");
@@ -4101,6 +5439,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
 
 testBrowser("copy link confirmation stays with the artboard it copied", async () => {
   await openReadingHarness(async (page) => {
+    await page.setViewportSize({ width: 1900, height: 900 });
     await page.evaluate(() => {
       const host = globalThis as unknown as {
         __copies: { text: string; resolve: () => void; reject: () => void }[];
@@ -4117,7 +5456,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
         },
       });
     });
-    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const inspector = page.locator("section[aria-label='Properties']");
     const titleOf = () =>
       page.evaluate(() => {
         const doc = (
@@ -4125,7 +5464,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
             document: { querySelector: (q: string) => { textContent?: string | null } | null };
           }
         ).document;
-        return doc.querySelector("aside[aria-label='Artboard inspector'] h2")?.textContent ?? "";
+        return doc.querySelector("section[aria-label='Properties'] h2")?.textContent ?? "";
       });
     const statuses = () =>
       page.evaluate(() => {
@@ -4150,11 +5489,13 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       );
 
     await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 1, "the first link copy is requested");
     await resolveCopy(0);
     await until(
@@ -4169,9 +5510,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "switching artboards clears the previous confirmation",
     );
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 2, "the second link copy starts");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
     await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
@@ -4182,9 +5521,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard completion from the other artboard shows nothing",
     );
-    await page
-      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
-      .click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
     await page.getByRole("button", { name: "Select Unrelated board" }).click();
     await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
@@ -4195,7 +5532,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard failure from the other artboard shows nothing",
     );
-  }, "?mixed=1");
+  }, "?mixed=1&css=1");
 });
 
 testBrowser("a typed Design draft survives a real pin click", async () => {
@@ -4361,7 +5698,7 @@ testBrowser("a typed Design draft blocks page navigation with a visible reason",
   }, "?commenter=1");
 });
 
-testBrowser("the reading viewport stays still while the inspector opens and closes", async () => {
+testBrowser("the reading viewport stays still while Properties opens and closes", async () => {
   await openReadingHarness(async (page) => {
     const readTransform = () =>
       page.evaluate(() => {
@@ -4387,26 +5724,22 @@ testBrowser("the reading viewport stays still while the inspector opens and clos
     const stageBefore = await readStageBox();
     assert.notEqual(stageBefore, null);
     await page.getByRole("button", { name: "Select Board" }).click();
-    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const inspector = page.locator("section[aria-label='Properties']");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(await inspector.count(), 0, "selecting an artboard leaves Properties closed");
+    await page
+      .getByRole("toolbar", { name: "Properties" })
+      .getByRole("button", { name: "Properties", exact: true })
+      .click();
     await inspector.waitFor({ timeout: 10_000 });
-    await until(
-      () => readStageBox(),
-      (box) => box !== null && stageBefore !== null && box.width <= stageBefore.width - 300,
-      "the inspector panel shrinks the production stage",
-    );
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(await readTransform(), before, "opening the inspector keeps the frozen viewport transform");
-    assert.notDeepEqual(await readStageBox(), stageBefore, "the stage bounds actually change while opening");
-    await page.locator("aside[aria-label='Artboard inspector'] button[aria-label='Close']").click();
+    assert.equal(await readTransform(), before, "opening Properties keeps the viewport transform");
+    assert.deepEqual(await readStageBox(), stageBefore, "Properties floats over the stage and never resizes it");
+    await page.locator("section[aria-label='Properties'] button[aria-label='Close']").click();
     await inspector.waitFor({ state: "detached", timeout: 10_000 });
-    await until(
-      () => readStageBox(),
-      (box) => box !== null && stageBefore !== null && Math.abs(box.width - stageBefore.width) <= 1,
-      "closing the panel restores the production stage width",
-    );
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(await readTransform(), before, "closing the inspector keeps the frozen viewport transform");
-    assert.deepEqual(await readStageBox(), stageBefore, "closing the inspector changes the stage bounds back");
+    assert.equal(await readTransform(), before, "closing Properties keeps the viewport transform");
+    assert.deepEqual(await readStageBox(), stageBefore, "closing Properties leaves the stage bounds alone");
   }, "?css=1");
 });
 
@@ -4701,6 +6034,817 @@ testBrowser("Design pins follow the theme while Deck keeps its original pin colo
   });
 });
 
+testBrowser(
+  "inspector appearance rows stay inside the panel with aligned pairs at 320, 390 and 200% text",
+  async () => {
+    const scenarios = [
+      { name: "320 px", width: 320, textScale: false },
+      { name: "390 px", width: 390, textScale: false },
+      { name: "200% text", width: 390, textScale: true },
+    ] as const;
+    for (const scenario of scenarios) {
+      await openInspectorPanelHarness(
+        async (page) => {
+          await selectInspectorElement(page);
+          await openAllAppearanceRows(page);
+          if (scenario.textScale) {
+            await evaluateScript<void>(
+              page,
+              String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              if (panel === null) throw new Error("Properties panel is missing");
+              const elements = Array.from(panel.querySelectorAll("*")).filter((element) => element instanceof HTMLElement);
+              const sizes = elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+              elements.forEach((element, index) => {
+                const size = sizes[index] ?? 0;
+                if (Number.isFinite(size) && size > 0) element.style.fontSize = (size * 2) + "px";
+              });
+            })()`,
+            );
+          }
+          const layout = await panelLayoutOf(page);
+          assert.ok(
+            layout.bodyScrollWidth <= layout.bodyClientWidth + 1,
+            `${scenario.name}: body scrolls horizontally ${layout.bodyScrollWidth} > ${layout.bodyClientWidth}`,
+          );
+          assert.deepEqual(layout.outOfBounds, [], `${scenario.name}: nothing leaves the panel`);
+          assert.deepEqual(layout.overlaps, [], `${scenario.name}: no text overlaps`);
+          assert.deepEqual(layout.cutInputs, [], `${scenario.name}: no input text is cut`);
+          assert.ok(
+            layout.firstSectionTop - layout.headerBottom >= 12,
+            `${scenario.name}: header gap is ${layout.firstSectionTop - layout.headerBottom}`,
+          );
+          for (const [name, row] of [
+            ["Border", layout.border],
+            ["Radius", layout.radius],
+            ["Shadow", layout.shadow],
+          ] as const) {
+            assert.ok(row !== null, `${scenario.name}: ${name} row exists`);
+            assert.ok(
+              Math.abs(row.width - layout.gridWidth) <= 1,
+              `${scenario.name}: ${name} takes the full grid width (${row.width} vs ${layout.gridWidth})`,
+            );
+            assert.ok(
+              row.innerWidth !== null && Math.abs(row.innerWidth - row.width) <= 1,
+              `${scenario.name}: ${name} expanded fields take the full row width`,
+            );
+            assert.ok(
+              row.innerLeft !== null &&
+                row.innerRight !== null &&
+                row.innerLeft >= row.left - 1 &&
+                row.innerRight <= row.right + 1,
+              `${scenario.name}: ${name} expanded fields stay inside its row`,
+            );
+            assert.ok(
+              row.firstTop !== null && row.secondTop !== null && Math.abs(row.firstTop - row.secondTop) <= 0.5,
+              `${scenario.name}: ${name} expanded fields share a top`,
+            );
+            assert.ok(
+              row.firstLeft !== null && row.secondLeft !== null && row.secondLeft > row.firstLeft,
+              `${scenario.name}: ${name} expanded fields sit in two columns`,
+            );
+          }
+          assert.deepEqual(layout.radius?.cornerLabels, ["Top left", "Top right", "Bottom right", "Bottom left"]);
+          for (const label of layout.radius?.cornerLabelRects ?? []) {
+            assert.ok(
+              label !== null && label.width > 0 && label.height > 0,
+              `${scenario.name}: corner label is visible`,
+            );
+          }
+          assert.ok(
+            layout.pairs.width !== null &&
+              layout.pairs.height !== null &&
+              Math.abs(layout.pairs.width - layout.pairs.height) <= 0.5,
+            `${scenario.name}: W (${layout.pairs.width}) and H (${layout.pairs.height}) fields share a top`,
+          );
+          assert.ok(
+            layout.pairs.top !== null &&
+              layout.pairs.right !== null &&
+              Math.abs(layout.pairs.top - layout.pairs.right) <= 0.5,
+            `${scenario.name}: Top (${layout.pairs.top}) and Right (${layout.pairs.right}) fields share a top`,
+          );
+        },
+        { width: scenario.width, height: 1600 },
+      );
+    }
+  },
+);
+
+const setInspectorRefusal = async (page: HarnessPage, refusal: unknown) => {
+  await page.evaluate(
+    (next) =>
+      (
+        globalThis as unknown as { __inspectorPanelApi: { setRefusal: (value: unknown) => Promise<void> } }
+      ).__inspectorPanelApi.setRefusal(next),
+    refusal,
+  );
+};
+
+const refusalFor = (patch: Record<string, unknown>) => ({
+  frameId: "art-1",
+  nodeId: "0/0/0",
+  targetName: "Button “Book a ride”",
+  property: "opacity",
+  label: "Opacity",
+  savedText: "50%",
+  savedInline: "",
+  reason: "refused",
+  stage: "server",
+  ...patch,
+});
+
+const refusalLayoutOf = (page: HarnessPage, message: string) =>
+  evaluateScript<{
+    readonly count: number;
+    readonly role: string | null;
+    readonly id: string | null;
+    readonly notice: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+    readonly grid: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+    readonly inGrid: boolean;
+    readonly field: {
+      readonly label: string | null;
+      readonly invalid: string | null;
+      readonly describedBy: readonly string[];
+      readonly top: number;
+      readonly bottom: number;
+    } | null;
+    readonly buttons: readonly { readonly name: string; readonly height: number; readonly width: number }[];
+  }>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const boxOf = (element) => {
+        if (element === null) return null;
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      };
+      const message = ${JSON.stringify(message)};
+      const matches = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+        (entry) => entry.textContent === message,
+      );
+      const paragraph = matches[0] ?? null;
+      const notice = paragraph?.parentElement ?? null;
+      const grid = notice?.closest(".inspector-property-grid") ?? panel.querySelector(".inspector-property-grid");
+      const label = "Opacity";
+      const field = panel.querySelector('input[aria-label="' + label + '"]');
+      const buttons = Array.from(panel.querySelectorAll("button"))
+        .filter((button) => ["Try again", "Use saved value"].includes(button.textContent?.trim() ?? ""))
+        .map((button) => ({ name: button.textContent?.trim() ?? "", height: button.getBoundingClientRect().height, width: button.getBoundingClientRect().width }));
+      return {
+        count: matches.length,
+        role: paragraph?.getAttribute("role") ?? null,
+        id: paragraph?.getAttribute("id") ?? null,
+        notice: boxOf(notice),
+        grid: boxOf(grid),
+        inGrid: notice !== null && grid !== null && grid.contains(notice),
+        field: field === null ? null : {
+          label: field.getAttribute("aria-label"),
+          invalid: field.getAttribute("aria-invalid"),
+          describedBy: (field.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+          top: field.getBoundingClientRect().top,
+          bottom: field.getBoundingClientRect().bottom,
+        },
+        buttons,
+      };
+    })()`,
+  );
+
+type InspectorScrollState = {
+  readonly scrollTop: number;
+  readonly bodyTop: number;
+  readonly bodyBottom: number;
+  readonly fieldTop: number;
+  readonly fieldBottom: number;
+  readonly noticeTop: number;
+  readonly noticeBottom: number;
+  readonly buttonBottom: number;
+  readonly active: string | null;
+  readonly pageTop: number;
+  readonly pageLeft: number;
+  readonly htmlTop: number;
+  readonly bodyTopScroll: number;
+  readonly frameTop: number;
+  readonly otherScrolled: readonly string[];
+};
+
+const inspectorScrollStateOf = (page: HarnessPage, message: string) =>
+  evaluateScript<InspectorScrollState>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const body = panel.lastElementChild;
+      if (!(body instanceof HTMLElement)) throw new Error("Properties body is missing");
+      const bodyRect = body.getBoundingClientRect();
+      const field = panel.querySelector('input[aria-label="Opacity"]');
+      if (!(field instanceof HTMLElement)) throw new Error("Opacity field is missing");
+      const fieldRect = field.getBoundingClientRect();
+      const matches = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+        (entry) => entry.textContent === ${JSON.stringify(message)},
+      );
+      const notice = matches[0]?.parentElement ?? null;
+      const noticeRect = notice?.getBoundingClientRect() ?? null;
+      const buttons = Array.from(panel.querySelectorAll("button"))
+        .filter((button) => ["Try again", "Use saved value"].includes(button.textContent?.trim() ?? ""))
+        .map((button) => button.getBoundingClientRect());
+      const scrolling = document.scrollingElement;
+      const otherScrolled = Array.from(document.querySelectorAll("*"))
+        .filter(
+          (element) =>
+            element instanceof HTMLElement &&
+            element !== body &&
+            (element.scrollTop !== 0 || element.scrollLeft !== 0),
+        )
+        .map(
+          (element) =>
+            element.tagName +
+            ":" +
+            (element.getAttribute("aria-label") ?? "") +
+            ":" +
+            element.scrollTop +
+            ":" +
+            element.scrollLeft,
+        );
+      return {
+        scrollTop: body.scrollTop,
+        bodyTop: bodyRect.top,
+        bodyBottom: bodyRect.bottom,
+        fieldTop: fieldRect.top,
+        fieldBottom: fieldRect.bottom,
+        noticeTop: noticeRect?.top ?? 0,
+        noticeBottom: noticeRect?.bottom ?? 0,
+        buttonBottom: buttons.reduce((max, rect) => Math.max(max, rect.bottom), 0),
+        active: document.activeElement?.getAttribute("aria-label") ?? null,
+        pageTop: scrolling?.scrollTop ?? 0,
+        pageLeft: scrolling?.scrollLeft ?? 0,
+        htmlTop: document.documentElement.scrollTop,
+        bodyTopScroll: document.body.scrollTop,
+        frameTop: document.querySelector("[data-artifact-frame]")?.scrollTop ?? 0,
+        otherScrolled,
+      };
+    })()`,
+  );
+
+const placeOpacityAtBottom = async (page: HarnessPage) => {
+  await evaluateScript<void>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const body = panel.lastElementChild;
+      if (!(body instanceof HTMLElement)) throw new Error("Properties body is missing");
+      const field = panel.querySelector('input[aria-label="Opacity"]');
+      if (!(field instanceof HTMLElement)) throw new Error("Opacity field is missing");
+      const bodyRect = body.getBoundingClientRect();
+      const fieldRect = field.getBoundingClientRect();
+      body.scrollTop = Math.max(0, body.scrollTop + fieldRect.bottom - bodyRect.bottom + 10);
+      field.focus({ preventScroll: true });
+    })()`,
+  );
+  await evaluateScript<void>(
+    page,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))",
+  );
+};
+
+testBrowser(
+  "a refused save sits under its field, names border and shadow colors for assistive technology, and returns focus",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      await selectInspectorElement(page);
+      await openAllAppearanceRows(page);
+      const names = await evaluateScript<readonly string[]>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] [aria-label]"))
+          .map((element) => element.getAttribute("aria-label"))`,
+      );
+      for (const label of [
+        "Border color",
+        "Border color hex",
+        "Border color alpha",
+        "Shadow color",
+        "Shadow color hex",
+        "Shadow color alpha",
+      ]) {
+        assert.equal(names.includes(label), true, `${label} is named for assistive technology`);
+      }
+      const visibleColorLabels = await evaluateScript<number>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] [data-inspector-row] > div:first-child > span:first-child"))
+          .filter((label) => label.textContent?.trim() === "Color").length`,
+      );
+      assert.ok(visibleColorLabels >= 3, "the visible label stays Color on text, border and shadow");
+
+      await page.locator('input[aria-label="Opacity"]').focus();
+      const message = "Opacity was not saved. The saved value is 50%.";
+      await setInspectorRefusal(page, refusalFor({}));
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      const state = await refusalLayoutOf(page, message);
+      assert.equal(state.count, 1, "the message is announced once");
+      assert.equal(state.role, "status");
+      assert.ok(state.id !== null && state.id !== "");
+      assert.equal(state.field?.label, "Opacity");
+      assert.equal(state.field?.invalid, "true");
+      assert.equal(state.field?.describedBy.includes(state.id), true, "the field points at the message");
+      assert.ok(state.notice !== null && state.grid !== null);
+      assert.ok(Math.abs(state.notice.left - state.grid.left) <= 1, "the notice starts at the grid edge");
+      assert.ok(Math.abs(state.notice.width - state.grid.width) <= 1, "the notice takes the full grid width");
+      assert.ok(state.notice.top >= (state.field?.bottom ?? 0) - 1, "the notice is under the field");
+      assert.ok(state.notice.top - (state.field?.bottom ?? 0) <= 80, "the notice is directly under the field");
+      for (const name of ["Try again", "Use saved value"]) {
+        const button = state.buttons.find((entry) => entry.name === name);
+        assert.ok(button !== undefined, `${name} is present`);
+        assert.ok(Math.abs(button.height - 44) <= 0.5, `${name} is 44 px high in the bottom sheet`);
+      }
+      assert.equal(
+        await evaluateScript<string | null>(page, `document.activeElement?.getAttribute("aria-label") ?? null`),
+        "Opacity",
+        "focus does not move when the message appears",
+      );
+
+      await page.getByRole("button", { name: "Use saved value" }).click();
+      await until(
+        () =>
+          evaluateScript<{ readonly message: string; readonly active: string | null }>(
+            page,
+            String.raw`({
+              message: document.querySelector("section[aria-label='Properties'] p[role='status']")?.textContent ?? "",
+              active: document.activeElement?.getAttribute("aria-label") ?? null,
+            })`,
+          ),
+        (next) => !next.message.includes("Opacity was not saved") && next.active === "Opacity",
+        "Use saved value clears the message and focuses the field",
+      );
+
+      await page.locator('input[aria-label="Fill hex"]').focus();
+      const fillMessage = "Fill was not saved. The saved value is #ff0000.";
+      await setInspectorRefusal(
+        page,
+        refusalFor({ property: "fill", label: "Fill", savedText: "#ff0000", attempted: "#00ff00" }),
+      );
+      await page.getByText(fillMessage).waitFor({ timeout: 10_000 });
+      const fillState = await refusalLayoutOf(page, fillMessage);
+      assert.equal(fillState.count, 1);
+      assert.ok(fillState.id !== null && fillState.id !== "");
+      assert.equal(fillState.field?.label, "Opacity");
+      const fillHex = await evaluateScript<{
+        readonly invalid: string | null;
+        readonly describedBy: readonly string[];
+      }>(
+        page,
+        String.raw`(() => {
+          const field = document.querySelector('section[aria-label="Properties"] input[aria-label="Fill hex"]');
+          return {
+            invalid: field?.getAttribute("aria-invalid") ?? null,
+            describedBy: (field?.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+          };
+        })()`,
+      );
+      assert.equal(fillHex.invalid, "true");
+      const fillMessageId = await evaluateScript<string | null>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] p[role='status']"))
+          .find((entry) => entry.textContent === "Fill was not saved. The saved value is #ff0000.")?.getAttribute("id") ?? null`,
+      );
+      assert.ok(fillMessageId !== null && fillHex.describedBy.includes(fillMessageId));
+      await page.getByRole("button", { name: "Try again" }).click();
+      await until(
+        () =>
+          evaluateScript<{ readonly present: boolean; readonly active: string | null }>(
+            page,
+            String.raw`({
+              present: Array.from(document.querySelectorAll("section[aria-label='Properties'] p[role='status']"))
+                .some((entry) => entry.textContent === "Fill was not saved. The saved value is #ff0000."),
+              active: document.activeElement?.getAttribute("aria-label") ?? null,
+            })`,
+          ),
+        (next) => !next.present && next.active === "Fill hex",
+        "a successful Try again clears the message and focuses the field",
+      );
+      const actions = await evaluateScript<{ readonly retry: number; readonly saved: number }>(
+        page,
+        `globalThis.__inspectorPanelApi.actions()`,
+      );
+      assert.equal(actions.retry, 1);
+      assert.equal(actions.saved, 1);
+    });
+  },
+);
+
+testBrowser(
+  "a refusal inside an expanded compound row sits under the failed field and a collapsed one under its row",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      await selectInspectorElement(page);
+      const message = "Border was not saved. The saved value is 3px solid #112233.";
+      const refusal = refusalFor({
+        property: "border",
+        label: "Border",
+        savedText: "3px solid #112233",
+        attempted: {
+          width: 3,
+          style: "solid",
+          color: { hex: "#445566", alpha: 100 },
+          sides: ["top", "right", "bottom", "left"],
+        },
+      });
+      await setInspectorRefusal(page, refusal);
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      const collapsed = await refusalLayoutOf(page, message);
+      assert.equal(collapsed.count, 1);
+      assert.ok(collapsed.id !== null && collapsed.id !== "");
+      const collapsedGeometry = await evaluateScript<{
+        readonly noticeTop: number;
+        readonly toggleBottom: number;
+        readonly gridWidth: number;
+        readonly noticeWidth: number;
+      }>(
+        page,
+        String.raw`(() => {
+          const panel = document.querySelector("section[aria-label='Properties']");
+          const paragraph = Array.from(panel.querySelectorAll("p[role='status']")).find(
+            (entry) => entry.textContent === ${JSON.stringify(message)},
+          );
+          const notice = paragraph?.parentElement;
+          const toggle = panel.querySelector('button[aria-label="Border details"]');
+          const grid = panel.querySelector(".inspector-property-grid");
+          return {
+            noticeTop: notice?.getBoundingClientRect().top ?? 0,
+            toggleBottom: toggle?.getBoundingClientRect().bottom ?? 0,
+            gridWidth: grid?.getBoundingClientRect().width ?? 0,
+            noticeWidth: notice?.getBoundingClientRect().width ?? 0,
+          };
+        })()`,
+      );
+      assert.ok(collapsedGeometry.noticeTop >= collapsedGeometry.toggleBottom - 1);
+      assert.ok(Math.abs(collapsedGeometry.noticeWidth - collapsedGeometry.gridWidth) <= 1);
+
+      await page.getByRole("button", { name: "Border details" }).click();
+      await page.locator('input[aria-label="Border color hex"]').waitFor({ timeout: 10_000 });
+      const expanded = await evaluateScript<{
+        readonly messageCount: number;
+        readonly noticeTop: number;
+        readonly colorBottom: number;
+        readonly widthTop: number;
+        readonly colorInvalid: string | null;
+        readonly colorDescribedBy: readonly string[];
+        readonly messageId: string | null;
+      }>(
+        page,
+        String.raw`(() => {
+          const panel = document.querySelector("section[aria-label='Properties']");
+          const paragraphs = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+            (entry) => entry.textContent === ${JSON.stringify(message)},
+          );
+          const paragraph = paragraphs[0] ?? null;
+          const notice = paragraph?.parentElement ?? null;
+          const color = panel.querySelector('input[aria-label="Border color hex"]');
+          const width = panel.querySelector('input[aria-label="Width"]');
+          return {
+            messageCount: paragraphs.length,
+            noticeTop: notice?.getBoundingClientRect().top ?? 0,
+            colorBottom: color?.getBoundingClientRect().bottom ?? 0,
+            widthTop: width?.getBoundingClientRect().top ?? 0,
+            colorInvalid: color?.getAttribute("aria-invalid") ?? null,
+            colorDescribedBy: (color?.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+            messageId: paragraph?.getAttribute("id") ?? null,
+          };
+        })()`,
+      );
+      assert.equal(expanded.messageCount, 1, "expanding the row does not repeat the message");
+      assert.ok(expanded.noticeTop >= expanded.colorBottom - 1, "the notice is under the border color field");
+      assert.ok(expanded.noticeTop < expanded.widthTop, "the notice comes before the next border field");
+      assert.equal(expanded.colorInvalid, "true");
+      assert.ok(expanded.messageId !== null && expanded.colorDescribedBy.includes(expanded.messageId));
+    });
+  },
+);
+
+testBrowser("a refused save notice and its 44 px buttons fit at 320, 390 and 200% text", async () => {
+  const scenarios = [
+    { name: "320 px", width: 320, textScale: false },
+    { name: "390 px", width: 390, textScale: false },
+    { name: "200% text", width: 390, textScale: true },
+  ] as const;
+  for (const scenario of scenarios) {
+    await openInspectorPanelHarness(
+      async (page) => {
+        await selectInspectorElement(page);
+        await openAllAppearanceRows(page);
+        if (scenario.textScale) {
+          await evaluateScript<void>(
+            page,
+            String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              if (panel === null) throw new Error("Properties panel is missing");
+              const elements = Array.from(panel.querySelectorAll("*")).filter((element) => element instanceof HTMLElement);
+              const sizes = elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+              elements.forEach((element, index) => {
+                const size = sizes[index] ?? 0;
+                if (Number.isFinite(size) && size > 0) element.style.fontSize = (size * 2) + "px";
+              });
+            })()`,
+          );
+        }
+        for (const refusal of [
+          refusalFor({}),
+          refusalFor({ property: "fill", label: "Fill", savedText: "#ff0000", attempted: "#00ff00" }),
+          refusalFor({ property: "text-align", label: "Align", savedText: "left", attempted: "right" }),
+          refusalFor({ property: "text", label: "Content", savedText: "Book a ride", attempted: "Book a tour" }),
+          refusalFor({
+            property: "border",
+            label: "Border",
+            savedText: "3px solid #112233",
+            attempted: {
+              width: 3,
+              style: "solid",
+              color: { hex: "#445566", alpha: 100 },
+              sides: ["top", "right", "bottom", "left"],
+            },
+          }),
+          refusalFor({
+            property: "radius",
+            label: "Radius",
+            savedText: "4px 8px 4px 4px",
+            attempted: { topLeft: 9, topRight: 8, bottomRight: 4, bottomLeft: 4 },
+          }),
+          refusalFor({
+            property: "shadow",
+            label: "Shadow",
+            savedText: "0px 4px 12px #000000",
+            attempted: { color: { hex: "#000000", alpha: 100 }, x: 1, y: 4, blur: 12 },
+          }),
+        ]) {
+          await setInspectorRefusal(page, refusal);
+          const message = `${String(refusal.label)} was not saved. The saved value is ${String(refusal.savedText)}.`;
+          await page.getByText(message).waitFor({ timeout: 10_000 });
+          const layout = await panelLayoutOf(page);
+          assert.ok(
+            layout.bodyScrollWidth <= layout.bodyClientWidth + 1,
+            `${scenario.name}/${String(refusal.label)}: body scrolls horizontally`,
+          );
+          assert.deepEqual(
+            layout.outOfBounds,
+            [],
+            `${scenario.name}/${String(refusal.label)}: nothing leaves the panel`,
+          );
+          assert.deepEqual(layout.overlaps, [], `${scenario.name}/${String(refusal.label)}: no text overlaps`);
+          assert.deepEqual(layout.cutInputs, [], `${scenario.name}/${String(refusal.label)}: no input text is cut`);
+          const notice = await refusalLayoutOf(page, message);
+          assert.equal(notice.count, 1, `${scenario.name}/${String(refusal.label)}: announced once`);
+          assert.ok(notice.notice !== null && notice.grid !== null);
+          if (refusal.property !== "text")
+            assert.equal(notice.inGrid, true, `${scenario.name}/${String(refusal.label)}: notice sits inside the grid`);
+          assert.ok(
+            Math.abs(notice.notice.width - notice.grid.width) <= 1,
+            `${scenario.name}/${String(refusal.label)}: notice takes the full grid width`,
+          );
+          for (const name of ["Try again", "Use saved value"]) {
+            const button = notice.buttons.find((entry) => entry.name === name);
+            assert.ok(button !== undefined, `${scenario.name}/${String(refusal.label)}: ${name} is present`);
+            assert.ok(
+              Math.abs(button.height - 44) <= 0.5,
+              `${scenario.name}/${String(refusal.label)}: ${name} is 44 px high (${button.height})`,
+            );
+          }
+        }
+      },
+      { width: scenario.width, height: 1600 },
+    );
+  }
+});
+
+testBrowser(
+  "a refused save scrolls only the Properties scroll area to show the field and whole message on desktop and in the bottom sheet",
+  async () => {
+    const scenarios = [
+      { name: "desktop", viewport: { width: 1280, height: 700 } },
+      { name: "bottom sheet", viewport: { width: 390, height: 700 } },
+    ] as const;
+    for (const scenario of scenarios) {
+      await openInspectorPanelHarness(async (page) => {
+        await selectInspectorElement(page);
+        await placeOpacityAtBottom(page);
+        const message = "Opacity was not saved. The saved value is 50%.";
+        const before = await inspectorScrollStateOf(page, message);
+        assert.equal(before.active, "Opacity");
+        await setInspectorRefusal(page, refusalFor({}));
+        await page.getByText(message).waitFor({ timeout: 10_000 });
+        let previous = await inspectorScrollStateOf(page, message);
+        const after = await until(
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const next = await inspectorScrollStateOf(page, message);
+            const stable = next.scrollTop === previous.scrollTop;
+            previous = next;
+            return { state: next, stable };
+          },
+          (value) =>
+            value.stable &&
+            value.state.scrollTop > before.scrollTop &&
+            value.state.noticeBottom <= value.state.bodyBottom + 0.5,
+          `${scenario.name}: the refusal scrolls into view`,
+        ).then((value) => value.state);
+        assert.ok(
+          after.noticeBottom <= after.bodyBottom + 0.5,
+          `${scenario.name}: the whole notice is visible (${after.noticeBottom} vs ${after.bodyBottom})`,
+        );
+        assert.ok(
+          after.noticeBottom >= after.bodyBottom - 2,
+          `${scenario.name}: the panel scrolls only the least distance (${after.noticeBottom} vs ${after.bodyBottom})`,
+        );
+        assert.ok(after.fieldTop >= after.bodyTop - 0.5, `${scenario.name}: the field top stays visible`);
+        assert.ok(after.fieldBottom <= after.bodyBottom + 0.5, `${scenario.name}: the field bottom stays visible`);
+        assert.ok(after.buttonBottom <= after.bodyBottom + 0.5, `${scenario.name}: both buttons are visible`);
+        assert.equal(after.active, "Opacity", `${scenario.name}: focus does not move`);
+        assert.equal(after.pageTop, 0, `${scenario.name}: the page does not scroll`);
+        assert.equal(after.pageLeft, 0);
+        assert.equal(after.htmlTop, 0);
+        assert.equal(after.bodyTopScroll, 0);
+        assert.equal(after.frameTop, 0, `${scenario.name}: the canvas does not scroll`);
+        assert.deepEqual(after.otherScrolled, [], `${scenario.name}: no other scroll container moves`);
+
+        await evaluateScript<void>(
+          page,
+          String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              const body = panel?.lastElementChild;
+              if (body instanceof HTMLElement) body.scrollTop = Math.max(0, body.scrollTop - 60);
+            })()`,
+        );
+        const away = await inspectorScrollStateOf(page, message);
+        assert.ok(away.scrollTop < after.scrollTop, `${scenario.name}: the person can scroll away`);
+        await page.evaluate(() =>
+          (
+            globalThis as unknown as { __inspectorPanelApi: { setText: (text: string) => Promise<void> } }
+          ).__inspectorPanelApi.setText("Book a tour"),
+        );
+        await until(
+          () =>
+            evaluateScript<string>(
+              page,
+              `(() => document.querySelector("section[aria-label='Properties'] h2")?.textContent ?? "")()`,
+            ),
+          (text) => text === "Book a tour",
+          `${scenario.name}: the panel re-renders`,
+        );
+        const stayed = await inspectorScrollStateOf(page, message);
+        assert.equal(
+          stayed.scrollTop,
+          away.scrollTop,
+          `${scenario.name}: the panel does not scroll again after the person scrolls away`,
+        );
+      }, scenario.viewport);
+    }
+  },
+);
+
+testBrowser("a refused save reveal has no animation when reduced motion is set", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await selectInspectorElement(page);
+    await placeOpacityAtBottom(page);
+    const message = "Opacity was not saved. The saved value is 50%.";
+    const before = await inspectorScrollStateOf(page, message);
+    await evaluateScript<void>(
+      page,
+      String.raw`(() => {
+        const state = globalThis;
+        state.__refusalScrollCalls = [];
+        const proto = Element.prototype;
+        state.__originalScrollTo = proto.scrollTo;
+        proto.scrollTo = function (...args) {
+          const options = args[0];
+          if (options !== undefined && typeof options === "object" && options !== null) {
+            state.__refusalScrollCalls.push({
+              behavior: options.behavior ?? null,
+              top: options.top ?? null,
+              className: this.className,
+              tag: this.tagName,
+            });
+          }
+          return state.__originalScrollTo.apply(this, args);
+        };
+      })()`,
+    );
+    await setInspectorRefusal(page, refusalFor({}));
+    await page.getByText(message).waitFor({ timeout: 10_000 });
+    const after = await inspectorScrollStateOf(page, message);
+    const calls = await evaluateScript<
+      readonly {
+        readonly behavior: string | null;
+        readonly top: number | null;
+        readonly className: string;
+        readonly tag: string;
+      }[]
+    >(page, "globalThis.__refusalScrollCalls ?? []");
+    assert.equal(calls.length, 1, "one scroll is requested");
+    assert.equal(calls[0]?.behavior, "instant", "reduced motion scrolls without animation");
+    assert.ok(after.scrollTop > before.scrollTop, "the panel scrolls to the notice");
+    assert.ok(after.noticeBottom <= after.bodyBottom + 0.5, "the whole notice is visible immediately");
+    assert.ok(after.noticeBottom >= after.bodyBottom - 2, "the scroll is the least distance");
+  });
+});
+
+testBrowser("a refusal for another selection leaves the Properties scroll alone", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await selectInspectorElement(page);
+    await placeOpacityAtBottom(page);
+    const message = "Opacity was not saved. The saved value is 50%.";
+    const otherMessage = "Button “Book a ride”: Opacity was not saved. The saved value is 50%.";
+    const before = await inspectorScrollStateOf(page, message);
+    await setInspectorRefusal(page, refusalFor({ nodeId: "0/0/1" }));
+    await page.getByText(otherMessage).waitFor({ timeout: 10_000 });
+    await evaluateScript<void>(
+      page,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))",
+    );
+    const after = await inspectorScrollStateOf(page, otherMessage);
+    assert.equal(after.scrollTop, before.scrollTop, "no scroll when the failed field belongs to another selection");
+    assert.equal(after.active, "Opacity", "focus does not move");
+    assert.equal(after.pageTop, 0);
+    assert.equal(after.frameTop, 0);
+  });
+});
+
+testBrowser(
+  "a changed element reading updates the header and status without a new selection announcement",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      assert.equal(await page.getByRole("switch", { name: "Lock artboard" }).count(), 1);
+      await selectInspectorElement(page);
+      const status = () =>
+        evaluateScript<string>(
+          page,
+          `document.querySelector('section[aria-label="Properties"] p[role="status"].sr-only')?.textContent ?? ""`,
+        );
+      await until(status, (text) => text === "Button “Book a ride”", "the first reading announces");
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __inspectorPanelApi: { setText: (text: string) => Promise<void> } }
+        ).__inspectorPanelApi.setText("Book a tour"),
+      );
+      const after = await evaluateScript<{ readonly heading: string; readonly status: string }>(
+        page,
+        `(() => ({
+        heading: document.querySelector('section[aria-label="Properties"] h2')?.textContent ?? "",
+        status: document.querySelector('section[aria-label="Properties"] p[role="status"].sr-only')?.textContent ?? "",
+      }))()`,
+      );
+      assert.equal(after.heading, "Book a tour");
+      assert.equal(after.status, "Button “Book a tour”");
+    });
+  },
+);
+
+testBrowser("changing another border part writes the resolved width and never names a tag", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await selectInspectorElement(page);
+    await page.getByText("3px solid #112233").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Border details" }).click();
+    await page.getByRole("combobox", { name: "Style" }).click();
+    await page.getByRole("option", { name: "dashed" }).click();
+    const patches = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __inspectorPanelApi: {
+            patches: () => {
+              readonly target: { readonly name: string };
+              readonly ops: readonly {
+                readonly kind: string;
+                readonly name?: string;
+                readonly value?: string | null;
+              }[];
+            }[];
+          };
+        }
+      ).__inspectorPanelApi.patches(),
+    );
+    const last = patches.at(-1);
+    assert.ok(last !== undefined, "the border edit reached the interior session");
+    assert.equal(last.target.name, "Button “Book a ride” in Trail landing");
+    assert.deepEqual(
+      last.ops.filter((op) => op.kind === "inline-style"),
+      [
+        { kind: "inline-style", name: "border-width", value: "3px" },
+        { kind: "inline-style", name: "border-style", value: "dashed" },
+        { kind: "inline-style", name: "border-color", value: "#112233" },
+      ],
+    );
+  });
+});
+
 testBrowser("a non-Design card keeps its previous iframe while uncached replacement content loads", async () => {
   await openCardHarness(async (page) => {
     await until(
@@ -4788,3 +6932,559 @@ testBrowser("a non-Design card keeps its previous iframe while uncached replacem
     );
   });
 });
+
+type InspectMode = "reader" | "commenter" | "oldVersion" | "lockedEditor" | "editor";
+
+type InspectLayout = "N1" | "N2" | "N3" | "N3a" | "N4" | "N5" | "N6" | "N7";
+
+type InspectState = {
+  readonly selected: readonly string[];
+  readonly artboardSelected: string | null;
+  readonly activeFrame: string | null;
+  readonly locked: boolean;
+  readonly updates: number;
+  readonly commits: number;
+  readonly edits: number;
+  readonly lockedAttempts: number;
+  readonly pans: number;
+  readonly current: number;
+  readonly selects: readonly string[];
+};
+
+type InspectControl = { readonly label: string; readonly disabled: boolean };
+
+type InspectPanel = {
+  readonly sections: readonly string[];
+  readonly text: string;
+  readonly inputs: readonly InspectControl[];
+  readonly switches: readonly InspectControl[];
+  readonly comboboxes: readonly InspectControl[];
+  readonly buttons: readonly InspectControl[];
+};
+
+const inspectState = (page: HarnessPage) =>
+  page.evaluate(() =>
+    (globalThis as unknown as { __inspectHarness: { state: () => InspectState } }).__inspectHarness.state(),
+  );
+
+const inspectCall = (page: HarnessPage, method: string, ...args: unknown[]) =>
+  page.evaluate(
+    (input: { readonly method: string; readonly args: readonly unknown[] }) => {
+      const api = (globalThis as unknown as { __inspectHarness: Record<string, (...values: unknown[]) => unknown> })
+        .__inspectHarness;
+      api[input.method]?.(...input.args);
+    },
+    { method, args },
+  );
+
+const inspectPanel = (page: HarnessPage) =>
+  page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (query: string) => {
+            readonly textContent: string | null;
+            querySelectorAll: (query: string) => ArrayLike<{
+              getAttribute: (name: string) => string | null;
+              hasAttribute: (name: string) => boolean;
+              textContent: string | null;
+            }>;
+          } | null;
+        };
+      }
+    ).document;
+    const panel = doc.querySelector("[data-artifact-floating-panel]");
+    if (panel === null) throw new Error("missing panel");
+    const disabledOf = (node: {
+      hasAttribute: (name: string) => boolean;
+      getAttribute: (name: string) => string | null;
+    }) => node.hasAttribute("disabled") || node.getAttribute("aria-disabled") === "true";
+    const controls = (query: string) =>
+      Array.from(panel.querySelectorAll(query)).map((node) => ({
+        label: node.getAttribute("aria-label") ?? (node.textContent ?? "").trim(),
+        disabled: disabledOf(node),
+      }));
+    return {
+      sections: Array.from(panel.querySelectorAll("[data-inspector-section]")).map(
+        (node) => node.getAttribute("data-inspector-section") ?? "",
+      ),
+      text: panel.textContent ?? "",
+      inputs: controls("input, textarea, select"),
+      switches: controls('[role="switch"]'),
+      comboboxes: controls('[role="combobox"]'),
+      buttons: controls("button"),
+    };
+  });
+
+const inspectBox = (page: HarnessPage, selector: string) =>
+  page.evaluate((query: string) => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (
+            q: string,
+          ) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null;
+        };
+      }
+    ).document;
+    const element = doc.querySelector(query);
+    if (element === null) throw new Error("missing " + query);
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  }, selector);
+
+const inspectClickFrame = async (page: HarnessPage) => {
+  const box = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+  await page.mouse.click(box.left + box.width - 20, box.top + box.height - 20);
+};
+
+const inspectClickNode = async (page: HarnessPage, id: string, options: { readonly shift?: boolean } = {}) => {
+  const box = await inspectBox(page, `[data-node-id="${id}"]`);
+  if (options.shift === true) await page.keyboard.down("Shift");
+  await page.mouse.click(box.left + box.width / 2, box.top + box.height / 2);
+  if (options.shift === true) await page.keyboard.up("Shift");
+};
+
+const inspectDrag = async (page: HarnessPage, x: number, y: number) => {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 12);
+  await page.mouse.up();
+};
+
+const inspectLayerRow = async (page: HarnessPage, label: string) => {
+  await page.evaluate((text: string) => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelectorAll: (query: string) => ArrayLike<{
+            textContent: string | null;
+            click: () => void;
+          }>;
+        };
+      }
+    ).document;
+    const rows = Array.from(doc.querySelectorAll('[aria-label="Artboard layers"] [role="button"]'));
+    const row = rows.find((node) => (node.textContent ?? "").trim() === text);
+    if (row === undefined) throw new Error("missing layer row " + text);
+    row.click();
+  }, label);
+};
+
+const INSPECT_LAYOUTS: readonly {
+  readonly layout: InspectLayout;
+  readonly selection: readonly string[];
+  readonly targets: readonly string[];
+  readonly sections: readonly string[];
+  readonly keyInput?: string;
+}[] = [
+  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"] },
+  {
+    layout: "N2",
+    selection: ["rect-1"],
+    targets: ["rect-1"],
+    sections: ["position", "appearance"],
+    keyInput: "Radius",
+  },
+  {
+    layout: "N3",
+    selection: ["text-1"],
+    targets: ["text-1"],
+    sections: ["content", "typography", "position"],
+    keyInput: "Content",
+  },
+  {
+    layout: "N3a",
+    selection: ["note-1"],
+    targets: ["note-1"],
+    sections: ["content", "typography", "annotation", "position"],
+    keyInput: "Content",
+  },
+  {
+    layout: "N4",
+    selection: ["image-1"],
+    targets: ["image-1"],
+    sections: ["image", "position"],
+  },
+  {
+    layout: "N5",
+    selection: ["path-1"],
+    targets: ["path-1"],
+    sections: ["stroke", "position"],
+    keyInput: "Stroke width",
+  },
+  {
+    layout: "N6",
+    selection: ["rect-1", "rect-2"],
+    targets: ["rect-1", "rect-2"],
+    sections: ["appearance"],
+    keyInput: "Radius",
+  },
+  {
+    layout: "N7",
+    selection: ["rect-1", "text-1"],
+    targets: ["rect-1", "text-1"],
+    sections: ["summary"],
+  },
+];
+
+const selectInspectLayout = async (page: HarnessPage, row: (typeof INSPECT_LAYOUTS)[number]) => {
+  await inspectClickFrame(page);
+  for (const [index, id] of row.targets.entries()) await inspectClickNode(page, id, { shift: index > 0 });
+};
+
+const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[number], panel: InspectPanel) => {
+  const label = `${mode}/${row.layout}`;
+  const readOnlyMode = mode === "reader" || mode === "commenter";
+  const oldVersionMode = mode === "oldVersion";
+  const sections = row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange"));
+  assert.deepEqual(panel.sections, sections, `${label} sections`);
+  for (const action of ["Bring to front", "Send to back", "Delete", "Copy link", "Play"])
+    assert.equal(
+      panel.buttons.some((button) => button.label === action),
+      false,
+      `${label} leaves ${action} to the bar and the header`,
+    );
+  if (readOnlyMode) {
+    assert.equal(panel.text.includes("Arrange"), false, `${label} has no Arrange section`);
+    assert.equal(panel.text.includes("You’re viewing an old version."), false, `${label} has no old version notice`);
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    assert.equal(panel.switches.length, 0, `${label} has no switch`);
+    assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
+    if (row.layout === "N1") assert.match(panel.text, /Frame · Page 1/, `${label} keeps the page name`);
+    return;
+  }
+  if (oldVersionMode) {
+    assert.equal(panel.text.includes("You’re viewing an old version."), true, `${label} keeps the reason`);
+    assert.equal(panel.text.includes("Go to current version"), true, `${label} keeps Go to current version`);
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    assert.equal(panel.switches.length, 0, `${label} has no switch`);
+    assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
+    if (row.layout === "N1") {
+      assert.equal(panel.text.includes("Arrange"), true, `${label} keeps Arrange`);
+      assert.equal(panel.text.includes("Page 1"), true, `${label} shows the page value`);
+      assert.equal(panel.text.includes("Lock artboard"), true, `${label} shows Lock artboard`);
+      assert.equal(panel.text.includes("Not locked"), true, `${label} shows the lock value`);
+    }
+    return;
+  }
+  if (mode === "lockedEditor") {
+    assert.equal(panel.text.includes("This artboard is locked."), true, `${label} keeps the locked notice`);
+    assert.equal(
+      panel.buttons.some((button) => button.label === "Unlock artboard"),
+      true,
+      `${label} keeps Unlock`,
+    );
+  } else {
+    assert.equal(panel.text.includes("This artboard is locked."), false, `${label} has no locked notice`);
+    assert.equal(
+      panel.buttons.some((button) => button.label === "Unlock artboard"),
+      false,
+      `${label} has no Unlock`,
+    );
+  }
+  if (row.layout === "N1") {
+    const page = panel.comboboxes.find((entry) => entry.label === "Page");
+    assert.ok(page !== undefined, `${label} has the Page select`);
+    assert.equal(page.disabled, mode === "lockedEditor", `${label} Page disabled state`);
+    assert.equal(panel.switches.length, 1, `${label} has the Lock artboard switch`);
+    return;
+  }
+  if (row.keyInput === undefined) {
+    assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
+    return;
+  }
+  const input = panel.inputs.find((entry) => entry.label === row.keyInput);
+  assert.ok(input !== undefined, `${label} has ${row.keyInput}`);
+  assert.equal(input.disabled, mode === "lockedEditor", `${label} ${row.keyInput} disabled state`);
+};
+
+const testInspectBrowser = (name: string, run: () => Promise<void>) =>
+  test(name, { skip: NO_BROWSER_REASON, timeout: 60_000 }, run);
+
+testInspectBrowser(
+  "every role selects the same native object by click, sends no inspection write and shows the same controls",
+  async () => {
+    const modes: readonly InspectMode[] = ["reader", "commenter", "oldVersion", "lockedEditor", "editor"];
+    for (const mode of modes) {
+      await openInspectHarness(
+        async (page) => {
+          for (const row of INSPECT_LAYOUTS) {
+            await inspectCall(page, "resetCalls");
+            await selectInspectLayout(page, row);
+            const expectedSelection = row.selection;
+            const state = await until(
+              () => inspectState(page),
+              (value) =>
+                value.selected.join(",") === expectedSelection.join(",") &&
+                (row.layout !== "N1" || value.artboardSelected === "frame-1"),
+              `${mode}/${row.layout} selects ${expectedSelection.join(",")}`,
+            );
+            assert.deepEqual(state.selected, expectedSelection, `${mode}/${row.layout} selection`);
+            if (row.layout === "N1") assert.equal(state.artboardSelected, "frame-1");
+            const panel = await inspectPanel(page);
+            assertInspectControls(mode, row, panel);
+            await inspectCall(page, "resetCalls");
+            if (row.layout === "N1") {
+              const frameBox = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+              await inspectDrag(page, frameBox.left + frameBox.width - 20, frameBox.top + frameBox.height - 20);
+            } else {
+              const first = row.targets[0] as string;
+              const box = await inspectBox(page, `[data-node-id="${first}"]`);
+              await inspectDrag(page, box.left + box.width / 2, box.top + box.height / 2);
+            }
+            const afterDrag = await inspectState(page);
+            if (mode === "editor") {
+              assert.ok(afterDrag.updates > 0, `${mode}/${row.layout} editor drag updates`);
+              assert.ok(afterDrag.commits > 0, `${mode}/${row.layout} editor drag commits`);
+            } else {
+              assert.equal(afterDrag.updates, 0, `${mode}/${row.layout} drag sends no update`);
+              assert.equal(afterDrag.commits, 0, `${mode}/${row.layout} drag sends no commit`);
+              assert.equal(afterDrag.edits, 0, `${mode}/${row.layout} drag sends no edit`);
+            }
+          }
+          for (const entry of ["loose-rect", "loose-note"]) {
+            await inspectClickFrame(page);
+            await inspectClickNode(page, entry);
+            const loose = await until(
+              () => inspectState(page),
+              (value) => value.selected.length === 1 && value.selected[0] === entry,
+              `${mode} selects ${entry}`,
+            );
+            assert.deepEqual(loose.selected, [entry], `${mode} loose selection`);
+          }
+          await inspectClickFrame(page);
+          await inspectLayerRow(page, "Rectangle 1");
+          const layered = await until(
+            () => inspectState(page),
+            (value) => value.selected.join(",") === "rect-1",
+            `${mode} selects a layer row`,
+          );
+          assert.deepEqual(layered.selected, ["rect-1"], `${mode} layer selection`);
+        },
+        { mode },
+      );
+    }
+  },
+);
+
+testInspectBrowser("touch selects the frame and then the object and note for every role", async () => {
+  const modes: readonly InspectMode[] = ["reader", "commenter", "oldVersion", "lockedEditor", "editor"];
+  for (const mode of modes) {
+    await openInspectHarness(
+      async (page) => {
+        const frameBox = await inspectBox(page, '.canvas-frame[data-frame-id="frame-1"]');
+        await page.touchscreen.tap(frameBox.left + frameBox.width - 20, frameBox.top + frameBox.height - 20);
+        const frameState = await until(
+          () => inspectState(page),
+          (value) => value.artboardSelected === "frame-1",
+          `${mode} touch selects the frame`,
+        );
+        assert.deepEqual(frameState.selected, [], `${mode} frame selection`);
+        const nodeBox = await inspectBox(page, '[data-node-id="rect-1"]');
+        await page.touchscreen.tap(nodeBox.left + nodeBox.width / 2, nodeBox.top + nodeBox.height / 2);
+        const objectState = await until(
+          () => inspectState(page),
+          (value) => value.selected.join(",") === "rect-1",
+          `${mode} touch selects the rectangle`,
+        );
+        assert.deepEqual(objectState.selected, ["rect-1"], `${mode} touch object selection`);
+        const noteBox = await inspectBox(page, '[data-node-id="loose-note"]');
+        await page.touchscreen.tap(noteBox.left + noteBox.width / 2, noteBox.top + noteBox.height / 2);
+        const noteState = await until(
+          () => inspectState(page),
+          (value) => value.selected.join(",") === "loose-note",
+          `${mode} touch selects the note`,
+        );
+        assert.deepEqual(noteState.selected, ["loose-note"], `${mode} touch note selection`);
+      },
+      { mode, touch: true },
+    );
+  }
+});
+
+testInspectBrowser("a locked native artboard hides the object handles and restores them after Unlock", async () => {
+  await openInspectHarness(
+    async (page) => {
+      await inspectClickNode(page, "rect-1");
+      await until(
+        () => inspectState(page),
+        (value) => value.selected.join(",") === "rect-1",
+        "the rectangle is selected",
+      );
+      const counts = () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: {
+                querySelector: (query: string) => unknown;
+                querySelectorAll: (query: string) => ArrayLike<unknown>;
+              };
+            }
+          ).document;
+          return {
+            outline: doc.querySelector(".canvas-node-selected") !== null,
+            handles: Array.from(doc.querySelectorAll("[data-handle]")).length,
+          };
+        });
+      assert.deepEqual(await counts(), { outline: true, handles: 3 });
+      await inspectCall(page, "setFrameLocked", true);
+      await until(counts, (value) => value.handles === 0, "locking hides the native handles");
+      assert.deepEqual(await counts(), { outline: true, handles: 0 });
+      await inspectCall(page, "setFrameLocked", false);
+      await until(counts, (value) => value.handles === 3, "unlocking restores the native handles");
+      assert.deepEqual(await counts(), { outline: true, handles: 3 });
+      assert.deepEqual((await inspectState(page)).selected, ["rect-1"], "the selection survives Unlock");
+    },
+    { mode: "editor" },
+  );
+});
+
+testInspectBrowser(
+  "a locked HTML artboard keeps the interior outline and restores its handles after Unlock",
+  async () => {
+    await openStageHarness(async (page) => {
+      const counts = () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelectorAll: (query: string) => ArrayLike<unknown> };
+            }
+          ).document;
+          return {
+            outline: Array.from(doc.querySelectorAll(".canvas-interior-outline")).length,
+            handles: Array.from(doc.querySelectorAll(".canvas-interior-handle")).length,
+          };
+        });
+      await until(counts, (value) => value.handles === 4, "the HTML selection starts with four handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 4 });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __stageApi: { setFrameLocked: (locked: boolean) => Promise<void> } }
+        ).__stageApi.setFrameLocked(true),
+      );
+      await until(counts, (value) => value.handles === 0, "locking hides the HTML handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 0 });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __stageApi: { setFrameLocked: (locked: boolean) => Promise<void> } }
+        ).__stageApi.setFrameLocked(false),
+      );
+      await until(counts, (value) => value.handles === 4, "unlocking restores the HTML handles");
+      assert.deepEqual(await counts(), { outline: 1, handles: 4 });
+    });
+  },
+);
+
+testBrowser("two submenus in one menu open one at a time", async () => {
+  await openMenuHarness(async (page) => {
+    const state = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }>;
+            };
+          }
+        ).document;
+        return {
+          menus: Array.from(doc.querySelectorAll('[role="menu"]')).map((node) => ({
+            label: node.getAttribute("aria-label"),
+            state: node.getAttribute("data-state"),
+          })),
+        };
+      });
+    await page.getByRole("button", { name: "Open actions" }).click();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Actions" && menu.state === "open"),
+      (ready) => ready,
+      "the menu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu one" }).hover();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Submenu one" && menu.state === "open"),
+      (ready) => ready,
+      "the first submenu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu two" }).hover();
+    await until(
+      async () => {
+        const open = (await state()).menus.filter((menu) => menu.state === "open" && menu.label?.startsWith("Submenu"));
+        return open.length === 1 && open[0]?.label === "Submenu two";
+      },
+      (ready) => ready,
+      "the second submenu opens and the first closes",
+    );
+    const open = await state();
+    assert.deepEqual(
+      open.menus.filter((menu) => menu.state === "open").map((menu) => menu.label),
+      ["Actions", "Submenu two"],
+      "only one submenu is open in the menu",
+    );
+    await page.getByRole("menuitem", { name: "Two", exact: true }).click();
+    const picked = await page.evaluate(
+      () => (globalThis as unknown as { __menuApi: { state: () => { picked: string } } }).__menuApi.state().picked,
+    );
+    assert.equal(picked, "two");
+  });
+});
+
+test(
+  "a late name changes the bar label and keeps the focused button, its actions and its handlers quiet",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    const shared = await harnessOf();
+    const address = shared.server.httpServer?.address();
+    if (address === null || address === undefined || typeof address === "string")
+      throw new Error("the harness server has no port");
+    const page = await shared.browser.newPage();
+    type Bar = {
+      readonly getAttribute: (name: string) => string | null;
+      readonly querySelector: (selector: string) => Bar | null;
+      readonly querySelectorAll: (selector: string) => Iterable<Bar>;
+      readonly focus: () => void;
+    };
+    type Host = {
+      readonly document: { readonly activeElement: unknown; readonly querySelector: (selector: string) => Bar | null };
+      readonly __barApi: { readonly setName: (name: string) => void; readonly calls: () => string[] };
+      __held?: unknown;
+    };
+    const read = () =>
+      page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const toolbar = host.document.querySelector("[data-selection-bar] [role='toolbar']");
+        return {
+          label: toolbar?.getAttribute("aria-label") ?? null,
+          actions: [...(toolbar?.querySelectorAll("[data-selection-action]") ?? [])].map((button) =>
+            button.getAttribute("data-selection-action"),
+          ),
+          focused: host.__held !== undefined && host.document.activeElement === host.__held,
+          calls: host.__barApi.calls(),
+        };
+      });
+    try {
+      await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__?bar=1`);
+      await page.getByRole("toolbar", { name: "Actions for Heading", exact: true }).waitFor({ timeout: 90_000 });
+      await page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const button = host.document.querySelector("[data-selection-bar] [data-selection-action='duplicate']");
+        button?.focus();
+        host.__held = button;
+      });
+      const before = await read();
+      assert.equal(before.focused, true);
+      assert.deepEqual(before.actions, ["edit-text", "insert", "duplicate", "delete", "properties"]);
+      const next = "Heading “Ride the ridge”";
+      await page.evaluate((name: string) => (globalThis as unknown as Host).__barApi.setName(name), next);
+      const after = await until(read, (state) => state.label !== before.label, "the late name reaches the bar");
+      assert.equal(after.label, `Actions for ${next}`);
+      assert.equal(after.focused, true, "the same button node stays mounted and focused");
+      assert.deepEqual(after.actions, before.actions);
+      assert.deepEqual(after.calls, []);
+    } finally {
+      await page.close();
+    }
+  },
+);
