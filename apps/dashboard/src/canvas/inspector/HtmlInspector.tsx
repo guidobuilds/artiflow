@@ -1595,7 +1595,7 @@ function ExplanationSection({
     <InspectorSection id="explanation" title={SECTION_TITLES.explanation}>
       <div className="flex flex-col gap-2">
         <p className="m-0 text-[13px] leading-[1.45] text-fg-muted">
-          This shape is drawn inside a vector graphic. Select the whole graphic to change it.
+          This shape is part of a vector graphic. To edit its properties, select the whole graphic.
         </p>
         <Button variant="secondary" size="sm" onClick={select}>
           {label}

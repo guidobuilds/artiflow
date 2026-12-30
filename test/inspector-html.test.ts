@@ -321,7 +321,7 @@ test("H7 explains the vector graphic and selects the whole graphic", () => {
   const path = node("0/0/0/0/0", "path", { role: "graphic" });
   const html = renderPanel(elementSelection(bodyWith(path, [svg]), "0/0/0/0/0"));
   assert.deepEqual(headingOrder(html), ["Size", "Explanation", "Technical details"]);
-  assert.match(html, /This shape is drawn inside a vector graphic\. Select the whole graphic to change it\./);
+  assert.match(html, /This shape is part of a vector graphic\. To edit its properties, select the whole graphic\./);
   assert.match(html, />Select Logo</);
   assert.equal(hasLabel(html, "Select Logo"), false);
   const unnamed = renderPanel(
