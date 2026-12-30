@@ -2322,6 +2322,162 @@ test.describe("canvas editor", () => {
     await expect(conflictTitle(page)).toHaveCount(0);
   };
 
+  const cutOrdersAnswer = async (page: Page, id: string, options: { readonly abortOpIdGets?: () => boolean } = {}) => {
+    let puts = 0;
+    await page.route(`**/api/artifacts/${id}/frames/orders/html**`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.searchParams.has("opId") && options.abortOpIdGets?.() === true) {
+        await route.abort("failed");
+        return;
+      }
+      if (request.method() !== "PUT") return route.continue();
+      puts += 1;
+      if (puts > 1) return route.continue();
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    return { puts: () => puts };
+  };
+
+  test("a deletion whose answer is lost is saved without a conflict and a later edit still saves", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties lost deletion", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    await expect(panel).toContainText("Orders title");
+    const cut = await cutOrdersAnswer(page, id);
+    await deleteElement(page, "orders", "Orders", 45, "h1");
+    await expect.poll(() => cut.puts()).toBe(1);
+    await expect(panel).toContainText("Nothing selected", { timeout: 20_000 });
+    await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    expect(cut.puts()).toBe(1);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
+    await width.fill("333");
+    await width.press("Enter");
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?333px/);
+    expect(cut.puts()).toBe(1);
+    await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+  });
+
+  test("a duplicate whose answer is lost is saved without a conflict and keeps two headings", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties lost duplicate", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const cut = await cutOrdersAnswer(page, id);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await page.getByRole("button", { name: "Element actions for h1", exact: true }).click();
+    await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await expect.poll(() => cut.puts()).toBe(1);
+    await expect.poll(async () => ((await artboardHtmlOf(page, id, "orders")).match(/<h1/g) ?? []).length).toBe(2);
+    const preview = page.frameLocator("iframe[title='Artboard Orders']");
+    await expect(preview.locator("h1")).toHaveCount(2, { timeout: 15_000 });
+    expect(cut.puts()).toBe(1);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    await propertiesToggle(page).click();
+    const width = propertiesOf(page).getByRole("textbox", { name: "W", exact: true });
+    await width.fill("333");
+    await width.press("Enter");
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?333px/);
+    expect(cut.puts()).toBe(1);
+    await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+    await expect.poll(async () => ((await artboardHtmlOf(page, id, "orders")).match(/<h1/g) ?? []).length).toBe(2);
+  });
+
+  test("a real removal by somebody else still shows the conflict after an aborted opacity edit", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties aborted opacity", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let intercepted = false;
+    await page.route(`**/api/artifacts/${id}/frames/checkout/html**`, async (route) => {
+      if (route.request().method() !== "PUT" || intercepted) return route.continue();
+      intercepted = true;
+      await hold;
+      await route.abort("failed");
+    });
+    await opacity.fill("50");
+    await opacity.press("Enter");
+    await expect.poll(() => intercepted).toBe(true);
+    const current = await sceneOf(page, id);
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) =>
+            entry.id === "checkout" ? { ...entry, html: String(entry.html).replace(/<p.*<\/p>/, "") } : entry,
+          ),
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+    release();
+    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+    await expect(conflictTitle(page)).toContainText("Your edit was not saved and nothing was overwritten.");
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+    await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
+  });
+
+  test("a lost answer with aborted state reads keeps Try again and settles saved once the reads work", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties unknown deletion", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    let abortGets = true;
+    const cut = await cutOrdersAnswer(page, id, { abortOpIdGets: () => abortGets });
+    await deleteElement(page, "orders", "Orders", 45, "h1");
+    await expect.poll(() => cut.puts()).toBe(1);
+    const status = page.locator("#artifact-status-window");
+    await expect(status.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
+    abortGets = false;
+    await status.getByRole("button", { name: "Try again" }).click();
+    await expect(status.getByRole("button", { name: "Try again" })).toHaveCount(0, { timeout: 20_000 });
+    expect(cut.puts()).toBe(1);
+    await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    const orders = await artboardHtmlOf(page, id, "orders");
+    expect(orders).toContain("Orders text");
+    expect(orders).toContain("Orders button");
+    const checkout = await artboardHtmlOf(page, id, "checkout");
+    expect(checkout).toContain("Checkout title");
+    expect(checkout).toContain("Checkout text");
+  });
+
   for (const hold of [0, 3500])
     test(`a save refused because someone deleted the element empties Properties and the canvas, held ${hold} ms`, async ({
       page,

@@ -488,14 +488,21 @@ export function EditingCanvas({
     }
     session.current?.retry();
   };
+  const forgetRemovedSelection = useCallback(
+    (selection: NonNullable<typeof interiorSelection>) => {
+      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
+      forgetInteriorElement(selection.frameId, selection.hit.id);
+      setArtboardSelected(null);
+    },
+    [forgetInteriorElement, setArtboardSelected],
+  );
   const clearRemovedSelection = useCallback(
     (document: SceneDraft) => {
       const selection = selectionRef.current;
       if (selection === null || !markRemoved(document)) return;
-      forgetInteriorElement(selection.frameId, selection.hit.id);
-      setArtboardSelected(null);
+      forgetRemovedSelection(selection);
     },
-    [forgetInteriorElement, markRemoved, setArtboardSelected],
+    [forgetRemovedSelection, markRemoved],
   );
   const noteWriteLanded = useCallback(
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => {
@@ -547,28 +554,52 @@ export function EditingCanvas({
     }, CATCH_UP_MS);
     return () => window.clearInterval(timer);
   }, [catchingUp]);
+  const failedEditRef = useRef<string | null>(null);
+  failedEditRef.current = writes.failedEdit;
   const settleRemoval = useRef<(document: SceneDraft) => void>(() => {});
   settleRemoval.current = (document) => {
     const controller = session.current;
-    if (controller === null || !writes.failedNow()) return;
-    const selectionRemoved = selectionRemovedIn(document);
-    const dropped = writes.dropRemoved((frameId) => {
-      const owner = document.scene.frames.find((entry) => entry.id === frameId);
-      return owner === undefined ? null : frameHtmlOf(owner);
+    const failedEdit = writes.failedEdit;
+    if (controller === null || failedEdit === null) return;
+    const selection = selectionRef.current;
+    const selectionRemoved = selection !== null && selectionRemovedIn(document);
+    void writes.confirmFailed().then((outcome) => {
+      if (session.current !== controller) return;
+      const currentFailed = failedEditRef.current;
+      if (currentFailed !== failedEdit && !(outcome === "landed" && currentFailed === null)) return;
+      if (outcome === "landed") {
+        setEditLost(false);
+        const currentSelection = selectionRef.current;
+        if (
+          selectionRemoved &&
+          selection !== null &&
+          currentSelection !== null &&
+          currentSelection.frameId === selection.frameId &&
+          currentSelection.hit.id === selection.hit.id
+        )
+          forgetRemovedSelection(currentSelection);
+        return;
+      }
+      if (outcome !== "absent") return;
+      const selectionRemovedNow = selectionRemovedIn(document);
+      const dropped = writes.dropRemoved((frameId) => {
+        const owner = document.scene.frames.find((entry) => entry.id === frameId);
+        return owner === undefined ? null : frameHtmlOf(owner);
+      });
+      if (!dropped && !selectionRemovedNow) return;
+      removalDraft.current = document;
+      clearRemovedSelection(document);
+      if (dropped) setEditLost(true);
+      setCatchingUp(true);
+      if (writes.failedNow()) return;
+      reconcileRun.current += 1;
+      controller.resumeWriting();
+      writes.resume();
+      notice(null);
+      catchUp.current(document);
     });
-    if (!dropped && !selectionRemoved) return;
-    removalDraft.current = document;
-    clearRemovedSelection(document);
-    if (dropped) setEditLost(true);
-    setCatchingUp(true);
-    if (writes.failedNow()) return;
-    reconcileRun.current += 1;
-    controller.resumeWriting();
-    writes.resume();
-    notice(null);
-    catchUp.current(document);
   };
-  const { failedEdit } = writes;
+  const { failedEdit, status: writeStatus, code: writeCode } = writes;
   const answeredSeq = answer.kind === "scene" ? answer.draft.seq : null;
   const refusal = useQuery({
     queryKey: queryKeys.artifact.refusedEdit(initial.artifactId, failedEdit, answeredSeq),
@@ -580,7 +611,7 @@ export function EditingCanvas({
   });
   useEffect(() => {
     if (failedEdit !== null && refusal.data?.ok === true) settleRemoval.current(refusal.data.value);
-  }, [failedEdit, refusal.data]);
+  }, [failedEdit, refusal.data, writeStatus, writeCode]);
   useEffect(() => {
     if (interiorSelection !== null && removalDraft.current !== null) clearRemovedSelection(removalDraft.current);
   }, [clearRemovedSelection, interiorSelection]);

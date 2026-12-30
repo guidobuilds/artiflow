@@ -85,6 +85,8 @@ type DigestResolution =
 
 type SharedRead = { readonly epoch: number; promise: Promise<ArtboardPick | null> };
 
+type ConfirmFailedOutcome = "landed" | "absent" | "unknown";
+
 const UNCONFIRMED_NOTICE =
   "The artboard edit was not confirmed. Reload from the server before editing this artboard again.";
 
@@ -556,6 +558,12 @@ export function useInteriorWrites({
   const frameWaiters = useRef(new Map<string, Set<(ok: boolean) => void>>());
   const onBatchSettledRef = useRef(onBatchSettled);
   onBatchSettledRef.current = onBatchSettled;
+  const attempts = useRef(
+    new Map<string, { readonly epoch: number; readonly promise: Promise<ConfirmFailedOutcome> }>(),
+  );
+  const confirmReads = useRef(
+    new Map<string, { readonly epoch: number; readonly promise: Promise<ConfirmFailedOutcome> }>(),
+  );
   const exactDone = useRef<() => void>(() => {});
 
   const sceneFramesFor = useCallback((frameId: string): SceneFrame[] => {
@@ -1510,47 +1518,68 @@ export function useInteriorWrites({
   );
 
   const sendUnconfirmed = useCallback(
-    async (batch: InteriorBatch, flushScene: boolean): Promise<boolean> => {
-      transport.current ??= transportOf(artifactId);
-      const sessionNow = session.current;
-      const ready = await ensureSceneForFrame(batch.frameId, true);
-      if (!ready) {
-        channel.failed = batch;
-        publishStatus("error", channel.code);
-        return false;
-      }
-      sessionNow?.hold();
-      publishStatus("saving", null);
-      try {
-        if (flushScene && sessionNow !== null) await sessionNow.flush();
-        channel.sent.add(batch.opId);
-        channel.inFlight.add(batch.opId);
-        let outcome: InteriorWriteOutcome;
-        try {
-          outcome = batch.baseOverride
-            ? await fixedStateOutcome(
-                transport.current as InteriorWriteTransport,
-                batch.frameId,
-                batch.opId,
-                batch.baseDigest,
-              )
-            : await retryInteriorWrite({
-                transport: transport.current as InteriorWriteTransport,
-                frameId: batch.frameId,
-                ops: batch.ops,
-                opId: batch.opId,
-                baseSeq: batch.baseSeq,
-                baseDigest: batch.baseDigest,
-                timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-              });
-        } finally {
-          channel.inFlight.delete(batch.opId);
+    async (
+      batch: InteriorBatch,
+      flushScene: boolean,
+    ): Promise<{ readonly settled: boolean; readonly result: ConfirmFailedOutcome }> => {
+      const epoch = channel.resetEpoch;
+      const run = async (): Promise<{ readonly settled: boolean; readonly result: ConfirmFailedOutcome }> => {
+        transport.current ??= transportOf(artifactId);
+        const sessionNow = session.current;
+        const ready = await ensureSceneForFrame(batch.frameId, true);
+        if (!ready) {
+          channel.failed = batch;
+          publishStatus("error", channel.code);
+          return { settled: false, result: "unknown" };
         }
-        if (!settle(batch, outcome)) return false;
-        channel.batches = channel.batches.filter((entry) => entry.opId !== batch.opId);
-        return true;
+        sessionNow?.hold();
+        publishStatus("saving", null);
+        try {
+          if (flushScene && sessionNow !== null) await sessionNow.flush();
+          channel.sent.add(batch.opId);
+          channel.inFlight.add(batch.opId);
+          let outcome: InteriorWriteOutcome;
+          try {
+            outcome = batch.baseOverride
+              ? await fixedStateOutcome(
+                  transport.current as InteriorWriteTransport,
+                  batch.frameId,
+                  batch.opId,
+                  batch.baseDigest,
+                )
+              : await retryInteriorWrite({
+                  transport: transport.current as InteriorWriteTransport,
+                  frameId: batch.frameId,
+                  ops: batch.ops,
+                  opId: batch.opId,
+                  baseSeq: batch.baseSeq,
+                  baseDigest: batch.baseDigest,
+                  timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+                });
+          } finally {
+            channel.inFlight.delete(batch.opId);
+          }
+          const saved = interiorSettledOf(outcome).saved;
+          if (!settle(batch, outcome)) {
+            const definite = outcome.status === "rejected" || outcome.status === "conflict";
+            return { settled: false, result: definite ? "absent" : "unknown" };
+          }
+          channel.batches = channel.batches.filter((entry) => entry.opId !== batch.opId);
+          return { settled: true, result: saved ? "landed" : "absent" };
+        } finally {
+          sessionNow?.release();
+        }
+      };
+      const promise = run();
+      const confirm = promise.then(
+        (attempt) => attempt.result,
+        () => "unknown" as const,
+      );
+      attempts.current.set(batch.opId, { epoch, promise: confirm });
+      try {
+        return await promise;
       } finally {
-        sessionNow?.release();
+        if (attempts.current.get(batch.opId)?.promise === confirm) attempts.current.delete(batch.opId);
       }
     },
     [artifactId, channel, ensureSceneForFrame, publishStatus, session, settle],
@@ -1589,7 +1618,7 @@ export function useInteriorWrites({
     if (!allowed) return "refused";
     const current = baseOf(batch);
     channel.batches[0] = current;
-    return (await sendUnconfirmed(current, false)) ? "settled" : "unresolved";
+    return (await sendUnconfirmed(current, false)).settled ? "settled" : "unresolved";
   }, [baseOf, channel, sendUnconfirmed, session]);
 
   const pause = useCallback(() => {
@@ -1638,6 +1667,56 @@ export function useInteriorWrites({
     },
     [artifactId, channel, publishNotice, publishStatus],
   );
+
+  const confirmFailed = useCallback(async (): Promise<ConfirmFailedOutcome> => {
+    const failed = channel.failed;
+    if (failed === null) return "absent";
+    if (!channel.sent.has(failed.opId)) return "absent";
+    const refused = channel.slots.get(failed.opId)?.slot.refused === true;
+    if (channel.status === "conflict" || refused) return "absent";
+    const attempt = attempts.current.get(failed.opId);
+    if (attempt !== undefined) {
+      const result = await attempt.promise;
+      if (channel.resetEpoch !== attempt.epoch) return "unknown";
+      if (channel.failed !== null && channel.failed.opId !== failed.opId) return "unknown";
+      return result;
+    }
+    const existing = confirmReads.current.get(failed.opId);
+    if (existing !== undefined && existing.epoch === channel.resetEpoch) {
+      const result = await existing.promise;
+      if (channel.resetEpoch !== existing.epoch) return "unknown";
+      return result;
+    }
+    if (channel.inFlight.has(failed.opId)) return "unknown";
+    const epoch = channel.resetEpoch;
+    const read = (async (): Promise<ConfirmFailedOutcome> => {
+      transport.current ??= transportOf(artifactId);
+      const receipt = await (transport.current as InteriorWriteTransport).state(
+        failed.frameId,
+        failed.opId,
+        INTERIOR_WRITE_TIMEOUT_MS,
+      );
+      if (channel.resetEpoch !== epoch || channel.failed?.opId !== failed.opId) return "unknown";
+      if (receipt?.opApplied === true) {
+        if (!settle(failed, writtenFromReceipt(receipt))) return "unknown";
+        channel.batches = channel.batches.filter((entry) => entry.opId !== failed.opId);
+        void drain();
+        return "landed";
+      }
+      if (receipt?.opApplied === false) return "absent";
+      return "unknown";
+    })();
+    confirmReads.current.set(failed.opId, { epoch, promise: read });
+    try {
+      const result = await read;
+      if (channel.resetEpoch !== epoch) return "unknown";
+      if (result === "absent" && channel.failed?.opId !== failed.opId) return "unknown";
+      if (result === "landed" && channel.failed !== null && channel.failed.opId !== failed.opId) return "unknown";
+      return result;
+    } finally {
+      if (confirmReads.current.get(failed.opId)?.promise === read) confirmReads.current.delete(failed.opId);
+    }
+  }, [artifactId, channel, drain, settle]);
 
   const failedNow = useCallback((): boolean => channel.failed !== null, [channel]);
 
@@ -1744,6 +1823,7 @@ export function useInteriorWrites({
     holdsNow,
     failedNow,
     dropRemoved,
+    confirmFailed,
     discardFailed,
     waitForFrame,
   };

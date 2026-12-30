@@ -118,6 +118,7 @@ type Writes = {
   readonly retry: () => Promise<void>;
   readonly reset: () => void;
   readonly dropRemoved: (htmlOf: (frameId: string) => string | null) => boolean;
+  readonly confirmFailed: () => Promise<"landed" | "absent" | "unknown">;
   readonly sourceOf: (frameId: string) => string | null;
   readonly forgetLineage?: (frameId: string) => void;
 };
@@ -724,6 +725,8 @@ const textOp = (value = "Bye"): ArtboardOp => ({
 });
 
 const insertOp = (): ArtboardOp => ({ kind: "insert", anchorId: LOGIN, position: "after", piece: "text" });
+
+const removeOp = (nodeId = LOGIN): ArtboardOp => ({ kind: "remove", nodeId });
 
 const applyTo = (html: string, ops: readonly ArtboardOp[]): { readonly html: string; readonly digest: string } => {
   const applied = applyArtboardOps(html, ops);
@@ -1612,6 +1615,229 @@ test("dropRemoved after a lost answer resolves by state and throwing callbacks c
   assert.equal(throwingSettled, true);
   assert.equal(throwing.writes().status, "saved");
   assert.equal(throwingLogs.length, 1);
+});
+
+test("confirmFailed reports absent without a state read for no batch, an unsent batch or a definite answer", async () => {
+  const noBatch = mountWrites();
+  const noBatchProbe = fetchProbe();
+  globalThis.fetch = noBatchProbe.fetch as typeof fetch;
+  assert.equal(await noBatch.writes().confirmFailed(), "absent");
+  assert.equal(noBatchProbe.puts.length, 0);
+  assert.equal(noBatchProbe.states.length, 0);
+  releaseInteriorChannel(noBatch.artifactId);
+  artifacts.splice(artifacts.indexOf(noBatch.artifactId), 1);
+  canvasHookRuntime.unmount();
+
+  const unsent = mountWrites();
+  const unsentProbe = fetchProbe();
+  globalThis.fetch = unsentProbe.fetch as typeof fetch;
+  const unsentSession = unsent.props().session as { current: { savedBase?: Scene } };
+  unsentSession.current.savedBase = {
+    ...(unsentSession.current.savedBase as Scene),
+    frames: (unsentSession.current.savedBase as Scene).frames.map((entry) => ({ ...entry, locked: true })),
+  };
+  unsent.writes().enqueue([patchOp()], null, unsent.frameId, "Board");
+  await waitFor(() => unsent.writes().status === "error", "unsent batch kept");
+  assert.notEqual(unsent.writes().failedEdit, null);
+  assert.equal(await unsent.writes().confirmFailed(), "absent");
+  assert.equal(unsentProbe.puts.length, 0);
+  assert.equal(unsentProbe.states.length, 0);
+  releaseInteriorChannel(unsent.artifactId);
+  artifacts.splice(artifacts.indexOf(unsent.artifactId), 1);
+  canvasHookRuntime.unmount();
+
+  for (const answer of [
+    { label: "rejected", body: { error: "edit_rejected", reason: "frame_locked" }, status: "error", states: 0 },
+    {
+      label: "conflict",
+      body: { error: "stale_artboard", currentSeq: 2, currentHtmlDigest: MOVED },
+      status: "conflict",
+      states: 1,
+    },
+  ] as const) {
+    const run = mountWrites();
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${answer.label} write sent`);
+    probe.puts[0]?.reply.resolve(json(answer.body, 409));
+    if (answer.states > 0) {
+      await waitFor(() => probe.states.length === answer.states, `${answer.label} write reads state`);
+      probe.states[0]?.reply.resolve(json({ seq: 2, htmlDigest: DIGEST, opApplied: false }));
+    }
+    await waitFor(() => run.writes().status === answer.status, `${answer.label} failure kept`);
+    const statesBefore = probe.states.length;
+    assert.equal(await run.writes().confirmFailed(), "absent");
+    assert.equal(probe.puts.length, 1);
+    assert.equal(probe.states.length, statesBefore);
+    releaseInteriorChannel(run.artifactId);
+    artifacts.splice(artifacts.indexOf(run.artifactId), 1);
+    canvasHookRuntime.unmount();
+  }
+});
+
+test("confirmFailed settles an applied lost deletion once before settled resolves without sending a PUT", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const removed = applyTo(HTML, [removeOp()]);
+  const result = writes.enqueue([removeOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  let eventsAtSettle = -1;
+  void result.settled.then((value) => {
+    settled = value;
+    eventsAtSettle = events.length;
+  });
+  await waitFor(() => probe.puts.length === 1, "lost deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "lost deletion kept");
+  const confirmed = run.writes().confirmFailed();
+  await waitFor(() => probe.states.length === 1, "confirm asks state");
+  assert.equal(probe.puts.length, 1);
+  probe.states[0]?.reply.resolve(
+    json({ seq: 5, htmlDigest: removed.digest, opApplied: true, removed: { [LOGIN]: true } }),
+  );
+  assert.equal(await confirmed, "landed");
+  await waitFor(() => settled === true, "landed deletion settled");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(events[0]?.opId, probe.puts[0]?.call.body?.opId);
+  assert.equal(events[0]?.htmlDigest, removed.digest);
+  assert.deepEqual(events[0]?.removed, { [LOGIN]: true });
+  assert.equal(eventsAtSettle, 1);
+  assert.equal(probe.puts.length, 1);
+  assert.equal(probe.states.length, 1);
+  assert.equal(run.writes().failedEdit ?? null, null);
+  assert.equal(run.writes().status, "saved");
+});
+
+test("confirmFailed reports absent when state says not applied and unknown when the receipt is missing", async () => {
+  for (const outcome of ["absent", "unknown"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const writes = run.writes();
+    const failedOpId = () => String(probe.puts[0]?.call.body?.opId);
+    writes.enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${outcome} write sent`);
+    probe.puts[0]?.reply.reject(new Error("network"));
+    await waitFor(() => run.writes().failedEdit !== null, `${outcome} failure kept`);
+    const confirmed = run.writes().confirmFailed();
+    await waitFor(() => probe.states.length === 1, `${outcome} confirm asks state`);
+    assert.equal(probe.puts.length, 1);
+    if (outcome === "absent") probe.states[0]?.reply.resolve(json({ seq: 2, htmlDigest: DIGEST, opApplied: false }));
+    else probe.states[0]?.reply.resolve(new Response("unavailable", { status: 503 }));
+    assert.equal(await confirmed, outcome);
+    await flush();
+    assert.equal(events.length, 0);
+    assert.equal(probe.puts.length, 1);
+    assert.equal(probe.states.length, 1);
+    assert.equal(run.writes().status, "error");
+    assert.equal(run.writes().code, "network");
+    assert.equal(run.writes().failedEdit, failedOpId());
+    releaseInteriorChannel(run.artifactId);
+    artifacts.splice(artifacts.indexOf(run.artifactId), 1);
+    canvasHookRuntime.unmount();
+  }
+});
+
+test("confirmFailed shares an in-flight retry and reads state only once", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const result = writes.enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.puts.length === 1, "retry deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "retry failure kept");
+  const retryRun = run.writes().retry();
+  await waitFor(() => probe.states.length === 1, "retry reads state");
+  const confirmed = run.writes().confirmFailed();
+  await flush();
+  assert.equal(probe.states.length, 1);
+  assert.equal(probe.puts.length, 1);
+  probe.states[0]?.reply.resolve(json({ seq: 4, htmlDigest: MOVED, opApplied: true }));
+  await retryRun;
+  assert.equal(await confirmed, "landed");
+  await waitFor(() => settled === true, "shared retry settled");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(probe.puts.length, 1);
+  assert.equal(probe.states.length, 1);
+});
+
+test("confirmFailed changes nothing when the channel resets while waiting", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const result = writes.enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.puts.length === 1, "reset write sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "reset failure kept");
+  const confirmed = run.writes().confirmFailed();
+  await waitFor(() => probe.states.length === 1, "reset confirm asks state");
+  run.writes().reset();
+  probe.states[0]?.reply.resolve(json({ seq: 3, htmlDigest: MOVED, opApplied: true }));
+  assert.equal(await confirmed, "unknown");
+  await flush();
+  assert.equal(events.length, 0);
+  assert.equal(settled, undefined);
+  assert.equal(run.writes().status, "idle");
+  assert.equal(run.writes().failedEdit ?? null, null);
+  assert.equal(probe.puts.length, 1);
+  assert.equal(interiorChannel(run.artifactId).written.has(run.frameId), false);
+});
+
+test("confirmFailed sends the next queued edit after a landed deletion", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const removed = applyTo(HTML, [removeOp()]);
+  const first = writes.enqueue([removeOp()], null, run.frameId, "Board");
+  let firstSettled: boolean | undefined;
+  void first.settled.then((value) => {
+    firstSettled = value;
+  });
+  await waitFor(() => probe.puts.length === 1, "first deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "first deletion kept");
+  const second = writes.enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  let secondSettled: boolean | undefined;
+  void second.settled.then((value) => {
+    secondSettled = value;
+  });
+  await flush();
+  assert.equal(probe.puts.length, 1);
+  const confirmed = run.writes().confirmFailed();
+  await waitFor(() => probe.states.length === 1, "queued confirm asks state");
+  probe.states[0]?.reply.resolve(json({ seq: 5, htmlDigest: removed.digest, opApplied: true }));
+  assert.equal(await confirmed, "landed");
+  await waitFor(() => probe.puts.length === 2, "next queued edit sent after landed");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, removed.digest);
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+  probe.puts[1]?.reply.resolve(json({ seq: 6, htmlDigest: MOVED, applied: 1 }));
+  await waitFor(() => firstSettled === true && secondSettled === true, "both writes settled");
+  assert.equal(events.length, 2);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(events[0]?.opId, probe.puts[0]?.call.body?.opId);
+  assert.equal(events[1]?.result, "saved");
+  assert.equal(probe.puts.length, 2);
 });
 
 test("write parsers carry the removed field only when present", () => {
