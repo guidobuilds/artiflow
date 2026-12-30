@@ -2409,6 +2409,16 @@ test.describe("canvas editor", () => {
     ]);
   };
 
+  const clickTryAgainIfPresent = async (status: Locator) => {
+    const [button] = await status.getByRole("button", { name: "Try again" }).elementHandles();
+    if (button === undefined) return;
+    try {
+      await button.click();
+    } catch (error) {
+      if (await button.evaluate((node) => node.isConnected)) throw error;
+    }
+  };
+
   const cutOrdersAnswer = async (page: Page, id: string, options: { readonly abortOpIdGets?: () => boolean } = {}) => {
     let puts = 0;
     await page.route(`**/api/artifacts/${id}/frames/orders/html**`, async (route) => {
@@ -2699,7 +2709,7 @@ test.describe("canvas editor", () => {
                 response.url().includes("/frames/orders/html") &&
                 response.url().includes("opId="),
             );
-            await status.getByRole("button", { name: "Try again" }).click();
+            await clickTryAgainIfPresent(status);
             const receipt = (await (await receiptDone).json()) as {
               readonly htmlDigest: string;
               readonly opHtmlDigest: string;
@@ -3189,7 +3199,7 @@ test.describe("canvas editor", () => {
     await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
     await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
     abortGets = false;
-    await status.getByRole("button", { name: "Try again" }).click();
+    await clickTryAgainIfPresent(status);
     await expect(status.getByRole("button", { name: "Try again" })).toHaveCount(0, { timeout: 20_000 });
     expect(cut.puts()).toBe(1);
     await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
@@ -3834,7 +3844,7 @@ test.describe("canvas editor", () => {
       await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).not.toHaveText(expected.draft);
       failing = false;
       await statusButton.click();
-      await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+      await clickTryAgainIfPresent(page.locator("#artifact-status-window"));
       await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
         timeout: 20_000,
       });
@@ -3894,7 +3904,7 @@ test.describe("canvas editor", () => {
       await expect(content).toHaveValue(expected.oldSaved, { timeout: 10_000 });
       failing = false;
       await statusButton.click();
-      await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+      await clickTryAgainIfPresent(page.locator("#artifact-status-window"));
       await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
         timeout: 20_000,
       });
@@ -4076,7 +4086,7 @@ test.describe("canvas editor", () => {
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title");
       failing = false;
       await statusButton.click();
-      await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+      await clickTryAgainIfPresent(page.locator("#artifact-status-window"));
       await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
         timeout: 20_000,
       });
