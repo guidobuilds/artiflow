@@ -969,3 +969,119 @@ test("the Orders example produces the complete displayed labels and depths", () 
     true,
   );
 });
+
+const TECHNICAL_LAYER_TAGS = new Set([
+  "head",
+  "script",
+  "style",
+  "template",
+  "noscript",
+  "meta",
+  "link",
+  "title",
+  "base",
+  "br",
+  "wbr",
+  "source",
+  "track",
+  "param",
+  "option",
+  "optgroup",
+  "datalist",
+]);
+
+const selectableIdsOf = (root: InteriorNode): string[] => {
+  const ids: string[] = [];
+  const walk = (node: InteriorNode): void => {
+    const tag = node.tag.toLowerCase();
+    if (TECHNICAL_LAYER_TAGS.has(tag)) return;
+    if (tag === "input" && (node.naming?.inputType ?? "").toLowerCase() === "hidden") return;
+    ids.push(node.id);
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return ids;
+};
+
+const generatedLayerRoots = (): readonly InteriorNode[] => [
+  bodyWith(
+    node("0/0", { tag: "div", role: "column" }, [
+      namingNode("0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  bodyWith(
+    node("0/0", { tag: "div", role: "column" }, [
+      node("0/0/0", { tag: "div", role: "column" }, [
+        namingNode("0/0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  bodyWith(
+    node("0/0", { tag: "svg", role: "graphic" }, [
+      node("0/0/0", { tag: "g", role: "graphic" }, [node("0/0/0/0", { tag: "path", role: "graphic" })]),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  bodyWith(
+    node("0/0", { tag: "svg", role: "graphic" }, [
+      node("0/0/0", { tag: "g", role: "graphic" }, [
+        node("0/0/0/0", { tag: "g", role: "graphic" }, [node("0/0/0/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  bodyWith(
+    node("0/0", { tag: "section", role: "column", styles: { "background-color": "#ffffff" } }, [
+      node("0/0/0", { tag: "div", role: "column" }, [
+        namingNode("0/0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+      node("0/0/1", { tag: "svg", role: "graphic" }, [
+        node("0/0/1/0", { tag: "g", role: "graphic" }, [node("0/0/1/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  bodyWith(
+    node("0/0", { tag: "div", role: "column" }, [
+      node("0/0/0", { tag: "svg", role: "graphic" }, [
+        node("0/0/0/0", { tag: "g", role: "graphic" }, [node("0/0/0/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+];
+
+test("for generated wrapper and svg trees removing selectionOnly rows leaves the unselected tree", () => {
+  for (const root of generatedLayerRoots()) {
+    const unselected = interiorDisplayedTreeOf({ root });
+    const unselectedRows = flattenRows(unselected.root);
+    assert.equal(
+      unselectedRows.every((entry) => entry.row.selectionOnly === false),
+      true,
+      root.id,
+    );
+    const unselectedIds = unselectedRows.map((entry) => entry.id);
+    for (const selected of selectableIdsOf(root)) {
+      const tree = interiorDisplayedTreeOf({ root, selected });
+      assert.equal(tree.count, unselected.count, `count with ${selected}`);
+      const rows = flattenRows(tree.root);
+      const kept = rows.filter((entry) => !entry.row.selectionOnly);
+      const extra = rows.filter((entry) => entry.row.selectionOnly);
+      assert.deepEqual(
+        kept.map((entry) => entry.id),
+        unselectedIds,
+        `kept rows with ${selected}`,
+      );
+      assert.equal(
+        extra.every((entry) => !unselectedIds.includes(entry.id)),
+        true,
+        `extra ids with ${selected}`,
+      );
+      for (const entry of rows) {
+        if (entry.row.type === "icon") assert.equal(entry.row.selectionOnly, false, `svg row with ${selected}`);
+      }
+    }
+  }
+});

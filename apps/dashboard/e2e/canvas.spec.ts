@@ -259,6 +259,21 @@ const layersScene = (): SceneShape => {
   return scene;
 };
 
+const layersSceneOf = (html: string, width = 1200, height = 900): SceneShape => {
+  const scene = emptyScene();
+  scene.frames.push(frameOf(scene, "orders", "Orders", { w: width, h: height, html }));
+  return scene;
+};
+
+const PARENT_WRAPPER_HTML = `<!doctype html><html style="width:640px;height:420px"><head><meta charset="utf-8"></head><body style="margin:0;width:640px;height:420px;font:16px/1.5 system-ui"><div><p>Wrapped text</p></div><p>Other text</p></body></html>`;
+
+const SVG_STROKE_HTML = `<!doctype html><html style="width:640px;height:420px"><head><meta charset="utf-8"></head><body style="margin:0;width:640px;height:420px;font:16px/1.5 system-ui"><h1>Icon card</h1><svg width="64" height="64" viewBox="0 0 64 64" style="display:block"><g><path d="M12 12 L52 52" stroke="#111111" stroke-width="6" fill="none"></path></g></svg><p>Icon caption</p></body></html>`;
+
+const LARGE_LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui"><div><p style="margin:0">Wrapped near top</p></div>${Array.from(
+  { length: 305 },
+  () => `<p style="margin:0">Repeated</p>`,
+).join("")}</body></html>`;
+
 const ORDER_ROWS = [
   "Orders",
   "Column Recent purchases this week",
@@ -283,6 +298,12 @@ const frameHtmlOf = async (page: Page, id: string, frame: string): Promise<strin
 };
 
 const elementLayersTree = (page: Page) => page.getByRole("tree", { name: "Element layers" });
+
+const layerCount = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-count");
+
+const layerFooter = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-footer");
+
+const layerShowMore = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-more");
 
 const openOrdersLayers = async (page: Page): Promise<Locator> => {
   await page.getByRole("button", { name: "Pages and layers", exact: true }).click();
@@ -2885,6 +2906,103 @@ test.describe("canvas editor", () => {
     await tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true }).click();
     await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
     await expect(tree.getByRole("treeitem", { name: "Button Close", exact: true })).toHaveAttribute("aria-level", "4");
+  });
+
+  test("Select parent from a text inside a collapsed wrapper keeps the header at N/N", async ({ page }) => {
+    const id = await newCanvas(page, "Orders wrapper count", layersSceneOf(PARENT_WRAPPER_HTML, 640, 420));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("3/3");
+    const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped text", exact: true });
+    await wrapped.click();
+    await expect(wrapped).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Element actions for p", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(layerCount(page)).toHaveText("3/3");
+    await tree.getByRole("treeitem", { name: "Text Other text", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
+    await expect(layerCount(page)).toHaveText("3/3");
+  });
+
+  test("clicking an svg stroke selects the path inside the g and keeps the svg row in place at N/N", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders svg count", layersSceneOf(SVG_STROKE_HTML, 640, 420));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("4/4");
+    const icon = tree.getByRole("treeitem", { name: "Icon", exact: true });
+    const iconId = await icon.getAttribute("data-node-id");
+    if (iconId === null) throw new Error("the svg row has no node id");
+    await expect(icon).toHaveAttribute("aria-level", "2");
+    await selectFrame(page, "Orders");
+    const path = page.frameLocator(".canvas-frame[data-frame-id='orders'] iframe").locator("svg path");
+    await expect(path).toHaveCount(1);
+    const box = await path.boundingBox();
+    if (box === null) throw new Error("the svg stroke has no box");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const selected = tree.locator('[role="treeitem"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toBeVisible();
+    await expect(selected).toHaveAttribute("aria-label", "Group");
+    await expect(selected).toHaveAttribute("aria-level", "4");
+    await expect(layerCount(page)).toHaveText("4/4");
+    await expect(icon).toHaveAttribute("data-node-id", iconId);
+    await expect(icon).toHaveAttribute("aria-level", "2");
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toBeVisible();
+    const labels = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(labels.slice(0, 4)).toEqual(["Orders", "Heading Icon card", "Icon", "Column"]);
+  });
+
+  test("a selected wrapper in a large tree keeps its selection, numbers and N/N after Show more", async ({ page }) => {
+    const id = await newCanvas(page, "Orders large count", layersSceneOf(LARGE_LAYERS_HTML));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("300/307");
+    await expect(layerFooter(page)).toHaveText("… 7 more not shown");
+    await expect(layerShowMore(page)).toHaveText("Show more (7)");
+    const repeatedLabels = async () =>
+      tree
+        .getByRole("treeitem")
+        .evaluateAll((items) =>
+          items
+            .map((item) => [item.getAttribute("data-node-id"), item.getAttribute("aria-label")] as const)
+            .filter((entry) => (entry[1] ?? "").startsWith("Text Repeated, ")),
+        );
+    const before = new Map(await repeatedLabels());
+    expect(before.size).toBe(298);
+    const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped near top", exact: true });
+    await wrapped.click();
+    await page.getByRole("button", { name: "Element actions for p", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(layerCount(page)).toHaveText("299/307");
+    await expect(layerFooter(page)).toHaveText("… 8 more not shown");
+    await expect(layerShowMore(page)).toHaveText("Show more (8)");
+    for (const [entryId, label] of await repeatedLabels()) expect(before.get(entryId)).toBe(label);
+    await layerShowMore(page).click();
+    await expect(layerCount(page)).toHaveText("307/307");
+    await expect(layerFooter(page)).toHaveCount(0);
+    await expect(layerShowMore(page)).toHaveCount(0);
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    const after = await repeatedLabels();
+    expect(after.length).toBe(305);
+    for (const [index, [entryId, label]] of after.entries()) {
+      expect(label).toBe(`Text Repeated, ${index + 1} of 305`);
+      const beforeLabel = before.get(entryId);
+      if (beforeLabel !== undefined) expect(label).toBe(beforeLabel);
+    }
   });
 
   test("a layer row moves as the editor", async ({ page }) => {

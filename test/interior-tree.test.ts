@@ -18,7 +18,9 @@ import {
   interiorTreeToggle,
   interiorTreeTypeSearchOf,
   interiorTreeViewOf,
+  type InteriorTreeRow,
 } from "../apps/dashboard/src/canvas/interior-tree.ts";
+import { interiorLayerLabelOf } from "../apps/dashboard/src/canvas/interior-layer-name.ts";
 import {
   INTERIOR_ROLES,
   type InteriorNode,
@@ -701,4 +703,182 @@ test("every role has its own glyph", () => {
   const glyphs = INTERIOR_ROLES.map((role) => INTERIOR_ROLE_GLYPH[role]);
   assert.equal(glyphs.length, 5);
   assert.equal(new Set(glyphs).size, 5);
+});
+
+const TECHNICAL_LAYER_TAGS = new Set([
+  "head",
+  "script",
+  "style",
+  "template",
+  "noscript",
+  "meta",
+  "link",
+  "title",
+  "base",
+  "br",
+  "wbr",
+  "source",
+  "track",
+  "param",
+  "option",
+  "optgroup",
+  "datalist",
+]);
+
+const selectableIdsOf = (root: InteriorNode): string[] => {
+  const ids: string[] = [];
+  const walk = (node: InteriorNode): void => {
+    const tag = node.tag.toLowerCase();
+    if (TECHNICAL_LAYER_TAGS.has(tag)) return;
+    if (tag === "input" && (node.naming?.inputType ?? "").toLowerCase() === "hidden") return;
+    ids.push(node.id);
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return ids;
+};
+
+const generatedLayerSnapshots = (): readonly InteriorSnapshot[] => [
+  htmlWith(
+    node("0/1/0", { tag: "div", role: "column" }, [
+      namingNode("0/1/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  htmlWith(
+    node("0/1/0", { tag: "div", role: "column" }, [
+      node("0/1/0/0", { tag: "div", role: "column" }, [
+        namingNode("0/1/0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  htmlWith(
+    node("0/1/0", { tag: "svg", role: "graphic" }, [
+      node("0/1/0/0", { tag: "g", role: "graphic" }, [node("0/1/0/0/0", { tag: "path", role: "graphic" })]),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  htmlWith(
+    node("0/1/0", { tag: "svg", role: "graphic" }, [
+      node("0/1/0/0", { tag: "g", role: "graphic" }, [
+        node("0/1/0/0/0", { tag: "g", role: "graphic" }, [node("0/1/0/0/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  htmlWith(
+    node("0/1/0", { tag: "section", role: "column", styles: { "background-color": "#ffffff" } }, [
+      node("0/1/0/0", { tag: "div", role: "column" }, [
+        namingNode("0/1/0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+      node("0/1/0/1", { tag: "svg", role: "graphic" }, [
+        node("0/1/0/1/0", { tag: "g", role: "graphic" }, [node("0/1/0/1/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+  htmlWith(
+    node("0/1/0", { tag: "div", role: "column" }, [
+      node("0/1/0/0", { tag: "svg", role: "graphic" }, [
+        node("0/1/0/0/0", { tag: "g", role: "graphic" }, [node("0/1/0/0/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+    ]),
+    namingNode("0/1/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+  ),
+];
+
+const comparableRowOf = (row: InteriorTreeRow) => ({
+  id: row.id,
+  tag: row.tag,
+  role: row.role,
+  type: row.type,
+  word: row.word,
+  name: row.name,
+  number: row.number,
+  total: row.total,
+  hidden: row.hidden,
+  link: row.link,
+  artboard: row.artboard,
+  accessibleName: row.accessibleName,
+  children: row.children,
+});
+
+test("for generated wrapper and svg trees every selection and limit keeps shown within total and rows unchanged", () => {
+  for (const snapshot of generatedLayerSnapshots()) {
+    const ids = selectableIdsOf(snapshot.root);
+    assert.ok(ids.length > 0);
+    const unselected = interiorTreeViewOf({
+      snapshot,
+      expanded: ids,
+      artboardName: "Orders",
+      limit: ids.length + 32,
+    });
+    const unselectedIds = new Set(idsOf(unselected.rows));
+    const unselectedRows = new Map(idsOf(unselected.rows).map((id, index) => [id, unselected.rows[index]]));
+    const limits = [...new Set([1, 2, 3, 4, 5, unselected.total - 1, unselected.total, unselected.total + 1])].filter(
+      (limit) => limit >= 1,
+    );
+    for (const selected of [null, ...ids]) {
+      const full = interiorTreeViewOf({
+        snapshot,
+        expanded: ids,
+        selected,
+        artboardName: "Orders",
+        limit: ids.length + 32,
+      });
+      assert.equal(full.total, unselected.total, `total with ${selected}`);
+      assert.equal(full.shown, full.total, `all branches open with ${selected}`);
+      assert.ok(full.shown <= full.total, `shown within total with ${selected}`);
+      const extra = full.rows.filter((row) => !unselectedIds.has(row.id));
+      const kept = full.rows.filter((row) => unselectedIds.has(row.id));
+      assert.deepEqual(
+        kept.map(comparableRowOf),
+        idsOf(unselected.rows).map((id) => {
+          const row = unselectedRows.get(id);
+          assert.notEqual(row, undefined);
+          return comparableRowOf(row as InteriorTreeRow);
+        }),
+        `rows without extras with ${selected}`,
+      );
+      assert.equal(
+        extra.every((row) => row.selected || row.type === "column" || row.type === "group"),
+        true,
+        `extra rows remain selection or svg rows with ${selected}`,
+      );
+      for (const limit of limits) {
+        const view = interiorTreeViewOf({
+          snapshot,
+          expanded: ids,
+          selected,
+          artboardName: "Orders",
+          limit,
+        });
+        assert.equal(view.total, unselected.total, `limit ${limit} total with ${selected}`);
+        assert.ok(view.shown >= 0 && view.shown <= view.total, `limit ${limit} shown with ${selected}`);
+        assert.equal(view.hidden, view.total - view.shown, `limit ${limit} hidden with ${selected}`);
+        assert.equal(
+          view.footer,
+          view.hidden > 0 ? `… ${view.hidden} more not shown` : null,
+          `limit ${limit} footer with ${selected}`,
+        );
+      }
+    }
+  }
+});
+
+test("interiorLayerLabelOf returns the same label with and without a selection", () => {
+  for (const snapshot of generatedLayerSnapshots()) {
+    const ids = selectableIdsOf(snapshot.root);
+    const expected = ids.map((id) => interiorLayerLabelOf(snapshot, id, "Orders"));
+    for (const selected of [null, ...ids]) {
+      interiorDisplayedTreeForOf(snapshot, selected);
+      interiorTreeViewOf({ snapshot, expanded: ids, selected, artboardName: "Orders" });
+      assert.deepEqual(
+        ids.map((id) => interiorLayerLabelOf(snapshot, id, "Orders")),
+        expected,
+        `selected ${selected ?? "none"}`,
+      );
+    }
+  }
 });
