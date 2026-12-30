@@ -46,10 +46,10 @@ import {
   CANVAS_COMMENT_DRAFT_REASON,
   CANVAS_LOCKED_REASON,
   canvasArrangeOf,
-  canvasDownloadOf,
   canvasLayerDragOf,
   publishedExportRevisionOf,
   canvasLockedReason,
+  type CanvasAccess,
   type CanvasControls,
   type CanvasPreviewStatus,
 } from "./canvas-access.ts";
@@ -68,6 +68,7 @@ import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { PropertiesPanel } from "./inspector/PropertiesPanel.tsx";
 import { PropertiesToggle } from "./chrome/PropertiesToggle.tsx";
 import { propertiesTargetExists, propertiesTargetOf, propertiesVisibilityOf } from "./properties-target.ts";
+import { interiorSnapshotNodeOf } from "./interior-appearance-panel.ts";
 import { interiorReadNoticeOf } from "./interior-properties.ts";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
@@ -85,6 +86,7 @@ import { usePlayMode } from "./hooks/usePlayMode.ts";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
 import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
+import { useArtboardCommands } from "./hooks/useArtboardCommands.ts";
 import { useArtboardExport } from "./hooks/useArtboardExport.ts";
 import type { StageGestures } from "./hooks/useStageGestures.ts";
 import type { useSceneActions } from "./hooks/useSceneActions.ts";
@@ -112,6 +114,7 @@ export type CanvasWorkspaceProps = {
   readonly publishedArtboards?: boolean;
   readonly liveShareable?: boolean;
   readonly liveFrameDigests?: Readonly<Record<string, string | null>>;
+  readonly access: CanvasAccess;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
   readonly revisionNumber: number | null;
@@ -161,6 +164,7 @@ export function CanvasWorkspace({
   publishedArtboards = false,
   liveShareable = false,
   liveFrameDigests,
+  access,
   controls,
   documentTitle,
   revisionNumber,
@@ -468,11 +472,14 @@ export function CanvasWorkspace({
   const { interiorSelection, clearInteriorSelection } = interior;
   const commentDraftOpen = sceneComments.draft !== null || sceneComments.interiorComposing;
   const element = interiorSelection !== null && interiorSelection.frameId === frame?.id ? interiorSelection : null;
+  const elementSnapshot =
+    element !== null && interior.interiorSnapshotFrame === element.frameId ? interior.interiorSnapshot : null;
+  const elementNode = element === null ? null : interiorSnapshotNodeOf(elementSnapshot, element.hit.id);
   const elementRead =
     element === null
       ? "ready"
       : interior.interiorSnapshot !== null && interior.interiorSnapshotFrame === element.frameId
-        ? (edits?.interiorAppearanceNode ?? null) !== null
+        ? elementNode !== null
           ? "ready"
           : interior.interiorReading
             ? "reading"
@@ -480,6 +487,8 @@ export function CanvasWorkspace({
         : interior.interiorReadFailure !== null && interior.interiorReadFailure.frameId === element.frameId
           ? "missing"
           : "reading";
+  const elementFrameName =
+    element === null ? null : (frames.find((entry) => entry.id === element.frameId)?.name ?? null);
   const propertiesTarget = propertiesTargetOf({
     scene,
     frames,
@@ -488,6 +497,8 @@ export function CanvasWorkspace({
     element,
     elementRead,
     artboardSelected,
+    snapshot: elementSnapshot,
+    artboardName: elementFrameName,
   });
   const properties = propertiesVisibilityOf(panel.panel, {
     playing,
@@ -710,11 +721,6 @@ export function CanvasWorkspace({
     selectedArtboard === null
       ? null
       : artboardPreviewKeyOf(artifactId, selectedArtboard, systemSignature, publishedRevisionId);
-  const storedPreview = selectedArtboard === null ? undefined : previewStatus[selectedArtboard.id];
-  const selectedPreviewStatus: CanvasPreviewStatus =
-    selectedArtboard === null || storedPreview === undefined || storedPreview.key !== selectedSourceKey
-      ? "loading"
-      : storedPreview.status;
   const snapshotSource = (interior as { readonly interiorSnapshotSource?: string | null }).interiorSnapshotSource;
   const snapshotReady =
     selectedArtboard !== null &&
@@ -723,9 +729,23 @@ export function CanvasWorkspace({
     interior.interiorSnapshotFrame === selectedArtboard.id &&
     interior.interiorSnapshotRef.current === interior.interiorSnapshot &&
     (snapshotSource === undefined || snapshotSource === selectedSourceKey);
-  const downloadControl = canvasDownloadOf(topControls.download, {
-    preview: selectedPreviewStatus,
+  const commandFrame = propertiesTarget.kind === "artboard" ? propertiesTarget.frame : null;
+  const commands = useArtboardCommands({
+    frame: commandFrame,
+    access,
+    oldVersion: route.revision !== null,
+    editLocked: controls.editLocked,
+    pages,
+    pageId: commandFrame?.page ?? page?.id ?? "",
+    revisionId: route.revision,
+    previews: previewStatus,
+    previewKey: selectedSourceKey,
+    activeArtboardId: selectedArtboard?.id ?? null,
     snapshotReady,
+    exportState: interior.interiorExport,
+    onToggleLock: (frameId) => toggleFrameLock(frameId),
+    onMoveToPage: (nextPageId, frameId) => assignSelectionToPage(nextPageId, frameId),
+    onExport: (request) => runInteriorExport.runInteriorExport(request),
   });
   const arrangeControl = canvasArrangeOf(topControls.arrange, controls.editLocked);
   const statusReservations = (agent?.reservations ?? []).filter(
@@ -810,7 +830,7 @@ export function CanvasWorkspace({
       buttonRef={propertiesToggleRef}
     />
   ) : null;
-  const elementText = edits?.interiorAppearanceNode?.text.trim() ?? "";
+  const elementText = (edits?.interiorAppearanceNode ?? elementNode)?.text.trim() ?? "";
   const propertiesPanel = properties.visible ? (
     <PropertiesPanel
       target={propertiesTarget}
@@ -829,19 +849,14 @@ export function CanvasWorkspace({
         session={session}
         scene={scene}
         removeSelected={removeFromProperties}
-        pageId={page?.id ?? ""}
-        pages={pages}
-        toggleFrameLock={toggleFrameLock}
-        assignSelectionToPage={assignSelectionToPage}
         bringToFront={bringSelectedToFront}
         sendToBack={sendSelectedToBack}
         interior={interior}
         edits={edits}
+        commands={commands}
         arrange={arrangeControl}
-        download={downloadControl}
         runInteriorExport={runInteriorExport.runInteriorExport}
         onPlay={enterPlay}
-        revisionId={route.revision}
       />
     </PropertiesPanel>
   ) : null;

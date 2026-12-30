@@ -286,6 +286,9 @@ const mountGestures = (input: {
   selected?: string[];
   artboardSelected?: string | null;
   interior?: Record<string, unknown>;
+  readOnly?: boolean;
+  allowEdits?: boolean;
+  sceneWrites?: boolean;
 }) => {
   const scene = input.scene;
   const activeFrame = scene.frames[0] as SceneFrame;
@@ -356,9 +359,9 @@ const mountGestures = (input: {
     layout: { placements: [{ frameId: "frame-1", x: 0, y: 0 }], width: 400, height: 300, origin: { x: 0, y: 0 } },
     visibleNotes: [],
     frame: activeFrame,
-    readOnly: false,
-    allowEdits: true,
-    sceneWrites: true,
+    readOnly: input.readOnly ?? false,
+    allowEdits: input.allowEdits ?? true,
+    sceneWrites: input.sceneWrites ?? true,
     endTextEdit: () => {},
     isSelected: (id: string) => selected.includes(id),
     selected,
@@ -482,6 +485,33 @@ test("locked node drags, resizes and frame drags are silent until the drag thres
   assert.deepEqual(nodeRun.notices, [ARTBOARD_LOCKED_REASON]);
   nodeRun.gestures.endDrag(nodeRun.eventOf(nodeRun.elementOf("n1")));
   assert.deepEqual(nodeRun.updates, []);
+});
+
+test("a reader press on the selected artboard selects the HTML element under it without writing", () => {
+  const scene = sceneOf({ locked: false });
+  const requests: { readonly kind: string; readonly point: unknown }[] = [];
+  const run = mountGestures({
+    scene,
+    readOnly: true,
+    allowEdits: false,
+    sceneWrites: false,
+    artboardSelected: "frame-1",
+    interior: {
+      interiorEditing: true,
+      requestInteriorHit: (kind: string, point: unknown) => {
+        requests.push({ kind, point });
+        return `${kind}:1`;
+      },
+    },
+  });
+  const event = run.eventOf(run.elementOf("frame-1"), { clientX: 30, clientY: 30 });
+  run.gestures.startFrameDrag(event, run.frame);
+  assert.equal(run.captures.includes(1), true, "the press captures the pointer so release still selects");
+  run.gestures.onFramePointerUp(event);
+  assert.deepEqual(requests, [{ kind: "select", point: { x: 12, y: 12 } }]);
+  assert.deepEqual(run.setSelected, []);
+  assert.deepEqual(run.updates, [], "a reader press never publishes a scene");
+  assert.deepEqual(run.commits, [], "a reader press never records history");
 });
 
 test("interior pointer selects the pressed element and only announces element drag at the threshold", () => {

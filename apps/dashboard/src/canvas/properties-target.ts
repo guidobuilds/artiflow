@@ -1,10 +1,12 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
+import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { Scene, SceneCanvasNode, SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
 import type { ArtifactPanelState } from "../components/chrome/use-artifact-panel.ts";
 
 import { CANVAS_COMMENT_DRAFT_REASON, CANVAS_INTERACTING_REASON } from "./canvas-access.ts";
 import type { InteriorSelection } from "./interior-selection.ts";
+import { selectionNameOf, type SelectionNameInput } from "./inspector/selection-name.ts";
 import { locateNode } from "./scene-api.ts";
 
 export const PROPERTIES_LABEL = "Properties";
@@ -62,52 +64,112 @@ export type PropertiesTargetInput = {
   readonly element: InteriorSelection | null;
   readonly elementRead: "ready" | "reading" | "missing";
   readonly artboardSelected: string | null;
+  readonly snapshot?: InteriorSnapshot | null;
+  readonly artboardName?: string | null;
 };
-
-const NOTHING: PropertiesTarget = { kind: "none", key: "none", name: PROPERTIES_LABEL };
 
 export const elementKeyOf = (frameId: string, nodeId: string): string => `element:${frameId}:${nodeId}`;
 
+const nameOf = (input: SelectionNameInput): string => selectionNameOf(input).title;
+
 export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarget => {
+  const scene = input.scene;
+  const frames = input.frames;
+  const notes = input.notes;
+  const pages = scene.pages ?? [];
+  const pageNameOf = (frame: SceneFrame | null): string => {
+    const pageId = frame?.page ?? pages[0]?.id ?? null;
+    const found = pages.find((entry) => entry.id === pageId);
+    return found?.name ?? pages[0]?.name ?? "Canvas";
+  };
   const shown = input.selected.flatMap((id) => {
-    const located = locateNode(input.scene, id);
+    const located = locateNode(scene, id);
     if (located === null) return [];
     const owner = located.frame;
     const here =
-      owner === null
-        ? input.notes.some((entry) => entry.id === id)
-        : input.frames.some((entry) => entry.id === owner.id);
+      owner === null ? notes.some((entry) => entry.id === id) : frames.some((entry) => entry.id === owner.id);
     return here ? [{ node: located.node, frame: owner }] : [];
   });
   const first = shown[0];
   if (first !== undefined) {
+    const selected = shown.map((entry) => entry.node.id);
+    const name = nameOf({
+      scene,
+      frames,
+      notes,
+      selected,
+      element: null,
+      artboardSelected: null,
+      snapshot: null,
+      artboardName: null,
+      pageName: pageNameOf(first.frame),
+    });
     if (shown.length === 1 && first.node.type === "text")
-      return { kind: "text", key: `text:${first.node.id}`, name: "Text", node: first.node };
+      return { kind: "text", key: `text:${first.node.id}`, name, node: first.node };
     if (shown.length === 1 && first.node.type === "path")
-      return { kind: "path", key: `path:${first.node.id}`, name: "Stroke", node: first.node };
-    const frame = first.frame;
-    const together = frame !== null && shown.every((entry) => entry.frame?.id === frame.id);
+      return { kind: "path", key: `path:${first.node.id}`, name, node: first.node };
     return {
       kind: "selection",
-      key: `selection:${shown.map((entry) => entry.node.id).join(",")}`,
-      name: together ? frame.name : "Selection",
+      key: `selection:${selected.join(",")}`,
+      name,
       count: shown.length,
     };
   }
   const element = input.element;
-  if (element !== null && input.frames.some((entry) => entry.id === element.frameId))
+  if (element !== null && frames.some((entry) => entry.id === element.frameId)) {
+    const frame = frames.find((entry) => entry.id === element.frameId) ?? null;
     return {
       kind: "element",
       key: elementKeyOf(element.frameId, element.hit.id),
-      name: `<${element.hit.tag}>`,
+      name: nameOf({
+        scene,
+        frames,
+        notes,
+        selected: [],
+        element,
+        artboardSelected: null,
+        snapshot: input.snapshot ?? null,
+        artboardName: input.artboardName ?? frame?.name ?? null,
+        pageName: pageNameOf(frame),
+      }),
       frameId: element.frameId,
       nodeId: element.hit.id,
       state: input.elementRead,
     };
-  const artboard = input.frames.find((entry) => entry.id === input.artboardSelected);
+  }
+  const artboard = frames.find((entry) => entry.id === input.artboardSelected);
   if (artboard !== undefined)
-    return { kind: "artboard", key: `artboard:${artboard.id}`, name: artboard.name, frame: artboard };
-  return NOTHING;
+    return {
+      kind: "artboard",
+      key: `artboard:${artboard.id}`,
+      name: nameOf({
+        scene,
+        frames,
+        notes,
+        selected: [],
+        element: null,
+        artboardSelected: artboard.id,
+        snapshot: null,
+        artboardName: null,
+        pageName: pageNameOf(artboard),
+      }),
+      frame: artboard,
+    };
+  return {
+    kind: "none",
+    key: "none",
+    name: nameOf({
+      scene,
+      frames,
+      notes,
+      selected: [],
+      element: null,
+      artboardSelected: null,
+      snapshot: null,
+      artboardName: null,
+      pageName: pages[0]?.name ?? "Canvas",
+    }),
+  };
 };
 
 export const propertiesTargetExists = (scene: Scene, target: PropertiesTarget): boolean => {

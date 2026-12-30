@@ -739,20 +739,28 @@ export function useStageGestures({
       event.stopPropagation();
       return;
     }
+    const interiorHere = entry.id === frame?.id && entry.id === artboardSelected;
     if (!allowEdits || readOnly) {
       event.stopPropagation();
+      if (interiorHere) {
+        startInteriorPress(event, entry);
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
       selectArtboard(entry.id);
       return;
     }
     event.stopPropagation();
     if (!sceneWrites) {
       endTextEdit();
+      if (interiorHere) {
+        startInteriorPress(event, entry);
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
       selectArtboard(entry.id);
       return;
     }
     const snapshot = session.current?.state.scene ?? scene;
     const currentFrame = snapshot.frames.find((candidate) => candidate.id === entry.id) ?? entry;
-    const interiorHere = entry.id === frame?.id && entry.id === artboardSelected;
     if (interiorHere) startInteriorPress(event, entry);
     if (frameIsLocked(currentFrame)) {
       if (startGroupDrag(event, entry)) return;

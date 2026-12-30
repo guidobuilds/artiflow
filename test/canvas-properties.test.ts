@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
-import type { InteriorNode } from "@artiflow/domain/interior-protocol";
+import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
 import { artifactPanelAfterToggle } from "../apps/dashboard/src/components/chrome/use-artifact-panel.ts";
 import { selectionWithArtboard, selectionWithNodes } from "../apps/dashboard/src/canvas/canvas-selection.ts";
@@ -96,12 +96,66 @@ test("the target follows what the canvas shows as selected", () => {
   assert.equal(targetOf({ artboardSelected: "later" }).kind, "none", "an artboard remembered from another page");
   assert.equal(targetOf({ artboardSelected: "deleted" }).kind, "none");
   assert.equal(targetOf({ selected: ["label"], artboardSelected: "orders" }).kind, "text");
+  assert.equal(targetOf({ selected: ["label"] }).name, "Hi");
   const shape = targetOf({ selected: ["shape"] });
-  assert.deepEqual([shape.kind, shape.name], ["selection", "Native"]);
+  assert.deepEqual([shape.kind, shape.name], ["selection", "Rectangle"]);
   const several = targetOf({ selected: ["shape", "label"] });
   assert.equal(several.kind === "selection" && several.count, 2);
+  assert.equal(several.name, "2 objects");
   assert.equal(propertiesAnnouncementOf(several), "2 selected");
   assert.equal(propertiesAnnouncementOf(targetOf()), "Nothing selected");
+});
+
+test("selection names come through the one name adapter", () => {
+  const buttonSnapshot: InteriorSnapshot = {
+    root: {
+      id: "0",
+      tag: "html",
+      role: "column",
+      box: { x: 0, y: 0, width: 100, height: 100 },
+      text: "Pay",
+      styles: {},
+      inline: "",
+      children: [
+        {
+          id: "0/0",
+          tag: "body",
+          role: "column",
+          box: { x: 0, y: 0, width: 100, height: 100 },
+          text: "Pay",
+          styles: {},
+          inline: "",
+          children: [
+            {
+              id: "0/1",
+              tag: "button",
+              role: "button",
+              box: { x: 0, y: 0, width: 100, height: 40 },
+              text: "Pay",
+              styles: {},
+              inline: "",
+              children: [],
+            },
+          ],
+        },
+      ],
+    },
+    digest: "digest",
+    nodes: 3,
+    depth: 3,
+    bytes: 1,
+    truncated: false,
+    truncation: [],
+  };
+  const named = targetOf({
+    element: element("orders"),
+    snapshot: buttonSnapshot,
+    artboardName: "Orders",
+  });
+  assert.equal(named.kind, "element");
+  assert.equal(named.name, "Pay");
+  const waiting = targetOf({ element: element("orders"), artboardSelected: "orders" });
+  assert.equal(waiting.name, "Button");
 });
 
 test("a failed read never claims that a change was lost", () => {
@@ -115,7 +169,7 @@ test("a failed read never claims that a change was lost", () => {
 test("an element still being read is its own target, never its artboard", () => {
   const reading = targetOf({ element: element("orders"), elementRead: "reading", artboardSelected: "orders" });
   assert.equal(reading.kind === "element" && reading.state, "reading");
-  assert.equal(reading.name, "<button>");
+  assert.equal(reading.name, "Button");
   const ready = targetOf({ element: element("orders"), artboardSelected: "orders" });
   assert.equal(ready.key, reading.key, "finishing the read keeps the same target");
   assert.equal(targetOf({ element: element("later") }).kind, "none");

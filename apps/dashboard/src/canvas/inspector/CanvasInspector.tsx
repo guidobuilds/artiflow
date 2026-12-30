@@ -1,26 +1,29 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
+import { interiorAppearanceOf } from "@artiflow/domain/interior-appearance";
+import { frameArtboardModeOf, type Scene } from "@artiflow/domain/scene";
 
 import { Select } from "@/components/ui/select.tsx";
 
+import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
 import {
   InteriorProperties,
+  interiorPropertiesNodeOf,
   type InteriorExportRequest,
   type InteriorPropertiesRenderSelect,
 } from "../interior-properties.ts";
-import { frameArtboardModeOf, frameHtmlOf, type Scene, type ScenePage } from "@artiflow/domain/scene";
-import { CANVAS_NOT_READY_REASON } from "../canvas-access.ts";
 import type { PropertiesTarget } from "../properties-target.ts";
 import { PropertyEditsProvider } from "../property-edits.ts";
+import { updateStrokeNode } from "../pencil.ts";
+import { updateTextNode } from "../scene-api.ts";
+import type { SceneAutosave } from "../scene-autosave.ts";
 import { ArrangeSection } from "./ArrangeSection.tsx";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { ElementInspector } from "./ElementInspector.tsx";
 import { PathInspector } from "./PathInspector.tsx";
 import { TextInspector } from "./TextInspector.tsx";
-import { frameIsLocked, updateTextNode } from "../scene-api.ts";
-import { updateStrokeNode } from "../pencil.ts";
-import { SceneAutosave } from "../scene-autosave.ts";
 
 const DIRECTION_PATHS: Record<string, string> = {
   row: "M5 12h14M13 6l6 6-6 6",
@@ -80,19 +83,14 @@ export function CanvasInspector({
   session,
   scene,
   removeSelected,
-  pageId,
-  pages,
-  toggleFrameLock,
-  assignSelectionToPage,
   bringToFront,
   sendToBack,
   interior,
   edits,
+  commands,
   arrange,
-  download,
   runInteriorExport,
   onPlay,
-  revisionId,
 }: {
   target: PropertiesTarget;
   readOnly: boolean;
@@ -101,19 +99,14 @@ export function CanvasInspector({
   session: React.RefObject<SceneAutosave | null>;
   scene: Scene;
   removeSelected: () => void;
-  pageId: string;
-  pages: ScenePage[];
-  toggleFrameLock: (frameId: string) => void;
-  assignSelectionToPage: (id: string, frameId: string) => void;
   bringToFront: () => void;
   sendToBack: () => void;
   interior: InteriorSession;
   edits?: InteriorEdits;
+  commands: ArtboardCommands;
   arrange: ControlState;
-  download: ControlState;
   runInteriorExport: (request: InteriorExportRequest) => void | Promise<void>;
   onPlay: (frameId: string) => void;
-  revisionId: string | null;
 }) {
   const { interiorSnapshot, interiorEditing, interiorExport, propertyEdits, requestInteriorPatch } = interior;
   if (target.kind === "none") return null;
@@ -152,10 +145,14 @@ export function CanvasInspector({
       />
     );
   if (target.kind === "element") {
-    const node = edits?.interiorAppearanceNode ?? null;
-    const panelNode = edits?.interiorPanelNode ?? null;
-    const editTarget = edits?.interiorEditTarget ?? null;
-    if (edits === undefined || node === null || editTarget === null) return null;
+    const node = edits?.interiorAppearanceNode ?? interiorSnapshotNodeOf(interiorSnapshot, target.nodeId);
+    const panelNode = edits?.interiorPanelNode ?? interiorPropertiesNodeOf(interiorSnapshot, target.nodeId);
+    const editTarget = edits?.interiorEditTarget ?? {
+      frameId: target.frameId,
+      nodeId: target.nodeId,
+      name: target.name,
+    };
+    if (node === null) return null;
     const here = (entry: { readonly frameId: string | null; readonly nodeId: string | null } | null): boolean =>
       entry !== null && entry.frameId === target.frameId && entry.nodeId === target.nodeId;
     const { interiorEditIssue, interiorEditNotice, interiorPatchPending } = interior;
@@ -164,8 +161,8 @@ export function CanvasInspector({
         <ElementInspector
           node={node}
           disabled={readOnly}
-          interiorAppearance={edits.interiorAppearance}
-          onInteriorAppearance={edits.applyInteriorAppearance}
+          interiorAppearance={edits?.interiorAppearance ?? interiorAppearanceOf(node)}
+          onInteriorAppearance={edits?.applyInteriorAppearance ?? (() => {})}
         >
           {panelNode === null ? null : (
             <InteriorProperties
@@ -178,8 +175,12 @@ export function CanvasInspector({
               exportPending={interiorExport.pending}
               exportNotice={interiorExport.notice}
               exportError={interiorExport.error}
-              onPatch={(ops) => requestInteriorPatch(editTarget, ops)}
+              onPatch={(ops) => {
+                if (edits === undefined) return;
+                requestInteriorPatch(editTarget, ops);
+              }}
               onHold={(save) => {
+                if (edits === undefined) return;
                 if (save === null) propertyEdits.release("interior");
                 else propertyEdits.hold("interior", save);
               }}
@@ -192,31 +193,14 @@ export function CanvasInspector({
     );
   }
   if (target.kind !== "artboard") return null;
+  if (commands === null) return null;
   const { frame } = target;
-  const inline = frameHtmlOf(frame) !== null;
-  const exportable: ControlState = !inline
-    ? { kind: "absent" }
-    : interior.artboardFrame?.id === frame.id
-      ? download
-      : { kind: "blocked", reason: CANVAS_NOT_READY_REASON };
   return (
     <ArtboardInspector
-      frameId={frame.id}
       width={frame.w}
       height={frame.h}
-      locked={frameIsLocked(frame)}
-      pageId={frame.page ?? pageId}
-      pages={pages}
-      arrange={arrange}
-      download={exportable}
-      exportPending={interiorExport.pending}
-      exportNotice={interiorExport.notice}
-      exportError={interiorExport.error}
-      revisionId={revisionId}
+      commands={commands}
       onPlay={frameArtboardModeOf(frame) === null ? null : () => onPlay(frame.id)}
-      onToggleLock={() => toggleFrameLock(frame.id)}
-      onMoveToPage={(id) => assignSelectionToPage(id, frame.id)}
-      onExport={(exportScale) => void runInteriorExport({ target: "artboard", scale: exportScale })}
     />
   );
 }

@@ -991,27 +991,30 @@ const headerOf = (interact: ControlState, play: ControlState, ready: boolean, li
 const inspectorOf = (arrange: ControlState, download: ControlState, pending = false) =>
   withShim(
     createElement(ArtboardInspector, {
-      frameId: "frame-1",
-      name: "Board",
       width: 1280,
       height: 800,
-      locked: false,
-      pageId: "page-1",
-      pages: [
-        { id: "page-1", name: "Web" },
-        { id: "page-2", name: "Mobile" },
-      ],
-      arrange,
-      download,
-      exportPending: pending,
-      exportNotice: null,
-      exportError: null,
-      revisionId: null,
       onPlay: () => {},
-      onToggleLock: () => {},
-      onMoveToPage: () => {},
-      onExport: () => {},
-      onClose: () => {},
+      commands: {
+        frameId: "frame-1",
+        lock: { control: arrange, pressed: false, run: () => {} },
+        move: {
+          control: arrange,
+          pageId: "page-1",
+          pages: [
+            { id: "page-1", name: "Web" },
+            { id: "page-2", name: "Mobile" },
+          ],
+          run: () => {},
+        },
+        copyLink: { control: { kind: "enabled" }, notice: null, run: async () => {} },
+        download: {
+          control: download,
+          pending,
+          notice: null,
+          error: null,
+          run: () => {},
+        },
+      },
     }),
   );
 
@@ -1704,11 +1707,21 @@ function App() {
       ),
       createElement("div", { id: "card-inspector" },
         createElement(ArtboardInspector, {
-          frameId: frame.id, name: frame.name, width: frame.w, height: frame.h, locked: false,
-          pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], arrange: enabled, download,
-          exportPending: false, exportNotice: null, exportError: null, revisionId: null,
-          onPlay: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
-          onExport: () => { calls.export += 1; }, onClose: () => {},
+          width: frame.w, height: frame.h,
+          onPlay: () => {},
+          commands: {
+            frameId: frame.id,
+            lock: { control: enabled, pressed: false, run: () => {} },
+            move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+            copyLink: { control: enabled, notice: null, run: async () => {} },
+            download: {
+              control: download,
+              pending: false,
+              notice: null,
+              error: null,
+              run: () => { if (download.kind === "enabled") calls.export += 1; },
+            },
+          },
         }),
       ),
     ),

@@ -1,7 +1,4 @@
-import { useRef, useState } from "react";
-
-import type { ControlState } from "@artiflow/domain/artifact-controls";
-import type { ScenePage } from "@artiflow/domain/scene";
+import { useState } from "react";
 
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -9,79 +6,32 @@ import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
 import { ARTBOARD_EXPORT_SCALES, type ArtboardExportScale } from "../artboard-export.ts";
-import { canvasSearch } from "../../lib/route-search.ts";
+import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 
 const SECTION_TITLE = "mt-[18px] mb-2 text-[13px] font-semibold";
 const VALUE = "flex h-[34px] items-center gap-2 rounded-[8px] bg-surface px-2.5 text-[13px] font-mono text-fg";
 
+const blockedReasonOf = (control: { readonly kind: string; readonly reason?: string }): string | undefined =>
+  control.kind === "blocked" ? control.reason : undefined;
+
 export function ArtboardInspector({
-  frameId,
   width,
   height,
-  locked,
-  pageId,
-  pages,
-  arrange,
-  download,
-  exportPending,
-  exportNotice,
-  exportError,
-  revisionId,
+  commands,
   onPlay,
-  onToggleLock,
-  onMoveToPage,
-  onExport,
 }: {
-  frameId: string;
   width: number;
   height: number;
-  locked: boolean;
-  pageId: string;
-  pages: readonly Pick<ScenePage, "id" | "name">[];
-  arrange: ControlState;
-  download: ControlState;
-  exportPending: boolean;
-  exportNotice: string | null;
-  exportError: string | null;
-  revisionId: string | null;
+  commands: NonNullable<ArtboardCommands>;
   onPlay: (() => void) | null;
-  onToggleLock: () => void;
-  onMoveToPage: (pageId: string) => void;
-  onExport: (scale: ArtboardExportScale) => void;
 }) {
   const [scale, setScale] = useState<ArtboardExportScale>(2);
-  const copyTarget = `${frameId}\u0000${pageId}\u0000${revisionId ?? ""}`;
-  const copyTargetRef = useRef(copyTarget);
-  const copyRun = useRef(0);
-  const [linkNotice, setLinkNotice] = useState<{ readonly target: string; readonly text: string } | null>(null);
-  if (copyTargetRef.current !== copyTarget) {
-    copyTargetRef.current = copyTarget;
-    copyRun.current += 1;
-    if (linkNotice !== null) setLinkNotice(null);
-  }
-  const shownLinkNotice = linkNotice !== null && linkNotice.target === copyTarget ? linkNotice.text : null;
-  const arrangeBlocked = arrange.kind === "blocked" ? arrange.reason : undefined;
-  const downloadBlocked = download.kind === "blocked" ? download.reason : undefined;
-  const copyLink = async () => {
-    const target = copyTarget;
-    copyRun.current += 1;
-    const run = copyRun.current;
-    try {
-      const url = new URL(window.location.href);
-      url.search = "";
-      url.hash = "";
-      const search = canvasSearch({ frame: frameId, page: pageId === "" ? null : pageId, revision: revisionId });
-      for (const [key, value] of Object.entries(search)) {
-        if (value !== undefined) url.searchParams.set(key, String(value));
-      }
-      await navigator.clipboard.writeText(url.toString());
-      if (copyRun.current !== run || copyTargetRef.current !== target) return;
-      setLinkNotice({ target, text: "Link copied" });
-    } catch {
-      if (copyRun.current !== run || copyTargetRef.current !== target) return;
-      setLinkNotice({ target, text: "Couldn’t copy the link" });
-    }
-  };
+  const { lock, move, copyLink, download } = commands;
+  const moveBlocked = blockedReasonOf(move.control);
+  const lockBlocked = blockedReasonOf(lock.control);
+  const copyBlocked = blockedReasonOf(copyLink.control);
+  const downloadBlocked = blockedReasonOf(download.control);
+  const arrangeShown = move.control.kind !== "absent" || lock.control.kind !== "absent";
   return (
     <>
       <section aria-label="Size">
@@ -97,45 +47,49 @@ export function ArtboardInspector({
           </span>
         </div>
       </section>
-      {arrange.kind === "absent" ? null : (
+      {!arrangeShown ? null : (
         <section aria-label="Arrange">
           <h3 className={SECTION_TITLE}>Arrange</h3>
-          <Tooltip disableHoverableContent>
-            <TooltipTrigger asChild>
-              <div
-                tabIndex={arrangeBlocked === undefined ? undefined : 0}
-                aria-label={arrangeBlocked === undefined ? undefined : `Page: ${arrangeBlocked}`}
-                className="flex h-10 items-center gap-2 rounded-[9px] border border-line-strong px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-              >
-                <span className="shrink-0 text-[13px] text-fg-muted">Page</span>
-                <Select
-                  id="canvas-artboard-page"
-                  label="Page"
-                  className="h-8 w-auto min-w-0 flex-1 border-0 bg-transparent px-1.5 disabled:pointer-events-none"
-                  value={pageId}
-                  options={pages.map((entry) => ({ value: entry.id, label: entry.name }))}
-                  search={pages.length > 8 ? "Search pages" : undefined}
-                  disabled={arrangeBlocked !== undefined || pages.length < 2}
-                  onChange={(next) => onMoveToPage(next)}
-                />
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{arrangeBlocked ?? "Page"}</TooltipContent>
-          </Tooltip>
-          <div className="mt-2 flex items-center gap-2">
-            <ToolbarButton
-              label="Lock position"
-              icon="lock"
-              size="sm"
-              className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-              pressed={locked}
-              disabledReason={arrangeBlocked}
-              onClick={onToggleLock}
-            />
-          </div>
+          {move.control.kind === "absent" ? null : (
+            <Tooltip disableHoverableContent>
+              <TooltipTrigger asChild>
+                <div
+                  tabIndex={moveBlocked === undefined ? undefined : 0}
+                  aria-label={moveBlocked === undefined ? undefined : `Page: ${moveBlocked}`}
+                  className="flex h-10 items-center gap-2 rounded-[9px] border border-line-strong px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  <span className="shrink-0 text-[13px] text-fg-muted">Page</span>
+                  <Select
+                    id="canvas-artboard-page"
+                    label="Page"
+                    className="h-8 w-auto min-w-0 flex-1 border-0 bg-transparent px-1.5 disabled:pointer-events-none"
+                    value={move.pageId}
+                    options={move.pages.map((entry) => ({ value: entry.id, label: entry.name }))}
+                    search={move.pages.length > 8 ? "Search pages" : undefined}
+                    disabled={moveBlocked !== undefined || move.pages.length < 2}
+                    onChange={(next) => move.run(next)}
+                  />
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{moveBlocked ?? "Page"}</TooltipContent>
+            </Tooltip>
+          )}
+          {lock.control.kind === "absent" ? null : (
+            <div className="mt-2 flex items-center gap-2">
+              <ToolbarButton
+                label="Lock position"
+                icon="lock"
+                size="sm"
+                className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+                pressed={lock.pressed}
+                disabledReason={lockBlocked}
+                onClick={lock.run}
+              />
+            </div>
+          )}
         </section>
       )}
-      {download.kind === "absent" ? null : (
+      {download.control.kind === "absent" ? null : (
         <section aria-label="Export">
           <h3 className={SECTION_TITLE}>Export</h3>
           <div className="flex items-center gap-2">
@@ -156,34 +110,39 @@ export function ArtboardInspector({
               icon="down"
               size="sm"
               className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-              disabledReason={exportPending ? "Exporting…" : downloadBlocked}
-              onClick={() => onExport(scale)}
+              disabledReason={download.pending ? "Exporting…" : downloadBlocked}
+              onClick={() => download.run(scale)}
             />
           </div>
-          {exportNotice === null ? null : (
+          {download.notice === null ? null : (
             <p role="status" className="mt-2 mb-0 text-[12px] text-fg-muted">
-              {exportNotice}
+              {download.notice}
             </p>
           )}
-          {exportError === null ? null : (
+          {download.error === null ? null : (
             <p role="alert" className="mt-2 mb-0 text-[12px] text-danger-text">
-              {exportError}
+              {download.error}
             </p>
           )}
         </section>
       )}
       <section aria-label="Link and Play">
         <div className="mt-[18px] flex flex-col items-start gap-2">
-          <ToolbarButton
-            label="Copy link to this artboard"
-            icon="link"
-            size="sm"
-            className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-            onClick={copyLink}
-          />
-          {shownLinkNotice === null ? null : (
+          {copyLink.control.kind === "absent" ? null : (
+            <ToolbarButton
+              label="Copy link to this artboard"
+              icon="link"
+              size="sm"
+              className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+              disabledReason={copyBlocked}
+              onClick={() => {
+                void copyLink.run();
+              }}
+            />
+          )}
+          {copyLink.notice === null ? null : (
             <p role="status" className="m-0 text-[12px] text-fg-muted">
-              {shownLinkNotice}
+              {copyLink.notice}
             </p>
           )}
           {onPlay === null ? null : (

@@ -246,6 +246,62 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
   assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
 });
 
+test("R11 readers select an HTML element by press and see only its outline", () => {
+  const gestures = read("hooks/useStageGestures.ts");
+  const start = gestures.slice(gestures.indexOf("const startFrameDrag ="), gestures.indexOf("const onFrameDragMove"));
+  assert.match(start, /const interiorHere = entry\.id === frame\?\.id && entry\.id === artboardSelected;/);
+  assert.match(
+    start,
+    /if \(!allowEdits \|\| readOnly\) \{[\s\S]*?startInteriorPress\(event, entry\);[\s\S]*?selectArtboard\(entry\.id\);/,
+  );
+  assert.match(
+    start,
+    /if \(!sceneWrites\) \{[\s\S]*?startInteriorPress\(event, entry\);[\s\S]*?selectArtboard\(entry\.id\);/,
+  );
+  const stage = read("stage/CanvasStage.tsx");
+  assert.match(stage, /const readOnlyOverlay = edits === undefined;/);
+  assert.match(stage, /interiorOverlayOf\(\{/);
+  assert.match(stage, /overlaySelectedBox === null \|\| textEditingHere \|\| !controls\.elementBar \? null :/);
+  assert.match(stage, /showHandles=\{overlaySelectedBox !== null && !textEditingHere\}/);
+  assert.match(
+    stage,
+    /const readSelectedBox =[\s\S]*?interior\.interiorSelection\.frameId === interior\.artboardFrame\?\.id/,
+  );
+  const overlay = read("stage/SelectionOverlay.tsx");
+  assert.match(overlay, /showHandles && controls\.dragResize/, "handles stay behind dragResize");
+  assert.match(overlay, /\{controls\.elementBar \? children : null\}/, "the element bar follows elementBar");
+  const readingSource = read("canvas-reading.tsx");
+  assert.match(readingSource, /access=\{access\}/);
+});
+
+test("R13 workspace access is required and the element bar follows its own control", () => {
+  const workspace = read("canvas-workspace.tsx");
+  assert.match(workspace, /readonly access: CanvasAccess;/);
+  assert.doesNotMatch(workspace, /access = "edit"/, "a forgotten prop never grants editing");
+  const stage = read("stage/CanvasStage.tsx");
+  assert.match(stage, /!controls\.elementBar \? null :/);
+  assert.doesNotMatch(stage, /\|\| !controls\.dragResize \? null :/);
+});
+
+test("R12 element read comes from the interior session and artboard commands are built once", () => {
+  const workspace = read("canvas-workspace.tsx");
+  const elementBlock = workspace.slice(
+    workspace.indexOf("const elementSnapshot ="),
+    workspace.indexOf("const elementFrameName"),
+  );
+  const elementRead = elementBlock.slice(elementBlock.indexOf("const elementRead ="));
+  assert.doesNotMatch(elementRead, /\bedits\b/);
+  assert.match(elementBlock, /interiorSnapshotNodeOf\(elementSnapshot, element\.hit\.id\)/);
+  assert.match(elementRead, /elementNode !== null/);
+  assert.equal(workspace.match(/useArtboardCommands\(/g)?.length, 1);
+  assert.match(workspace, /const commands = useArtboardCommands\(\{/);
+  const inspector = read("inspector/CanvasInspector.tsx");
+  assert.match(inspector, /interiorSnapshotNodeOf\(interiorSnapshot, target\.nodeId\)/);
+  assert.match(inspector, /interiorPropertiesNodeOf\(interiorSnapshot, target\.nodeId\)/);
+  const readingSource = read("canvas-reading.tsx");
+  assert.doesNotMatch(readingSource, /\bedits=/);
+});
+
 test("R10 the page picks its container from the published answer, and the route asks for it first", () => {
   const page = read("CanvasEditorPage.tsx");
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");

@@ -263,6 +263,7 @@ export function ReadingCanvas({
         <CanvasWorkspace
           route={route}
           panel={panel}
+          access={access}
           controls={controls}
           topControls={topControls}
           sceneWrites={sceneWrites}
