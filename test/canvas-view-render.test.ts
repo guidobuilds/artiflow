@@ -2074,6 +2074,7 @@ type HarnessPage = {
   }[];
   readonly close: () => Promise<void>;
   readonly setViewportSize: (viewport: { readonly width: number; readonly height: number }) => Promise<void>;
+  readonly emulateMedia: (options: { readonly reducedMotion?: "reduce" | "no-preference" }) => Promise<void>;
   readonly goto: (url: string, options?: { waitUntil?: string }) => Promise<unknown>;
   readonly locator: (selector: string) => HarnessLocator;
   readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
@@ -5825,6 +5826,104 @@ const refusalLayoutOf = (page: HarnessPage, message: string) =>
     })()`,
   );
 
+type InspectorScrollState = {
+  readonly scrollTop: number;
+  readonly bodyTop: number;
+  readonly bodyBottom: number;
+  readonly fieldTop: number;
+  readonly fieldBottom: number;
+  readonly noticeTop: number;
+  readonly noticeBottom: number;
+  readonly buttonBottom: number;
+  readonly active: string | null;
+  readonly pageTop: number;
+  readonly pageLeft: number;
+  readonly htmlTop: number;
+  readonly bodyTopScroll: number;
+  readonly frameTop: number;
+  readonly otherScrolled: readonly string[];
+};
+
+const inspectorScrollStateOf = (page: HarnessPage, message: string) =>
+  evaluateScript<InspectorScrollState>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const body = panel.lastElementChild;
+      if (!(body instanceof HTMLElement)) throw new Error("Properties body is missing");
+      const bodyRect = body.getBoundingClientRect();
+      const field = panel.querySelector('input[aria-label="Opacity"]');
+      if (!(field instanceof HTMLElement)) throw new Error("Opacity field is missing");
+      const fieldRect = field.getBoundingClientRect();
+      const matches = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+        (entry) => entry.textContent === ${JSON.stringify(message)},
+      );
+      const notice = matches[0]?.parentElement ?? null;
+      const noticeRect = notice?.getBoundingClientRect() ?? null;
+      const buttons = Array.from(panel.querySelectorAll("button"))
+        .filter((button) => ["Try again", "Use saved value"].includes(button.textContent?.trim() ?? ""))
+        .map((button) => button.getBoundingClientRect());
+      const scrolling = document.scrollingElement;
+      const otherScrolled = Array.from(document.querySelectorAll("*"))
+        .filter(
+          (element) =>
+            element instanceof HTMLElement &&
+            element !== body &&
+            (element.scrollTop !== 0 || element.scrollLeft !== 0),
+        )
+        .map(
+          (element) =>
+            element.tagName +
+            ":" +
+            (element.getAttribute("aria-label") ?? "") +
+            ":" +
+            element.scrollTop +
+            ":" +
+            element.scrollLeft,
+        );
+      return {
+        scrollTop: body.scrollTop,
+        bodyTop: bodyRect.top,
+        bodyBottom: bodyRect.bottom,
+        fieldTop: fieldRect.top,
+        fieldBottom: fieldRect.bottom,
+        noticeTop: noticeRect?.top ?? 0,
+        noticeBottom: noticeRect?.bottom ?? 0,
+        buttonBottom: buttons.reduce((max, rect) => Math.max(max, rect.bottom), 0),
+        active: document.activeElement?.getAttribute("aria-label") ?? null,
+        pageTop: scrolling?.scrollTop ?? 0,
+        pageLeft: scrolling?.scrollLeft ?? 0,
+        htmlTop: document.documentElement.scrollTop,
+        bodyTopScroll: document.body.scrollTop,
+        frameTop: document.querySelector("[data-artifact-frame]")?.scrollTop ?? 0,
+        otherScrolled,
+      };
+    })()`,
+  );
+
+const placeOpacityAtBottom = async (page: HarnessPage) => {
+  await evaluateScript<void>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const body = panel.lastElementChild;
+      if (!(body instanceof HTMLElement)) throw new Error("Properties body is missing");
+      const field = panel.querySelector('input[aria-label="Opacity"]');
+      if (!(field instanceof HTMLElement)) throw new Error("Opacity field is missing");
+      const bodyRect = body.getBoundingClientRect();
+      const fieldRect = field.getBoundingClientRect();
+      body.scrollTop = Math.max(0, body.scrollTop + fieldRect.bottom - bodyRect.bottom + 10);
+      field.focus({ preventScroll: true });
+    })()`,
+  );
+  await evaluateScript<void>(
+    page,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))",
+  );
+};
+
 testBrowser(
   "a refused save sits under its field, names border and shadow colors for assistive technology, and returns focus",
   async () => {
@@ -6130,6 +6229,159 @@ testBrowser("a refused save notice and its 44 px buttons fit at 320, 390 and 200
       { width: scenario.width, height: 1600 },
     );
   }
+});
+
+testBrowser(
+  "a refused save scrolls only the Properties scroll area to show the field and whole message on desktop and in the bottom sheet",
+  async () => {
+    const scenarios = [
+      { name: "desktop", viewport: { width: 1280, height: 700 } },
+      { name: "bottom sheet", viewport: { width: 390, height: 700 } },
+    ] as const;
+    for (const scenario of scenarios) {
+      await openInspectorPanelHarness(async (page) => {
+        await selectInspectorElement(page);
+        await placeOpacityAtBottom(page);
+        const message = "Opacity was not saved. The saved value is 50%.";
+        const before = await inspectorScrollStateOf(page, message);
+        assert.equal(before.active, "Opacity");
+        await setInspectorRefusal(page, refusalFor({}));
+        await page.getByText(message).waitFor({ timeout: 10_000 });
+        let previous = await inspectorScrollStateOf(page, message);
+        const after = await until(
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const next = await inspectorScrollStateOf(page, message);
+            const stable = next.scrollTop === previous.scrollTop;
+            previous = next;
+            return { state: next, stable };
+          },
+          (value) =>
+            value.stable &&
+            value.state.scrollTop > before.scrollTop &&
+            value.state.noticeBottom <= value.state.bodyBottom + 0.5,
+          `${scenario.name}: the refusal scrolls into view`,
+        ).then((value) => value.state);
+        assert.ok(
+          after.noticeBottom <= after.bodyBottom + 0.5,
+          `${scenario.name}: the whole notice is visible (${after.noticeBottom} vs ${after.bodyBottom})`,
+        );
+        assert.ok(
+          after.noticeBottom >= after.bodyBottom - 2,
+          `${scenario.name}: the panel scrolls only the least distance (${after.noticeBottom} vs ${after.bodyBottom})`,
+        );
+        assert.ok(after.fieldTop >= after.bodyTop - 0.5, `${scenario.name}: the field top stays visible`);
+        assert.ok(after.fieldBottom <= after.bodyBottom + 0.5, `${scenario.name}: the field bottom stays visible`);
+        assert.ok(after.buttonBottom <= after.bodyBottom + 0.5, `${scenario.name}: both buttons are visible`);
+        assert.equal(after.active, "Opacity", `${scenario.name}: focus does not move`);
+        assert.equal(after.pageTop, 0, `${scenario.name}: the page does not scroll`);
+        assert.equal(after.pageLeft, 0);
+        assert.equal(after.htmlTop, 0);
+        assert.equal(after.bodyTopScroll, 0);
+        assert.equal(after.frameTop, 0, `${scenario.name}: the canvas does not scroll`);
+        assert.deepEqual(after.otherScrolled, [], `${scenario.name}: no other scroll container moves`);
+
+        await evaluateScript<void>(
+          page,
+          String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              const body = panel?.lastElementChild;
+              if (body instanceof HTMLElement) body.scrollTop = Math.max(0, body.scrollTop - 60);
+            })()`,
+        );
+        const away = await inspectorScrollStateOf(page, message);
+        assert.ok(away.scrollTop < after.scrollTop, `${scenario.name}: the person can scroll away`);
+        await page.evaluate(() =>
+          (
+            globalThis as unknown as { __inspectorPanelApi: { setText: (text: string) => Promise<void> } }
+          ).__inspectorPanelApi.setText("Book a tour"),
+        );
+        await until(
+          () =>
+            evaluateScript<string>(
+              page,
+              `(() => document.querySelector("section[aria-label='Properties'] h2")?.textContent ?? "")()`,
+            ),
+          (text) => text === "Book a tour",
+          `${scenario.name}: the panel re-renders`,
+        );
+        const stayed = await inspectorScrollStateOf(page, message);
+        assert.equal(
+          stayed.scrollTop,
+          away.scrollTop,
+          `${scenario.name}: the panel does not scroll again after the person scrolls away`,
+        );
+      }, scenario.viewport);
+    }
+  },
+);
+
+testBrowser("a refused save reveal has no animation when reduced motion is set", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await selectInspectorElement(page);
+    await placeOpacityAtBottom(page);
+    const message = "Opacity was not saved. The saved value is 50%.";
+    const before = await inspectorScrollStateOf(page, message);
+    await evaluateScript<void>(
+      page,
+      String.raw`(() => {
+        const state = globalThis;
+        state.__refusalScrollCalls = [];
+        const proto = Element.prototype;
+        state.__originalScrollTo = proto.scrollTo;
+        proto.scrollTo = function (...args) {
+          const options = args[0];
+          if (options !== undefined && typeof options === "object" && options !== null) {
+            state.__refusalScrollCalls.push({
+              behavior: options.behavior ?? null,
+              top: options.top ?? null,
+              className: this.className,
+              tag: this.tagName,
+            });
+          }
+          return state.__originalScrollTo.apply(this, args);
+        };
+      })()`,
+    );
+    await setInspectorRefusal(page, refusalFor({}));
+    await page.getByText(message).waitFor({ timeout: 10_000 });
+    const after = await inspectorScrollStateOf(page, message);
+    const calls = await evaluateScript<
+      readonly {
+        readonly behavior: string | null;
+        readonly top: number | null;
+        readonly className: string;
+        readonly tag: string;
+      }[]
+    >(page, "globalThis.__refusalScrollCalls ?? []");
+    assert.equal(calls.length, 1, "one scroll is requested");
+    assert.equal(calls[0]?.behavior, "instant", "reduced motion scrolls without animation");
+    assert.ok(after.scrollTop > before.scrollTop, "the panel scrolls to the notice");
+    assert.ok(after.noticeBottom <= after.bodyBottom + 0.5, "the whole notice is visible immediately");
+    assert.ok(after.noticeBottom >= after.bodyBottom - 2, "the scroll is the least distance");
+  });
+});
+
+testBrowser("a refusal for another selection leaves the Properties scroll alone", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await selectInspectorElement(page);
+    await placeOpacityAtBottom(page);
+    const message = "Opacity was not saved. The saved value is 50%.";
+    const otherMessage = "Button “Book a ride”: Opacity was not saved. The saved value is 50%.";
+    const before = await inspectorScrollStateOf(page, message);
+    await setInspectorRefusal(page, refusalFor({ nodeId: "0/0/1" }));
+    await page.getByText(otherMessage).waitFor({ timeout: 10_000 });
+    await evaluateScript<void>(
+      page,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))",
+    );
+    const after = await inspectorScrollStateOf(page, otherMessage);
+    assert.equal(after.scrollTop, before.scrollTop, "no scroll when the failed field belongs to another selection");
+    assert.equal(after.active, "Opacity", "focus does not move");
+    assert.equal(after.pageTop, 0);
+    assert.equal(after.frameTop, 0);
+  });
 });
 
 testBrowser(

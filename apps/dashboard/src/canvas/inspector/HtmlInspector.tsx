@@ -176,6 +176,49 @@ type EditContext = {
 
 const originLabel = (origin: InteriorValueOrigin): boolean => origin !== "override";
 
+const fieldOf = (scope: HTMLElement, property: string): HTMLElement | null => {
+  const holders = Array.from(scope.querySelectorAll<HTMLElement>("[data-inspector-property]")).filter(
+    (entry) => entry.getAttribute("data-inspector-property") === property,
+  );
+  const holder = holders.find((entry) => entry.matches("input, textarea, select, [role='combobox']")) ?? holders[0];
+  if (holder === undefined) return null;
+  const selector = "input, textarea, select, [role='combobox'], button";
+  return holder.matches(selector) ? holder : holder.querySelector<HTMLElement>(selector);
+};
+
+const panelScrollerOf = (element: HTMLElement): HTMLElement | null => {
+  const panel = element.closest("[data-artifact-floating-panel]");
+  if (!(panel instanceof HTMLElement)) return null;
+  return (
+    Array.from(panel.children).find(
+      (child): child is HTMLElement => child instanceof HTMLElement && child.contains(element),
+    ) ?? null
+  );
+};
+
+const revealNoticeInPanel = (root: HTMLElement, property: string, messageId: string): void => {
+  const status = Array.from(root.querySelectorAll<HTMLElement>('p[role="status"]')).find(
+    (entry) => entry.id === messageId,
+  );
+  const notice = status?.parentElement ?? null;
+  const field = fieldOf(root, property);
+  const scroller = panelScrollerOf(root);
+  if (notice === null || field === null || scroller === null) return;
+  const view = scroller.getBoundingClientRect();
+  const fieldRect = field.getBoundingClientRect();
+  const noticeRect = notice.getBoundingClientRect();
+  const top = Math.min(fieldRect.top, noticeRect.top);
+  const bottom = Math.max(fieldRect.bottom, noticeRect.bottom);
+  const down = bottom > view.bottom ? bottom - view.bottom : 0;
+  const up = top < view.top ? top - view.top : 0;
+  const delta = down > 0 ? down : up;
+  if (delta === 0) return;
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const target = scroller.scrollTop + delta;
+  const targetTop = delta > 0 ? Math.ceil(target) : Math.floor(target);
+  scroller.scrollTo({ top: targetTop, behavior: reduced ? "instant" : "smooth" });
+};
+
 export function RefusalNotice({
   messageId,
   message,
@@ -1597,6 +1640,7 @@ export function HtmlInspector({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastFieldRef = useRef<{ readonly property: string; readonly element: HTMLElement } | null>(null);
   const pendingFocusRef = useRef<string | null>(null);
+  const revealedRefusalKey = useRef<string | null>(null);
   const focusRefusalField = (property: string): void => {
     const last = lastFieldRef.current;
     if (
@@ -1610,14 +1654,7 @@ export function HtmlInspector({
     }
     const scope = rootRef.current;
     if (scope === null) return;
-    const holders = Array.from(scope.querySelectorAll<HTMLElement>("[data-inspector-property]")).filter(
-      (entry) => entry.getAttribute("data-inspector-property") === property,
-    );
-    const holder = holders.find((entry) => entry.matches("input, textarea, select, [role='combobox']")) ?? holders[0];
-    if (holder === undefined) return;
-    const selector = "input, textarea, select, [role='combobox'], button";
-    const target = holder.matches(selector) ? holder : holder.querySelector<HTMLElement>(selector);
-    target?.focus({ preventScroll: true });
+    fieldOf(scope, property)?.focus({ preventScroll: true });
   };
   const retryRefusal = (property: string): void => {
     pendingFocusRef.current = property;
@@ -1661,6 +1698,20 @@ export function HtmlInspector({
     pendingFocusRef.current = null;
     focusRefusalField(property);
   }, [refusal]);
+  const inlineRefusalShown = refusal !== null && hereRefusal && !readOnly && !disabled;
+  useEffect(() => {
+    if (refusal === null || !inlineRefusalShown) {
+      revealedRefusalKey.current = null;
+      return;
+    }
+    const key = [refusal.frameId, refusal.nodeId, refusal.property, refusal.label, refusal.savedText].join("\u0000");
+    if (revealedRefusalKey.current === key) return;
+    const root = rootRef.current;
+    if (root === null) return;
+    revealedRefusalKey.current = key;
+    const messageId = `${refusalIdPrefix}-${refusal.property.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    revealNoticeInPanel(root, refusal.property, messageId);
+  }, [refusal, inlineRefusalShown, refusalIdPrefix]);
   const commit = (
     property: string,
     label: string,

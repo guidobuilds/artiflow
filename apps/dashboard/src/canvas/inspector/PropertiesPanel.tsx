@@ -67,6 +67,9 @@ export function PropertiesPanel({
   const reading = target.kind === "element" && target.state === "reading";
   const announcement = useAnnouncement(target);
   useLayoutEffect(() => {
+    if (body.current !== null) body.current.style.overflowAnchor = "none";
+  }, []);
+  useLayoutEffect(() => {
     if (reading || body.current === null) return;
     if (place.current.kind !== target.kind) place.current = { kind: target.kind, top: 0 };
     body.current.scrollTop = place.current.top;
