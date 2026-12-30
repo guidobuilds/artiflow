@@ -46,7 +46,8 @@ import {
 import type { CanvasAccess } from "../canvas-access.ts";
 import type { InteriorHistoryQueue } from "../interior-edit-history.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { elementTargetNameOf, htmlSelectionNameOf } from "./selection-name.ts";
+import { interiorLayerLabelOf } from "../interior-layer-name.ts";
+import { elementTargetNameOf } from "./selection-name.ts";
 import type { InspectorLayoutCode, InspectorSectionId, InspectorState, LocatedHtmlNode } from "./inspector-layout.ts";
 import { InspectorSection } from "./InspectorSection.tsx";
 import { ColorField } from "./ColorField.tsx";
@@ -1525,7 +1526,9 @@ function ExplanationSection({
     [...located.ancestors].reverse().find((entry) => entry.tag.toLowerCase() === "svg") ??
     (located.node.tag.toLowerCase() === "svg" ? located.node : null);
   const name =
-    svg === null ? null : (htmlSelectionNameOf(snapshot, svg.id, artboardName ?? frameName ?? undefined)?.name ?? null);
+    svg === null
+      ? null
+      : (interiorLayerLabelOf(snapshot, svg.id, artboardName ?? frameName ?? undefined)?.name ?? null);
   const label = name === null ? "Select whole graphic" : `Select ${name}`;
   const select = () => {
     if (svg === null) return;
@@ -1583,7 +1586,7 @@ export function HtmlInspector({
   const target: Target = {
     frameId,
     nodeId: node.id,
-    name: elementTargetNameOf(snapshot, node.id, frameName ?? artboardName ?? null, node.tag),
+    name: elementTargetNameOf(snapshot, node.id, frameName ?? artboardName ?? null),
   };
   const refusal = interior?.interiorWriteRefusal ?? null;
   const hereRefusal = refusal !== null && refusal.nodeId === node.id && (frameId === "" || refusal.frameId === frameId);

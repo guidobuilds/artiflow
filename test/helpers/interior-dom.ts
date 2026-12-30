@@ -6,6 +6,17 @@ type Listener = (event: unknown) => void;
 
 export type ExecCall = { name: string; value: unknown };
 
+function flattenFrom(element: FakeElement, into: FakeElement[] = []): FakeElement[] {
+  into.push(element);
+  for (const child of element.children) flattenFrom(child, into);
+  return into;
+}
+
+function containsElement(root: FakeElement, target: FakeElement): boolean {
+  if (root === target) return true;
+  return root.children.some((child) => containsElement(child, target));
+}
+
 export class FakeRange {
   startContainer: unknown = null;
   endContainer: unknown = null;
@@ -50,6 +61,7 @@ export type FakeSpec = {
   attrs?: Record<string, string>;
   styles?: Record<string, string>;
   text?: string;
+  textAfter?: string;
   rect?: Partial<FakeRect>;
   children?: FakeSpec[];
 };
@@ -67,6 +79,25 @@ const declarationsOf = (raw: string): [string, string][] => {
   }
   return declarations;
 };
+
+export class FakeText {
+  readonly nodeType = 3;
+  readonly parentElement: FakeElement;
+  readonly textContent: string;
+
+  constructor(parent: FakeElement, text: string) {
+    this.parentElement = parent;
+    this.textContent = text;
+  }
+
+  get parentNode(): FakeElement {
+    return this.parentElement;
+  }
+
+  get nodeValue(): string {
+    return this.textContent;
+  }
+}
 
 export class FakeStyle {
   readonly declarations = new Map<string, string>();
@@ -104,6 +135,7 @@ export class FakeStyle {
 }
 
 export class FakeElement {
+  readonly nodeType = 1;
   readonly tagName: string;
   readonly attributes: Map<string, string>;
   readonly styles: Map<string, string>;
@@ -116,12 +148,14 @@ export class FakeElement {
   innerHTML = "";
   parentElement: FakeElement | null = null;
   #ownText: string;
+  #afterText: string;
 
   constructor(spec: FakeSpec) {
     this.tagName = spec.tag.toUpperCase();
     this.attributes = new Map(Object.entries(spec.attrs ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
     this.styles = new Map(Object.entries(spec.styles ?? {}));
     this.#ownText = spec.text ?? "";
+    this.#afterText = spec.textAfter ?? "";
     this.rect = { ...DEFAULT_FAKE_RECT, ...spec.rect };
     this.style = new FakeStyle(this);
     for (const child of spec.children ?? []) {
@@ -176,11 +210,12 @@ export class FakeElement {
   }
 
   get textContent(): string {
-    return `${this.#ownText}${this.children.map((child) => child.textContent).join("")}`;
+    return `${this.#ownText}${this.children.map((child) => child.textContent).join("")}${this.#afterText}`;
   }
 
   set textContent(value: string) {
     this.#ownText = value;
+    this.#afterText = "";
     for (const child of this.children) child.parentElement = null;
     this.children.length = 0;
   }
@@ -216,12 +251,47 @@ export class FakeElement {
   computedValueOf(property: string): string {
     const own = this.styles.get(property);
     if (own !== undefined && own !== "") return own;
-    if (property === "color" && this.parentElement !== null) return this.parentElement.computedValueOf(property);
+    if ((property === "color" || property === "visibility") && this.parentElement !== null)
+      return this.parentElement.computedValueOf(property);
     return "";
   }
 
   get parentNode(): FakeElement | null {
     return this.parentElement;
+  }
+
+  get childNodes(): (FakeElement | FakeText)[] {
+    const nodes: (FakeElement | FakeText)[] = [];
+    if (this.#ownText !== "") nodes.push(new FakeText(this, this.#ownText));
+    for (const child of this.children) nodes.push(child);
+    if (this.#afterText !== "") nodes.push(new FakeText(this, this.#afterText));
+    return nodes;
+  }
+
+  get labels(): FakeElement[] {
+    const rootOf = (element: FakeElement): FakeElement =>
+      element.parentElement === null ? element : rootOf(element.parentElement);
+    const all = flattenFrom(rootOf(this));
+    const labels: FakeElement[] = [];
+    for (const element of all) {
+      if (element.tagName !== "LABEL") continue;
+      const target = element.getAttribute("for");
+      if (target !== null) {
+        if (this.id !== "" && target === this.id) labels.push(element);
+        continue;
+      }
+      if (containsElement(element, this)) labels.push(element);
+    }
+    return labels;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name.toLowerCase());
+  }
+
+  contains(node: unknown): boolean {
+    if (node === this) return true;
+    return this.children.some((child) => child.contains(node));
   }
 
   appendChild(child: FakeElement): FakeElement {
@@ -247,6 +317,7 @@ export class FakeElement {
       attrs: Object.fromEntries(this.attributes),
       styles: Object.fromEntries(this.styles),
       text: this.#ownText,
+      textAfter: this.#afterText,
       rect: this.rect,
     });
     if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
@@ -354,6 +425,7 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
       const elements = flatten(root).reverse();
       return elements.find((element) => contains(element.rect, x, y)) ?? null;
     },
+    getElementById: (id: string) => flatten(root).find((element) => element.id === id) ?? null,
   };
   const send = (data: unknown): void => {
     for (const handler of listeners) handler({ source: parent, data });

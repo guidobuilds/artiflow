@@ -60,12 +60,7 @@ export function useInteriorEdits({
       : {
           frameId: interiorSelectedBox.frameId,
           nodeId: interiorSelectedBox.hit.id,
-          name: elementTargetNameOf(
-            interiorSnapshot,
-            interiorSelectedBox.hit.id,
-            artboardFrame.name,
-            interiorSelectedBox.hit.tag,
-          ),
+          name: elementTargetNameOf(interiorSnapshot, interiorSelectedBox.hit.id, artboardFrame.name),
         };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null

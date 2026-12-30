@@ -1,133 +1,31 @@
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import { frameHtmlOf, type Scene, type SceneCanvasNode, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
 
+import { interiorLayerLabelOf } from "../interior-layer-name.ts";
 import type { InteriorSelection } from "../interior-selection.ts";
 import { locateNode } from "../scene-api.ts";
-import { htmlLayoutAt, htmlNodeAt, type InspectorLayoutCode, type LocatedHtmlNode } from "./inspector-layout.ts";
+import { htmlNodeAt, type LocatedHtmlNode } from "./inspector-layout.ts";
 
 export const SELECTION_EXCERPT_LENGTH = 40;
 
+const ELEMENT_WORD = "Element";
+
 const WORDS = {
   artboard: "Artboard",
-  vectorPart: "Vector part",
-  image: "Image",
-  vectorGraphic: "Vector graphic",
-  canvas: "Canvas",
-  video: "Video",
-  embed: "Embed",
-  textField: "Text field",
-  checkbox: "Checkbox",
-  radioButton: "Radio button",
-  emailField: "Email field",
-  passwordField: "Password field",
-  numberField: "Number field",
-  searchField: "Search field",
-  phoneField: "Phone field",
-  urlField: "URL field",
-  dateField: "Date field",
-  timeField: "Time field",
-  fileField: "File field",
-  colorField: "Color field",
-  slider: "Slider",
-  hiddenField: "Hidden field",
-  select: "Select",
-  progress: "Progress",
-  meter: "Meter",
-  paragraph: "Paragraph",
-  heading: "Heading",
-  button: "Button",
-  link: "Link",
-  listItem: "List item",
-  tableCell: "Table cell",
-  text: "Text",
-  flexContainer: "Flex container",
-  gridContainer: "Grid container",
-  table: "Table",
-  list: "List",
-  container: "Container",
   rectangle: "Rectangle",
   note: "Note",
   title: "Title",
   stroke: "Stroke",
   frame: "Frame",
+  image: "Image",
+  text: "Text",
 } as const;
-
-type WordKind = keyof typeof WORDS;
-
-const INPUT_TYPE_KINDS: Readonly<Record<string, WordKind>> = {
-  checkbox: "checkbox",
-  radio: "radioButton",
-  button: "button",
-  submit: "button",
-  reset: "button",
-  image: "button",
-  email: "emailField",
-  password: "passwordField",
-  number: "numberField",
-  search: "searchField",
-  tel: "phoneField",
-  url: "urlField",
-  date: "dateField",
-  "datetime-local": "dateField",
-  month: "dateField",
-  week: "dateField",
-  time: "timeField",
-  file: "fileField",
-  color: "colorField",
-  range: "slider",
-  hidden: "hiddenField",
-};
-
-const HIDDEN_TAGS = new Set(["head", "meta", "title", "link", "style", "script", "base"]);
-
-const ARTBOARD_TAGS = new Set(["html", "head", "body"]);
-
-const INLINE_TEXT_TAGS = new Set([
-  "a",
-  "abbr",
-  "b",
-  "bdi",
-  "bdo",
-  "br",
-  "cite",
-  "code",
-  "del",
-  "dfn",
-  "em",
-  "i",
-  "ins",
-  "kbd",
-  "label",
-  "mark",
-  "q",
-  "s",
-  "samp",
-  "small",
-  "span",
-  "strong",
-  "sub",
-  "sup",
-  "time",
-  "u",
-  "var",
-  "wbr",
-]);
-
-type InteriorNodeWithInputType = InteriorNode & { readonly inputType?: string };
 
 export type SelectionName = {
   readonly title: string;
   readonly type: string;
   readonly container: string;
   readonly label: string;
-};
-
-export type HtmlSelectionName = {
-  readonly type: WordKind;
-  readonly name: string | null;
-  readonly hidden: boolean;
-  readonly word: string;
-  readonly text: string;
 };
 
 export type SelectionNameInput = {
@@ -152,132 +50,60 @@ export const selectionExcerptOf = (text: string): string => {
   return `${collapsed.slice(0, SELECTION_EXCERPT_LENGTH - 1)}…`;
 };
 
-const inputTypeOf = (node: InteriorNode): string | null => {
-  const value = (node as InteriorNodeWithInputType).inputType;
-  return typeof value === "string" && value.trim() !== "" ? value.trim().toLowerCase() : null;
+const artboardPlaceOf = (artboardName: string | null | undefined): string => {
+  const trimmed = typeof artboardName === "string" ? artboardName.trim() : "";
+  return trimmed === "" ? "Canvas" : trimmed;
 };
 
-const inputKindOf = (inputType: string | null): WordKind => {
-  if (inputType === null) return "textField";
-  return INPUT_TYPE_KINDS[inputType] ?? "textField";
+const targetPlaceOf = (artboardName: string | null | undefined): string => {
+  const trimmed = typeof artboardName === "string" ? artboardName.trim() : "";
+  return trimmed === "" ? "artboard" : trimmed;
 };
 
-const htmlKindOfElement = ({
-  tag,
-  ancestorTags,
-  layout,
-  inputType,
-}: {
-  readonly tag: string;
-  readonly ancestorTags: readonly string[];
-  readonly layout: InspectorLayoutCode | null;
-  readonly inputType: string | null;
-}): WordKind => {
-  if (layout === "A1" || ARTBOARD_TAGS.has(tag)) return "artboard";
-  if (ancestorTags.includes("svg")) return "vectorPart";
-  if (tag === "img" || tag === "picture") return "image";
-  if (tag === "svg") return "vectorGraphic";
-  if (tag === "canvas") return "canvas";
-  if (tag === "video") return "video";
-  if (tag === "iframe" || tag === "object" || tag === "embed") return "embed";
-  if (tag === "input") return inputKindOf(inputType);
-  if (tag === "select") return "select";
-  if (tag === "textarea") return "textField";
-  if (tag === "progress") return "progress";
-  if (tag === "meter") return "meter";
-  if (tag === "button") return "button";
-  if (tag === "a") return "link";
-  if (layout === "H4" || layout === "H5") {
-    if (tag === "p") return "paragraph";
-    if (/^h[1-6]$/.test(tag)) return "heading";
-    if (tag === "li") return "listItem";
-    if (tag === "td" || tag === "th") return "tableCell";
-    return "text";
-  }
-  if (layout === "H2") return "flexContainer";
-  if (layout === "H3") return "gridContainer";
-  if (layout === "H1" || layout === null) {
-    if (tag === "table") return "table";
-    if (tag === "ul" || tag === "ol") return "list";
-    if (layout === "H1") return "container";
-    if (tag === "p") return "paragraph";
-    if (/^h[1-6]$/.test(tag)) return "heading";
-    if (tag === "li") return "listItem";
-    if (tag === "td" || tag === "th") return "tableCell";
-    if (INLINE_TEXT_TAGS.has(tag)) return "text";
-    return "container";
-  }
-  return "container";
-};
-
-const htmlNameOfLocated = (located: LocatedHtmlNode, artboardName: string | null): HtmlSelectionName => {
-  const node = located.node;
-  const tag = node.tag.toLowerCase();
-  const ancestorTags = located.ancestors.map((entry) => entry.tag.toLowerCase());
-  const layout = htmlLayoutAt(located);
-  const inputType = tag === "input" ? inputTypeOf(node) : null;
-  const kind = htmlKindOfElement({ tag, ancestorTags, layout, inputType });
-  const word = WORDS[kind];
-  const specialName = tag === "html" || tag === "body" ? artboardName : null;
-  const excerpt = selectionExcerptOf(node.text);
-  const name =
-    specialName !== null && specialName.trim() !== ""
-      ? specialName
-      : tag === "html" || tag === "body"
-        ? null
-        : excerpt === ""
-          ? null
-          : excerpt;
-  const display = (node.styles.display ?? "").trim().toLowerCase();
-  const visibility = (node.styles.visibility ?? "").trim().toLowerCase();
-  const hidden =
-    kind === "hiddenField" ||
-    HIDDEN_TAGS.has(tag) ||
-    ancestorTags.some((entry) => HIDDEN_TAGS.has(entry)) ||
-    display === "none" ||
-    visibility === "hidden" ||
-    visibility === "collapse";
-  return {
-    type: kind,
-    name,
-    hidden,
-    word,
-    text: kind === "artboard" ? (name ?? word) : labelOf(word, name),
-  };
-};
-
-export const htmlSelectionNameOf = (
-  snapshot: InteriorSnapshot | null,
-  nodeId: string | null,
-  artboardName?: string,
-): HtmlSelectionName | null => {
-  const located = htmlNodeAt(snapshot, nodeId);
+const svgAncestorOf = (located: LocatedHtmlNode | null): InteriorNode | null => {
   if (located === null) return null;
-  return htmlNameOfLocated(located, artboardName ?? null);
+  for (let index = located.ancestors.length - 1; index >= 0; index -= 1) {
+    const ancestor = located.ancestors[index] as InteriorNode;
+    if (ancestor.tag.toLowerCase() === "svg") return ancestor;
+  }
+  return null;
+};
+
+const elementContainerOf = (snapshot: InteriorSnapshot | null, nodeId: string, artboardName: string | null): string => {
+  const svg = svgAncestorOf(htmlNodeAt(snapshot, nodeId));
+  if (svg !== null) {
+    const svgLabel = interiorLayerLabelOf(snapshot, svg.id, artboardName ?? undefined);
+    return `Part of ${svgLabel === null ? ELEMENT_WORD : svgLabel.text}`;
+  }
+  return artboardPlaceOf(artboardName);
+};
+
+const elementNameOf = (
+  snapshot: InteriorSnapshot | null,
+  element: InteriorSelection,
+  artboardName: string | null,
+): SelectionName => {
+  const label = interiorLayerLabelOf(snapshot, element.hit.id, artboardName ?? undefined);
+  const container = elementContainerOf(snapshot, element.hit.id, artboardName);
+  if (label === null) {
+    return { title: ELEMENT_WORD, type: ELEMENT_WORD, container, label: ELEMENT_WORD };
+  }
+  return {
+    title: label.name ?? label.word,
+    type: label.word,
+    container,
+    label: label.text,
+  };
 };
 
 export const elementTargetNameOf = (
   snapshot: InteriorSnapshot | null,
   nodeId: string,
   artboardName?: string | null,
-  tag?: string | null,
 ): string => {
-  const helper = htmlSelectionNameOf(snapshot, nodeId, artboardName ?? undefined);
-  const fallback =
-    tag !== null && tag !== undefined && tag.trim() !== ""
-      ? WORDS[
-          htmlKindOfElement({
-            tag: tag.trim().toLowerCase(),
-            ancestorTags: [],
-            layout: null,
-            inputType: null,
-          })
-        ]
-      : "Element";
-  const name = helper !== null ? helper.text : fallback;
-  const place =
-    artboardName !== null && artboardName !== undefined && artboardName.trim() !== "" ? artboardName : "artboard";
-  return `${name} in ${place}`;
+  const label = interiorLayerLabelOf(snapshot, nodeId, artboardName ?? undefined);
+  const name = label === null ? ELEMENT_WORD : label.text;
+  return `${name} in ${targetPlaceOf(artboardName)}`;
 };
 
 type NativeCategory = {
@@ -316,48 +142,6 @@ const containerOfNodes = (entries: readonly { readonly frame: SceneFrame | null 
   if (entries.length === 0) return "Canvas";
   const names = [...new Set(entries.map((entry) => containerOfNode(entry.frame)))];
   return names.length === 1 ? (names[0] as string) : "Several places";
-};
-
-const ownTextOfNode = (node: InteriorNode): string => {
-  let own = collapse(node.text);
-  if (own === "") return "";
-  for (const child of node.children) {
-    const childText = collapse(child.text);
-    if (childText === "") continue;
-    const index = own.indexOf(childText);
-    if (index !== -1) own = collapse(`${own.slice(0, index)} ${own.slice(index + childText.length)}`);
-  }
-  return own;
-};
-
-const elementContainerOf = (located: LocatedHtmlNode, artboardName: string | null): string => {
-  const layout = htmlLayoutAt(located);
-  const tag = located.node.tag.toLowerCase();
-  const ancestorTags = located.ancestors.map((entry) => entry.tag.toLowerCase());
-  const kind = htmlKindOfElement({
-    tag,
-    ancestorTags,
-    layout,
-    inputType: tag === "input" ? inputTypeOf(located.node) : null,
-  });
-  if (kind === "vectorPart") {
-    for (let index = located.ancestors.length - 1; index >= 0; index -= 1) {
-      const ancestor = located.ancestors[index] as InteriorNode;
-      if (ancestor.tag.toLowerCase() !== "svg") continue;
-      const svg = htmlNameOfLocated({ node: ancestor, ancestors: located.ancestors.slice(0, index) }, artboardName);
-      return `Part of ${svg.name ?? svg.word}`;
-    }
-    return "Part of Vector graphic";
-  }
-  for (let index = located.ancestors.length - 1; index >= 0; index -= 1) {
-    const ancestor = located.ancestors[index] as InteriorNode;
-    const ancestorTag = ancestor.tag.toLowerCase();
-    if (ARTBOARD_TAGS.has(ancestorTag)) continue;
-    const own = ownTextOfNode(ancestor);
-    if (own === "") continue;
-    return selectionExcerptOf(own);
-  }
-  return artboardName ?? "Canvas";
 };
 
 export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
@@ -419,29 +203,7 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
   if (element !== null) {
     const frame = frames.find((entry) => entry.id === element.frameId) ?? null;
     const artboardName = input.artboardName ?? frame?.name ?? null;
-    const located = htmlNodeAt(input.snapshot, element.hit.id);
-    if (located !== null) {
-      const helper = htmlNameOfLocated(located, artboardName);
-      return {
-        title: helper.name ?? helper.word,
-        type: helper.word,
-        container: elementContainerOf(located, artboardName),
-        label: helper.text,
-      };
-    }
-    const kind = htmlKindOfElement({
-      tag: element.hit.tag.toLowerCase(),
-      ancestorTags: [],
-      layout: null,
-      inputType: null,
-    });
-    const word = WORDS[kind];
-    return {
-      title: word,
-      type: word,
-      container: artboardName ?? "Canvas",
-      label: word,
-    };
+    return elementNameOf(input.snapshot, element, artboardName);
   }
 
   const artboard = frames.find((entry) => entry.id === input.artboardSelected);

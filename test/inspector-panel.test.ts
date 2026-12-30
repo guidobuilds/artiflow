@@ -315,7 +315,11 @@ const targetOf = (
     });
   }
   if (selection.kind === "element") {
-    const element = elementSelection({ frameId: options.frame?.id ?? "art-1" });
+    const base = elementSelection({ frameId: options.frame?.id ?? "art-1" });
+    const element =
+      selection.nodeId === null || selection.nodeId === undefined
+        ? base
+        : { ...base, hit: { ...base.hit, id: selection.nodeId } };
     const frame = frames.find((entry) => entry.id === element.frameId) ?? null;
     return propertiesTargetOf({
       scene,
@@ -729,8 +733,8 @@ test("loading an element shows its header, known W and H, Reading properties, th
     { load: { status: "loading" }, elementSize: { w: 120, h: 40 } },
     { read: "reading" },
   );
-  assert.match(html, /<h2[^>]*>Button<\/h2>/);
-  assert.match(html, /Button · Home/);
+  assert.match(html, /<h2[^>]*>Element<\/h2>/);
+  assert.match(html, /Element · Home/);
   assert.match(html, />W</);
   assert.match(html, />120</);
   assert.match(html, />H</);
@@ -743,6 +747,52 @@ test("loading an element shows its header, known W and H, Reading properties, th
   const unknown = renderPanel(selection, { load: { status: "loading" } }, { read: "reading" });
   assert.match(unknown, />Reading properties…</);
   assert.equal(unknown.includes(">W<"), false);
+});
+
+test("element headers use the layer label and no tag shows outside Technical details", () => {
+  const snapshot = snapshotOf(
+    node("0", "html", {
+      children: [
+        node("0/0", "body", {
+          children: [
+            node("0/0/0", "button", { role: "button", naming: { text: "Book a ride", hasText: true } }),
+            node("0/0/1", "h1", { role: "text", naming: { text: "Ride the ridge", hasText: true } }),
+            node("0/0/2", "p", { role: "text", naming: { text: "Easy loops", hasText: true } }),
+            node("0/0/3", "div", { role: "column" }),
+            node("0/0/4", "svg", {
+              role: "graphic",
+              naming: { label: "Logo" },
+              children: [node("0/0/4/0", "path", { role: "text" })],
+            }),
+          ],
+        }),
+      ],
+    }),
+  );
+  const cases: readonly [string, string, string][] = [
+    ["0/0/0", "Book a ride", "Button · Home"],
+    ["0/0/1", "Ride the ridge", "Heading · Home"],
+    ["0/0/2", "Easy loops", "Text · Home"],
+    ["0/0/3", "Group", "Group · Home"],
+    ["0/0/4/0", "Element", "Element · Part of Icon “Logo”"],
+  ];
+  for (const [nodeId, title, detail] of cases) {
+    const html = renderPanel({ kind: "element", snapshot, nodeId });
+    assert.match(html, new RegExp(`<h2[^>]*>${title}</h2>`), nodeId);
+    assert.equal(html.includes(detail), true, `${nodeId}: ${detail}`);
+    const beforeTechnical = html.slice(0, html.indexOf(">Technical details<"));
+    assert.equal(
+      /&lt;\/?[a-z][a-z0-9]*&gt;/.test(beforeTechnical),
+      false,
+      `${nodeId}: no tag outside Technical details`,
+    );
+    assert.equal(beforeTechnical.includes("Ride the ridgeEasy loops"), false, nodeId);
+  }
+  const missing = renderPanel({ kind: "element", snapshot, nodeId: "0/0/99" });
+  assert.match(missing, /<h2[^>]*>Element<\/h2>/);
+  assert.equal(missing.includes("Element · Home"), true);
+  assert.equal(missing.includes("Home · Home"), false);
+  assert.equal(missing.includes("&lt;"), false);
 });
 
 test("unavailable explains timeout, size limit or deleted and offers the right buttons", () => {

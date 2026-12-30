@@ -136,6 +136,7 @@ test("selection names come through the one name adapter", () => {
               text: "Pay",
               styles: {},
               inline: "",
+              naming: { text: "Pay", hasText: true },
               children: [],
             },
           ],
@@ -158,7 +159,7 @@ test("selection names come through the one name adapter", () => {
   assert.equal(named.name, "Button “Pay”");
   assert.deepEqual([named.title, named.detail], ["Pay", "Button · Orders"]);
   const waiting = targetOf({ element: element("orders"), artboardSelected: "orders" });
-  assert.equal(waiting.name, "Button");
+  assert.equal(waiting.name, "Element");
   const stale = targetOf({
     element: {
       ...element("orders"),
@@ -167,7 +168,7 @@ test("selection names come through the one name adapter", () => {
     snapshot: buttonSnapshot,
     artboardName: "Orders",
   });
-  assert.equal(stale.name, "Paragraph");
+  assert.equal(stale.name, "Element");
   const heading = targetOf({
     element: {
       ...element("orders"),
@@ -175,14 +176,14 @@ test("selection names come through the one name adapter", () => {
     },
     artboardName: "Orders",
   });
-  assert.equal(heading.name, "Heading");
+  assert.equal(heading.name, "Element");
 });
 
 test("an element still being read is its own target, never its artboard", () => {
   const reading = targetOf({ element: element("orders"), elementRead: "reading", artboardSelected: "orders" });
   assert.equal(reading.kind === "element" && reading.state, "reading");
-  assert.equal(reading.name, "Button");
-  assert.equal(reading.title, "Button");
+  assert.equal(reading.name, "Element");
+  assert.equal(reading.title, "Element");
   const ready = targetOf({ element: element("orders"), artboardSelected: "orders" });
   assert.equal(ready.key, reading.key, "finishing the read keeps the same target");
   assert.equal(targetOf({ element: element("later") }).kind, "none");

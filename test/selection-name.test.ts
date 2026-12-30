@@ -4,11 +4,10 @@ import { test } from "node:test";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
 
+import { interiorLayerLabelOf } from "../apps/dashboard/src/canvas/interior-layer-name.ts";
 import {
   elementTargetNameOf,
-  htmlSelectionNameOf,
   selectionNameOf,
-  selectionExcerptOf,
   type SelectionNameInput,
 } from "../apps/dashboard/src/canvas/inspector/selection-name.ts";
 import type { InteriorSelection } from "../apps/dashboard/src/canvas/interior-selection.ts";
@@ -175,56 +174,127 @@ const nameOf = (patch: Partial<SelectionNameInput> = {}) =>
     ...patch,
   });
 
-test("HTML targets map to one readable word table", () => {
-  const cases: readonly [string, string, string][] = [
-    ["html", "Artboard", "Home"],
-    ["head", "Artboard", "Artboard"],
-    ["body", "Artboard", "Home"],
-    ["img", "Image", "Image"],
-    ["picture", "Image", "Image"],
-    ["svg", "Vector graphic", "Vector graphic"],
-    ["canvas", "Canvas", "Canvas"],
-    ["video", "Video", "Video"],
-    ["iframe", "Embed", "Embed"],
-    ["object", "Embed", "Embed"],
-    ["embed", "Embed", "Embed"],
-    ["select", "Select", "Select"],
-    ["textarea", "Text field", "Text field"],
-    ["progress", "Progress", "Progress"],
-    ["meter", "Meter", "Meter"],
-  ];
-  for (const [tag, word, title] of cases) {
-    const snapshot =
-      tag === "html"
-        ? snapshotOf(node("0", "html"))
-        : snapshotOf(
-            node("0", "html", {
+const elementSnapshot = (): InteriorSnapshot =>
+  snapshotOf(
+    node("0", "html", {
+      children: [
+        node("0/0", "body", {
+          children: [
+            node("0/0/0", "button", { role: "button", naming: { text: "Book a ride", hasText: true } }),
+            node("0/0/1", "a", { role: "button", naming: { text: "Read more", hasText: true } }),
+            node("0/0/2", "h1", { role: "text", naming: { text: "Ride the ridge", hasText: true } }),
+            node("0/0/3", "p", { role: "text", naming: { text: "Ride the ridge", hasText: true } }),
+            node("0/0/4", "div", {
+              role: "row",
+              styles: { display: "flex", "flex-direction": "row" },
               children: [
-                tag === "head" || tag === "body"
-                  ? node("0/0", tag)
-                  : node("0/0", "body", { children: [node("0/0/0", tag)] }),
+                node("0/0/4/0", "h2", { role: "text", naming: { text: "Cards", hasText: true } }),
+                node("0/0/4/1", "p", { role: "text", naming: { text: "More", hasText: true } }),
               ],
             }),
-          );
-    const id = tag === "html" ? "0" : tag === "head" || tag === "body" ? "0/0" : "0/0/0";
+            node("0/0/5", "div", {
+              role: "row",
+              styles: { display: "grid" },
+              children: [
+                node("0/0/5/0", "h2", { role: "text", naming: { text: "Tiles", hasText: true } }),
+                node("0/0/5/1", "p", { role: "text", naming: { text: "More", hasText: true } }),
+              ],
+            }),
+            node("0/0/6", "input", { role: "text", naming: { label: "Email" } }),
+            node("0/0/7", "input", { role: "text", naming: { label: "Password", inputType: "password" } }),
+            node("0/0/8", "svg", {
+              role: "graphic",
+              naming: { label: "Logo" },
+              children: [node("0/0/8/0", "path", { role: "text" })],
+            }),
+            node("0/0/9", "p", {
+              role: "text",
+              naming: { hidden: true, hasText: true },
+              styles: { display: "none" },
+            }),
+            node("0/0/10", "div", { role: "column" }),
+          ],
+        }),
+      ],
+    }),
+  );
+
+test("HTML elements take their header from the layer label and never a tag", () => {
+  const snapshot = elementSnapshot();
+  const cases: readonly [string, string, string, string, string][] = [
+    ["0/0/0", "Book a ride", "Button", "Button “Book a ride”", "Trail landing"],
+    ["0/0/1", "Read more", "Link", "Link “Read more”", "Trail landing"],
+    ["0/0/2", "Ride the ridge", "Heading", "Heading “Ride the ridge”", "Trail landing"],
+    ["0/0/3", "Ride the ridge", "Text", "Text “Ride the ridge”", "Trail landing"],
+    ["0/0/4", "Cards", "Row", "Row “Cards”", "Trail landing"],
+    ["0/0/5", "Tiles", "Grid", "Grid “Tiles”", "Trail landing"],
+    ["0/0/6", "Email", "Text field", "Text field “Email”", "Trail landing"],
+    ["0/0/7", "Password", "Password field", "Password field “Password”", "Trail landing"],
+    ["0/0/8", "Logo", "Icon", "Icon “Logo”", "Trail landing"],
+    ["0/0/9", "Hidden text", "Hidden text", "Hidden text", "Trail landing"],
+    ["0/0/10", "Group", "Group", "Group", "Trail landing"],
+    ["0/0/8/0", "Element", "Element", "Element", "Part of Icon “Logo”"],
+  ];
+  for (const [id, title, type, spoken, container] of cases) {
     const name = nameOf({
-      element: elementOf("home", tag, id),
+      element: elementOf("home", "div", id),
       snapshot,
-      artboardName: "Home",
+      artboardName: "Trail landing",
     });
-    assert.equal(name.type, word, tag);
-    assert.equal(name.title, title, tag);
-    assert.equal(name.label, title, tag);
+    assert.equal(name.title, title, id);
+    assert.equal(name.type, type, id);
+    assert.equal(name.label, spoken, id);
+    assert.equal(name.container, container, id);
   }
 });
 
-test("a descendant of svg is a Vector part and its container names the vector", () => {
-  const snapshot = snapshotOf(
+test("the header text equals the layer row label for every kind of element", () => {
+  const snapshot = elementSnapshot();
+  const ids = [
+    "0/0/0",
+    "0/0/1",
+    "0/0/2",
+    "0/0/3",
+    "0/0/4",
+    "0/0/5",
+    "0/0/6",
+    "0/0/7",
+    "0/0/8",
+    "0/0/8/0",
+    "0/0/9",
+    "0/0/10",
+  ];
+  for (const id of ids) {
+    const header = nameOf({ element: elementOf("home", "div", id), snapshot, artboardName: "Home" });
+    const label = interiorLayerLabelOf(snapshot, id, "Home");
+    if (label === null) {
+      assert.equal(header.title, "Element", id);
+      assert.equal(header.type, "Element", id);
+      assert.equal(header.label, "Element", id);
+      continue;
+    }
+    assert.equal(header.title, label.name ?? label.word, id);
+    assert.equal(header.type, label.word, id);
+    assert.equal(header.label, label.text, id);
+  }
+});
+
+test("a descendant of svg is a part of the vector graphic and the svg keeps its layer label", () => {
+  const snapshot = elementSnapshot();
+  const part = nameOf({ element: elementOf("home", "path", "0/0/8/0"), snapshot, artboardName: "Home" });
+  assert.deepEqual(part, {
+    title: "Element",
+    type: "Element",
+    container: "Part of Icon “Logo”",
+    label: "Element",
+  });
+  const unnamed = snapshotOf(
     node("0", "html", {
       children: [
         node("0/0", "body", {
           children: [
             node("0/0/0", "svg", {
+              role: "graphic",
               children: [node("0/0/0/0", "g", { children: [node("0/0/0/0/0", "path")] })],
             }),
           ],
@@ -232,53 +302,51 @@ test("a descendant of svg is a Vector part and its container names the vector", 
       ],
     }),
   );
-  const name = nameOf({
-    element: elementOf("home", "path", "0/0/0/0/0"),
-    snapshot,
-    artboardName: "Home",
-  });
+  const name = nameOf({ element: elementOf("home", "path", "0/0/0/0/0"), snapshot: unnamed, artboardName: "Home" });
   assert.deepEqual(name, {
-    title: "Vector part",
-    type: "Vector part",
-    container: "Part of Vector graphic",
-    label: "Vector part",
+    title: "Element",
+    type: "Element",
+    container: "Part of Icon",
+    label: "Element",
   });
 });
 
-test("an input is a Text field unless the snapshot really gives its type", () => {
-  const withoutType = bodyWith(node("0/0/0", "input"));
-  assert.equal(
-    nameOf({ element: elementOf("home", "input", "0/0/0"), snapshot: withoutType, artboardName: "Home" }).type,
-    "Text field",
-  );
+test("an input uses the snapshot's input type for its layer word", () => {
+  const withoutType = bodyWith(node("0/0/0", "input", { role: "text", naming: { label: "Name" } }));
+  const plain = nameOf({ element: elementOf("home", "input", "0/0/0"), snapshot: withoutType, artboardName: "Home" });
+  assert.deepEqual([plain.title, plain.type, plain.label], ["Name", "Text field", "Text field “Name”"]);
   for (const [inputType, word] of [
     ["checkbox", "Checkbox"],
     ["radio", "Radio button"],
     ["submit", "Button"],
   ] as const) {
-    const typed = bodyWith(node("0/0/0", "input", { inputType }));
-    assert.equal(
-      nameOf({ element: elementOf("home", "input", "0/0/0"), snapshot: typed, artboardName: "Home" }).type,
-      word,
-      inputType,
-    );
+    const typed = bodyWith(node("0/0/0", "input", { role: "text", naming: { label: "Field", inputType } }));
+    const name = nameOf({ element: elementOf("home", "input", "0/0/0"), snapshot: typed, artboardName: "Home" });
+    assert.equal(name.type, word, inputType);
+    assert.equal(name.title, "Field", inputType);
+    assert.equal(name.label, `${word} “Field”`, inputType);
   }
 });
 
-test("elements with text use the tag word and the text excerpt as the title", () => {
-  const cases: readonly [string, string, string][] = [
-    ["p", "Paragraph", "Ride the ridge"],
-    ["h1", "Heading", "Ride the ridge"],
-    ["h4", "Heading", "Ride the ridge"],
-    ["button", "Button", "Ride the ridge"],
-    ["a", "Link", "Ride the ridge"],
-    ["li", "List item", "Ride the ridge"],
-    ["td", "Table cell", "Ride the ridge"],
-    ["th", "Table cell", "Ride the ridge"],
-    ["span", "Text", "Ride the ridge"],
+test("elements with text use the layer word and the label name", () => {
+  const cases: readonly [string, string, string, string][] = [
+    ["p", "Text", "Ride the ridge", "Text “Ride the ridge”"],
+    ["h1", "Heading", "Ride the ridge", "Heading “Ride the ridge”"],
+    ["h4", "Heading", "Ride the ridge", "Heading “Ride the ridge”"],
+    ["button", "Button", "Ride the ridge", "Button “Ride the ridge”"],
+    ["a", "Link", "Ride the ridge", "Link “Ride the ridge”"],
+    ["li", "List item", "Ride the ridge", "List item “Ride the ridge”"],
+    ["td", "Text", "Ride the ridge", "Text “Ride the ridge”"],
+    ["th", "Text", "Ride the ridge", "Text “Ride the ridge”"],
+    ["span", "Text", "Ride the ridge", "Text “Ride the ridge”"],
   ];
-  for (const [tag, word, title] of cases) {
-    const snapshot = bodyWith(node("0/0/0", tag, { text: "Ride the ridge" }));
+  for (const [tag, word, title, label] of cases) {
+    const snapshot = bodyWith(
+      node("0/0/0", tag, {
+        role: tag === "a" ? "button" : "text",
+        naming: { text: "Ride the ridge", hasText: true },
+      }),
+    );
     const name = nameOf({
       element: elementOf("home", tag, "0/0/0"),
       snapshot,
@@ -286,7 +354,7 @@ test("elements with text use the tag word and the text excerpt as the title", ()
     });
     assert.equal(name.type, word, tag);
     assert.equal(name.title, title, tag);
-    assert.equal(name.label, `${word} “${title}”`, tag);
+    assert.equal(name.label, label, tag);
   }
 });
 
@@ -297,9 +365,10 @@ test("a button or link that is a flex box keeps its own word", () => {
   ] as const) {
     const snapshot = bodyWith(
       node("0/0/0", tag, {
-        text: "Go",
+        role: "button",
+        naming: { text: "Go", hasText: true },
         styles: { display: "flex" },
-        children: [node("0/0/0/0", "span", { text: "Go" })],
+        children: [node("0/0/0/0", "span", { role: "text", naming: { text: "Go", hasText: true } })],
       }),
     );
     const name = nameOf({
@@ -313,9 +382,8 @@ test("a button or link that is a flex box keeps its own word", () => {
   }
 });
 
-test("layout containers map to Flex container, Grid container, Table, List and Container", () => {
+test("layout containers use the layer words for rows, columns, grids, tables and lists", () => {
   const cases: readonly [string, string][] = [
-    ["div", "Container"],
     ["table", "Table"],
     ["ul", "List"],
     ["ol", "List"],
@@ -324,81 +392,81 @@ test("layout containers map to Flex container, Grid container, Table, List and C
     const snapshot = bodyWith(node("0/0/0", tag));
     assert.equal(nameOf({ element: elementOf("home", tag, "0/0/0"), snapshot, artboardName: "Home" }).type, word, tag);
   }
-  const flex = bodyWith(node("0/0/0", "div", { styles: { display: "flex" } }));
+  const empty = bodyWith(node("0/0/0", "div", { role: "column" }));
+  assert.equal(
+    nameOf({ element: elementOf("home", "div", "0/0/0"), snapshot: empty, artboardName: "Home" }).type,
+    "Group",
+  );
+  const column = bodyWith(
+    node("0/0/0", "div", {
+      role: "column",
+      children: [node("0/0/0/0", "p", { role: "text", naming: { text: "Card", hasText: true } })],
+    }),
+  );
+  assert.equal(
+    nameOf({ element: elementOf("home", "div", "0/0/0"), snapshot: column, artboardName: "Home" }).type,
+    "Column",
+  );
+  const flex = bodyWith(
+    node("0/0/0", "div", {
+      role: "row",
+      styles: { display: "flex", "flex-direction": "row" },
+      children: [node("0/0/0/0", "p", { role: "text", naming: { text: "Card", hasText: true } })],
+    }),
+  );
   assert.equal(
     nameOf({ element: elementOf("home", "div", "0/0/0"), snapshot: flex, artboardName: "Home" }).type,
-    "Flex container",
+    "Row",
   );
-  const grid = bodyWith(node("0/0/0", "div", { styles: { display: "grid" } }));
+  const flexColumn = bodyWith(
+    node("0/0/0", "div", {
+      role: "column",
+      styles: { display: "flex", "flex-direction": "column" },
+      children: [node("0/0/0/0", "p", { role: "text", naming: { text: "Card", hasText: true } })],
+    }),
+  );
+  assert.equal(
+    nameOf({ element: elementOf("home", "div", "0/0/0"), snapshot: flexColumn, artboardName: "Home" }).type,
+    "Column",
+  );
+  const grid = bodyWith(
+    node("0/0/0", "div", {
+      role: "row",
+      styles: { display: "grid" },
+      children: [node("0/0/0/0", "p", { role: "text", naming: { text: "Card", hasText: true } })],
+    }),
+  );
   assert.equal(
     nameOf({ element: elementOf("home", "div", "0/0/0"), snapshot: grid, artboardName: "Home" }).type,
-    "Grid container",
+    "Grid",
   );
 });
 
-test("element titles use the excerpt alone and cap it at 40 characters", () => {
-  const long = "A".repeat(80);
-  const snapshot = bodyWith(node("0/0/0", "h1", { text: long }));
+test("element titles are the layer names and follow the label's length limit", () => {
+  const long = "A".repeat(100);
+  const snapshot = bodyWith(node("0/0/0", "h1", { role: "text", naming: { text: long, hasText: true } }));
   const name = nameOf({ element: elementOf("home", "h1", "0/0/0"), snapshot, artboardName: "Home" });
-  assert.equal(name.title, selectionExcerptOf(long));
-  assert.equal(name.title.length, 40);
-  assert.match(name.title, /…$/);
+  const label = interiorLayerLabelOf(snapshot, "0/0/0", "Home");
+  assert.equal(name.title, label?.name);
+  assert.equal(name.title, `${"A".repeat(80)}…`);
+  assert.equal(name.label, label?.text);
   const empty = bodyWith(node("0/0/0", "h1"));
   assert.deepEqual(nameOf({ element: elementOf("home", "h1", "0/0/0"), snapshot: empty, artboardName: "Home" }), {
-    title: "Container",
-    type: "Container",
+    title: "Heading",
+    type: "Heading",
     container: "Home",
-    label: "Container",
+    label: "Heading",
   });
-});
-
-test("the internal HTML helper returns the stable kind, name, hidden, word and full label", () => {
-  const snapshot = bodyWith(node("0/0/0", "h1", { text: "Ride the ridge" }));
-  assert.deepEqual(htmlSelectionNameOf(snapshot, "0/0/0", "Home"), {
-    type: "heading",
-    name: "Ride the ridge",
-    hidden: false,
-    word: "Heading",
-    text: "Heading “Ride the ridge”",
-  });
-  const body = snapshotOf(node("0", "html", { children: [node("0/0", "body")] }));
-  assert.deepEqual(htmlSelectionNameOf(body, "0/0", "Home"), {
-    type: "artboard",
-    name: "Home",
-    hidden: false,
-    word: "Artboard",
-    text: "Home",
-  });
-  const hidden = snapshotOf(
-    node("0", "html", { children: [node("0/0", "head", { children: [node("0/0/0", "meta")] })] }),
-  );
-  assert.deepEqual(htmlSelectionNameOf(hidden, "0/0/0", "Home"), {
-    type: "artboard",
-    name: null,
-    hidden: true,
-    word: "Artboard",
-    text: "Artboard",
-  });
-  const image = bodyWith(node("0/0/0", "img"));
-  assert.deepEqual(htmlSelectionNameOf(image, "0/0/0", "Home"), {
-    type: "image",
-    name: null,
-    hidden: false,
-    word: "Image",
-    text: "Image",
-  });
-  assert.equal(htmlSelectionNameOf(null, "0/0"), null);
-  assert.equal(htmlSelectionNameOf(snapshot, null), null);
 });
 
 test("element targets read as a full label in their artboard, never a tag", () => {
-  const heading = bodyWith(node("0/0/0", "h1", { text: "Ride the ridge" }));
+  const heading = bodyWith(node("0/0/0", "h1", { role: "text", naming: { text: "Ride the ridge", hasText: true } }));
   assert.equal(elementTargetNameOf(heading, "0/0/0", "Trail landing"), "Heading “Ride the ridge” in Trail landing");
-  const button = bodyWith(node("0/0/0", "button", { text: "Book a ride" }));
+  const button = bodyWith(node("0/0/0", "button", { role: "button", naming: { text: "Book a ride", hasText: true } }));
   assert.equal(elementTargetNameOf(button, "0/0/0", "Trail landing"), "Button “Book a ride” in Trail landing");
   const empty = bodyWith(node("0/0/0", "img"));
   assert.equal(elementTargetNameOf(empty, "0/0/0", "Trail landing"), "Image in Trail landing");
-  assert.equal(elementTargetNameOf(null, "0/0/0", "Trail landing", "h1"), "Heading in Trail landing");
+  assert.equal(elementTargetNameOf(null, "0/0/0", "Trail landing"), "Element in Trail landing");
 });
 
 test("native nodes use readable words and their excerpt or scene name", () => {
@@ -515,53 +583,52 @@ test("artboards and native frames use their page as the container", () => {
   });
 });
 
-test("an element container is the nearest ancestor with own readable text, otherwise the artboard", () => {
-  const inner = bodyWith(
-    node("0/0/0", "main", {
-      text: "Hero Ride the ridge",
-      children: [node("0/0/0/0", "h1", { text: "Ride the ridge" })],
-    }),
-  );
-  assert.equal(
-    nameOf({ element: elementOf("home", "h1", "0/0/0/0"), snapshot: inner, artboardName: "Home" }).container,
-    "Hero",
-  );
-  const wrapper = bodyWith(
-    node("0/0/0", "div", {
-      text: "Ride the ridge",
-      children: [node("0/0/0/0", "h1", { text: "Ride the ridge" })],
-    }),
-  );
-  assert.equal(
-    nameOf({ element: elementOf("home", "h1", "0/0/0/0"), snapshot: wrapper, artboardName: "Home" }).container,
-    "Home",
-  );
+test("an element container is its artboard and never a parent's joined text", () => {
+  const parent = node("0/0/0", "div", {
+    role: "column",
+    text: "Ride the ridgeEasy loops",
+    naming: { text: "Ride the ridge", hasText: true },
+    children: [node("0/0/0/0", "h1", { role: "text", naming: { text: "Ride the ridge", hasText: true } })],
+  });
+  const snapshot = bodyWith(parent);
+  const name = nameOf({ element: elementOf("home", "h1", "0/0/0/0"), snapshot, artboardName: "Home" });
+  assert.deepEqual(name, {
+    title: "Ride the ridge",
+    type: "Heading",
+    container: "Home",
+    label: "Heading “Ride the ridge”",
+  });
+  assert.equal(elementTargetNameOf(snapshot, "0/0/0/0", "Home"), "Heading “Ride the ridge” in Home");
+  assert.equal(JSON.stringify(name).includes("Ride the ridgeEasy loops"), false);
   const nested = bodyWith(
     node("0/0/0", "section", {
+      role: "column",
       text: "Outer Inner Ride",
       children: [
         node("0/0/0/0", "div", {
+          role: "column",
           text: "Inner Ride",
-          children: [node("0/0/0/0/0", "p", { text: "Ride" })],
+          children: [node("0/0/0/0/0", "p", { role: "text", naming: { text: "Ride", hasText: true }, text: "Ride" })],
         }),
       ],
     }),
   );
   assert.equal(
     nameOf({ element: elementOf("home", "p", "0/0/0/0/0"), snapshot: nested, artboardName: "Home" }).container,
-    "Inner",
+    "Home",
   );
 });
 
-test("a vector part container uses the svg's name or word", () => {
+test("a vector part container uses the svg's layer label", () => {
   const snapshot = snapshotOf(
     node("0", "html", {
       children: [
         node("0/0", "body", {
           children: [
             node("0/0/0", "svg", {
-              text: "Logo",
-              children: [node("0/0/0/0", "path")],
+              role: "graphic",
+              naming: { label: "Logo" },
+              children: [node("0/0/0/0", "path", { role: "text" })],
             }),
           ],
         }),
@@ -569,27 +636,48 @@ test("a vector part container uses the svg's name or word", () => {
     }),
   );
   const name = nameOf({ element: elementOf("home", "path", "0/0/0/0"), snapshot, artboardName: "Home" });
-  assert.equal(name.container, "Part of Logo");
+  assert.equal(name.container, "Part of Icon “Logo”");
+  assert.equal(name.title, "Element");
+  assert.equal(name.type, "Element");
+  assert.equal(name.label, "Element");
 });
 
-test("an element without a snapshot or a matching node keeps only its readable word", () => {
-  for (const [tag, word] of [
-    ["button", "Button"],
-    ["h1", "Heading"],
-    ["p", "Paragraph"],
-    ["div", "Container"],
-  ] as const) {
+test("an element with a null label shows Element and never a tag or the artboard title", () => {
+  for (const tag of ["button", "h1", "p", "div"] as const) {
     const stale = nameOf({
       element: elementOf("home", tag, "0/9/9"),
       snapshot: bodyWith(node("0/0/0", "div")),
       artboardName: "Home",
     });
-    assert.equal(stale.title, word, tag);
-    assert.equal(stale.label, word, tag);
+    assert.deepEqual(stale, { title: "Element", type: "Element", container: "Home", label: "Element" }, tag);
     const absent = nameOf({ element: elementOf("home", tag, "0/9/9"), snapshot: null, artboardName: "Home" });
-    assert.equal(absent.title, word, tag);
-    assert.equal(absent.label, word, tag);
-    assert.notEqual(absent.label, "Home", tag);
-    assert.notEqual(absent.label, tag, tag);
+    assert.deepEqual(absent, { title: "Element", type: "Element", container: "Home", label: "Element" }, tag);
+    assert.notEqual(absent.title, "Home", tag);
+    assert.notEqual(absent.title, tag, tag);
+    assert.equal(elementTargetNameOf(null, "0/9/9", "Home"), "Element in Home", tag);
+  }
+});
+
+test("the element name follows a content edit, undo and redo across header, layer row and notice", () => {
+  const snapshotWith = (text: string): InteriorSnapshot =>
+    bodyWith(node("0/0/0", "button", { role: "button", naming: { text, hasText: true } }));
+  const before = snapshotWith("Book a ride");
+  const edited = snapshotWith("Book a tour");
+  for (const [snapshot, text] of [
+    [edited, "Book a tour"],
+    [before, "Book a ride"],
+    [edited, "Book a tour"],
+  ] as const) {
+    const header = nameOf({
+      element: elementOf("home", "button", "0/0/0"),
+      snapshot,
+      artboardName: "Trail landing",
+    });
+    const row = interiorLayerLabelOf(snapshot, "0/0/0", "Trail landing");
+    assert.equal(row?.name, text);
+    assert.equal(header.title, text);
+    assert.equal(header.type, row?.word);
+    assert.equal(header.label, row?.text);
+    assert.equal(elementTargetNameOf(snapshot, "0/0/0", "Trail landing"), `${row?.text} in Trail landing`);
   }
 });

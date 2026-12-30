@@ -2248,6 +2248,7 @@ const snapshotFor = (text) => ({
             text,
             styles,
             inline,
+            naming: { text, hasText: true },
             children: [],
           },
         ],

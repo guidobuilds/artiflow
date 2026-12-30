@@ -313,7 +313,11 @@ test("H6 graphic shows size, appearance, export and technical details without pa
 });
 
 test("H7 explains the vector graphic and selects the whole graphic", () => {
-  const svg = node("0/0/0", "svg", { text: "Logo", role: "graphic" });
+  const svg = node("0/0/0", "svg", {
+    text: "Logo",
+    role: "graphic",
+    naming: { text: "Logo", hasText: true },
+  });
   const path = node("0/0/0/0/0", "path", { role: "graphic" });
   const html = renderPanel(elementSelection(bodyWith(path, [svg]), "0/0/0/0/0"));
   assert.deepEqual(headingOrder(html), ["Size", "Explanation", "Technical details"]);
@@ -464,7 +468,11 @@ test("readers and old versions see text only while export, technical details and
     assert.match(html, />Export</);
     assert.match(html, />Technical details</);
   }
-  const svg = node("0/0/0", "svg", { text: "Logo", role: "graphic" });
+  const svg = node("0/0/0", "svg", {
+    text: "Logo",
+    role: "graphic",
+    naming: { text: "Logo", hasText: true },
+  });
   const path = node("0/0/0/0/0", "path", { role: "graphic" });
   const reader = renderPanel(elementSelection(bodyWith(path, [svg]), "0/0/0/0/0"), { access: "view" });
   assert.match(reader, />Select Logo</);

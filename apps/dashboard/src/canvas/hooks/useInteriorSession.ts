@@ -1389,7 +1389,6 @@ export function useInteriorSession({
                 interiorSnapshotRef.current,
                 closing.nodeId,
                 closingFrame !== null && closingFrame.id === closing.frameId ? closingFrame.name : null,
-                closing.tag,
               ),
             };
             const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, closing.nodeId);

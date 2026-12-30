@@ -30,6 +30,9 @@ the top bar.
 - `canvas-properties-refusal` keeps a refused save beside its field with `Try again` and
   `Use saved value`.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
+- `canvas-layers` lists the selected artboard's layers in **Pages and layers**, names each layer from its
+  visible content, numbers repeated names, marks hidden layers, and selects, navigates or moves layers
+  from the tree.
 - `canvas-system` opens the Design system panel from the utilities toolbar.
 - `canvas-agent-announcement` blinks the frame an agent announced it is about to edit and shows the Agent cursor, with no prose label.
 
@@ -52,6 +55,8 @@ the top bar.
 - Open an old version, select an artboard and choose `Go to current version` in Properties.
 - When a save is refused, choose `Try again` or `Use saved value` beside the field.
 - Choose a page in the `Design pages` list to switch pages.
+- Choose **Pages and layers** at the bottom left, open the **Layers** section and choose a row in the
+  `Element layers` tree to select that layer.
 
 ## Driving it with verify-dashboard
 
@@ -93,8 +98,8 @@ Preconditions:
   `Note: A sticky note from the seed pass.`: the heading is the note text and the groups are
   `Content` (textarea `Content`), `Typography` (`Size`, `Weight`, `Color`, `Align`), `Annotation`
   (`Kind`, `Artboards`), `Position and size` (read-only `X`, `Y`, `W`, `H`) and `Actions`
-  (`Bring to front`, `Send to back`, `Delete`). Open `Pages and layers`, expand `<body>` in
-  `Element layers` and choose `text Board one`: the heading is `Board one` and the groups are
+  (`Bring to front`, `Send to back`, `Delete`). Open `Pages and layers` and choose `Heading Board one`:
+  the heading is `Board one` and the groups are
   `Content`, `Typography`, `Size`, `Padding`, `Appearance`, `Export` and `Technical details`. On a
   Design with a native frame, the frame shows `Size` and `Arrange`; a rectangle shows read-only
   `Position and size`, `Appearance` (`Fill hex`, `Fill alpha`, button `Fill`, textbox `Radius`) and
@@ -104,8 +109,8 @@ Preconditions:
   screen with a form field and an SVG graphic, the form field shows `Size`, `Padding`, `Appearance`,
   `Export` and `Technical details`, and part of the graphic shows `Size`, `Explanation` and
   `Technical details` with `Select whole graphic` or `Select <name>`.
-- **Properties edit and undo.** On `Canvas boards`, select `Artboard 1`, open `Pages and layers`,
-  expand `<body>` in `Element layers` and choose `text Board one`, then open `Properties`. Fill
+- **Properties edit and undo.** On `Canvas boards`, select `Artboard 1`, open `Pages and layers`
+  and choose `Heading Board one`, then open `Properties`. Fill
   `Opacity` with `50` and press Enter: the field reads
   `50`, `From artboard` disappears, the button `Reset opacity` appears, and the frame heading has
   opacity `0.5`; a reload keeps `50`. Choose `Undo`: the field returns to `100` and the heading to
@@ -116,7 +121,7 @@ Preconditions:
 - **Properties lock round trip.** On `Canvas boards`, select `Artboard 1`, open `Properties` and turn
   on the switch `Lock artboard` in `Arrange`. The panel shows `This artboard is locked.` with the
   button `Unlock artboard`, and `Page` is disabled with `This artboard is locked`. Open
-  `Pages and layers`, expand `<body>` in `Element layers` and choose `text Board one`: `W`,
+  `Pages and layers` and choose `Heading Board one`: `W`,
   `Opacity` and the `Content` textarea are disabled and still show their
   values. Choose `Unlock artboard`: the fields are enabled and the banner goes away; edit `Opacity`
   to `50` and press Enter. Select `Artboard 1` again and turn on `Lock artboard`: the banner returns
@@ -125,8 +130,8 @@ Preconditions:
   lock the frame again.
 - **Properties reader and commenter.** Invite `e2e-reader@example.test` with `Can view` and sign in
   with `node scripts/verify-dashboard.mjs login --email e2e-reader@example.test --password E2e-reader-password-1`.
-  Open the Design, select `Artboard 1`, open `Pages and layers`, expand `<body>` in
-  `Element layers`, choose `text Board one` and open `Properties`: the heading is `Board one`, the
+  Open the Design, select `Artboard 1`, open `Pages and layers`, choose `Heading Board one` and open
+  `Properties`: the heading is `Board one`, the
   `Content` and `Size` values are visible, and the region has no textbox, textarea, combobox, switch
   or `Delete` and `Bring to front` buttons. Select a rectangle on a Design with a native frame:
   `Position and size` and `Appearance` show values with no edit controls. Change the share to
@@ -144,6 +149,22 @@ Preconditions:
   the save and choose `Try again` once the server accepts: the value saves and the message clears.
   When another element is selected, the same notice stays at the top of Properties and names its
   element.
+- **Layer names and selection.** Open `Canvas boards` and run
+  `node scripts/verify-dashboard.mjs click --role button --name "Pages and layers"`. Wait for
+  `node scripts/verify-dashboard.mjs wait --role treeitem --name "Heading Board one"`. The
+  `Element layers` tree lists `Artboard 1`, `Heading Board one` and `Text First seeded artboard.` in
+  that order; `eval --expr "Array.from(document.querySelectorAll('[role=\"treeitem\"]')).map((row) => row.getAttribute('aria-label'))"`
+  answers `["Artboard 1","Heading Board one","Text First seeded artboard."]`. Click
+  `node scripts/verify-dashboard.mjs click --role treeitem --name "Heading Board one"`: the row gets
+  `aria-selected="true"`, the canvas selection matches it, and
+  `eval --expr "document.querySelectorAll('#canvas-properties').length"` still answers `0`. Press
+  `node scripts/verify-dashboard.mjs press --key ArrowDown`: `document.activeElement` is the
+  `Text First seeded artboard.` row. Press `--key Enter` to select it. Press `--key b`: focus moves to
+  `Heading Board one` by its name. Wait for `node scripts/verify-dashboard.mjs wait --role tooltip` and
+  `eval --expr "document.querySelector('[role=\"tooltip\"]').innerText"` contains `Board one` and the
+  tag `<h1>`. Press `node scripts/verify-dashboard.mjs press --key Escape`: the selection clears, no row
+  keeps `aria-selected="true"` and the tree stays open. Press `--key Escape` again: no `treeitem`
+  remains, the panel closes and focus returns to the `Pages and layers` button.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
@@ -189,6 +210,9 @@ Preconditions:
   the server version and `Someone changed the same part` stays until the next edit or `Reload`.
 - The zoom level lives in the button's accessible name (`Zoom level, 47%`), so read it with `text`
   rather than expecting a status line.
+- The `Element layers` tree appears only after the active artboard snapshot loads; wait for a
+  `treeitem` before reading it. The layer tooltip opens on hover and keyboard focus and is hidden in
+  touch layouts.
 - A move is an edit: leave the artboard where it started by undoing it, or the next run's baseline
   shifts.
 - Like the other artifact routes, the canvas emits an agent-presence request that can answer `404`

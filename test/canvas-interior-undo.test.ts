@@ -73,6 +73,7 @@ import { ArtboardCard } from "/src/canvas/artboard-frame.tsx";
 import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
 import { PropertyEditsProvider } from "/src/canvas/property-edits.ts";
 import { propertiesTargetOf } from "/src/canvas/properties-target.ts";
+import { interiorLayerLabelOf } from "/src/canvas/interior-layer-name.ts";
 import { interiorSnapshotNodeAt } from "/src/canvas/interior-selection.ts";
 import { elementFateIn } from "/src/canvas/element-fate-dom.ts";
 import { useInteriorWrites } from "/src/canvas/hooks/useInteriorWrites.ts";
@@ -253,6 +254,7 @@ function App() {
     snapshot: elementSnapshot,
     artboardName: "Board",
   });
+  const selectedLabel = element === null ? null : interiorLayerLabelOf(elementSnapshot, element.hit.id, "Board");
   const selection = element !== null ? { kind: "element", snapshot: elementSnapshot, nodeId: element.hit.id } : { kind: "artboard", frame };
   const load = elementRead === "ready" ? { status: "ready" } : elementRead === "reading" ? { status: "loading" } : { status: "unavailable", reason: "deleted" };
   const enabled = { kind: "enabled" };
@@ -359,6 +361,9 @@ function App() {
       textReady: interior.interiorText !== null && interior.interiorText.state !== null,
       panelOpen: element !== null && propertiesOpen,
       panelText: document.querySelector("#card-inspector") ? document.querySelector("#card-inspector").textContent || "" : "",
+      target: { title: target.title, name: target.name, detail: target.detail },
+      layerRow: selectedLabel === null ? null : selectedLabel.text,
+      refusalTarget: interior.interiorWriteRefusal === null ? null : interior.interiorWriteRefusal.targetName,
     }),
   };
   return createElement(
@@ -610,6 +615,9 @@ type EditSnapshot = {
   readonly textReady: boolean;
   readonly panelOpen: boolean;
   readonly panelText: string;
+  readonly target: { readonly title: string; readonly name: string; readonly detail: string };
+  readonly layerRow: string | null;
+  readonly refusalTarget: string | null;
 };
 
 const snapshotOf = (page: HarnessPage) =>
@@ -1152,6 +1160,14 @@ test("a structural write reloads the preview and shows it", { skip: NO_BROWSER_R
       "the removal reaches the server",
     );
     await until(
+      async () => {
+        const snapshot = await snapshotOf(page);
+        return { picks: snapshot.picks.length, ready: snapshot.preview.status === "ready" };
+      },
+      (state) => state.picks > beforePicks && state.ready,
+      "the preview reloads from the server",
+    );
+    await until(
       async () => (await iframeParagraph(page)).count,
       (count) => count === 2,
       "the reload removes the paragraph",
@@ -1179,6 +1195,52 @@ test(
         (selection) => selection === null,
         "the removed selection is cleared",
       );
+    });
+  },
+);
+
+test(
+  "a content edit, undo and redo keep the header, layer row and next refusal on the new name",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    await openHarness(async (page) => {
+      await selectElement(page, 0);
+      const expectName = async (text: string) => {
+        await until(
+          async () => (await snapshotOf(page)).target,
+          (target) => target.title === text && target.name === `Text “${text}”` && target.detail === "Text · Board",
+          `the header names ${text}`,
+        );
+        await until(
+          async () => (await snapshotOf(page)).layerRow,
+          (row) => row === `Text “${text}”`,
+          `the layer row names ${text}`,
+        );
+      };
+      await expectName("Hello");
+      await editText(page, "Changed");
+      await expectName("Changed");
+      await settleHistory(page, async () => {
+        await callEdit(page, "undo");
+      });
+      await expectName("Hello");
+      await settleHistory(page, async () => {
+        await callEdit(page, "redo");
+      });
+      await expectName("Changed");
+      await callEdit(page, "setOffline", true);
+      const field = opacityField(page);
+      await field.waitFor({ timeout: 10_000 });
+      await field.focus();
+      await field.fill("50");
+      await field.press("Enter");
+      await until(
+        async () => (await snapshotOf(page)).refusalTarget,
+        (name) => name === "Text “Changed” in Board",
+        "the next notice names the new name",
+      );
+      await callEdit(page, "setOffline", false);
+      await page.getByRole("button", { name: "Use saved value" }).click();
     });
   },
 );

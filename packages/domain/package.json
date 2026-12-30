@@ -68,6 +68,7 @@
     "./interior-edit": "./src/html/interior-edit.ts",
     "./interior-insert": "./src/bridge/interior-insert.ts",
     "./interior-move": "./src/html/interior-move.ts",
+    "./interior-names": "./src/html/interior-names.ts",
     "./interior-protocol": "./src/html/interior-protocol.ts",
     "./interior-text": "./src/html/interior-text.ts",
     "./interior-values": "./src/html/interior-values.ts",

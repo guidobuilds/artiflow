@@ -30,6 +30,7 @@ import { VersionHistoryPanel } from "../revisions/version-history-panel.tsx";
 import { useRestoreVersion } from "../revisions/use-restore-version.ts";
 import { useVersionHistory } from "../revisions/use-version-history.ts";
 import { canvasPickNoticeShownOf, interiorCommentAutoResolveOf } from "./interior-comments.ts";
+import { interiorLayersNarrowOf } from "./interior-layers.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -618,6 +619,15 @@ export function CanvasWorkspace({
     };
   }, [commentDraftOpen, topControls]);
   const interiorLayersShown = interiorKey !== null && interior.interiorSnapshot !== null;
+  const interiorArtboardFrame = interior.artboardFrame ?? frame;
+  const interiorArtboardName = interiorArtboardFrame?.name ?? "";
+  const interiorArtboardSelected =
+    interiorSelection === null && artboardSelected !== null && artboardSelected === (interiorArtboardFrame?.id ?? null);
+  const selectInteriorArtboard = useCallback(() => {
+    if (interiorArtboardFrame === null) return;
+    propertyEdits.flush();
+    selectArtboard(interiorArtboardFrame.id);
+  }, [interiorArtboardFrame, propertyEdits, selectArtboard]);
   const { marqueeStart, marqueeDragged } = gestures;
   const clearSelection = useCallback(() => {
     endTextEdit();
@@ -990,6 +1000,10 @@ export function CanvasWorkspace({
         interiorSnapshot={interior.interiorSnapshot}
         interiorSelection={interior.interiorSelection}
         interiorView={interior.interiorView}
+        artboardName={interiorArtboardName}
+        artboardSelected={interiorArtboardSelected}
+        narrow={interiorLayersNarrowOf(viewportBox.w)}
+        onSelectArtboard={selectInteriorArtboard}
         requestInteriorMove={interior.requestInteriorMove}
         setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
         setInteriorSelection={interior.setInteriorSelection}
