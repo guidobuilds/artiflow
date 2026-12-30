@@ -4965,7 +4965,6 @@ test.describe("contextual actions", () => {
 
     test("somebody else's change during a lost answer to Delete is never overwritten", async ({ page }) => {
       const id = await open(page, "Lost delete and change");
-      const before = await frameHtml(page, id, "orders");
       let theirs = "";
       const seen = await cutFirstAnswer(page, id, async () => {
         const current = await sceneOf(page, id);
@@ -4977,15 +4976,19 @@ test.describe("contextual actions", () => {
       });
       await remove(page, "h1");
       await expect.poll(() => seen.cut).toBe(true);
-      await settled(page);
-      await page.waitForTimeout(1_500);
+      await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("p").first()).toContainText(
+        "Their text",
+        {
+          timeout: 15_000,
+        },
+      );
+      await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
       expect(theirs).toContain("Their text");
       expect(await frameHtml(page, id, "orders")).toBe(theirs);
       expect(seen.puts).toBe(1);
       await undo(page);
       await page.waitForTimeout(1_500);
-      const after = await frameHtml(page, id, "orders");
-      expect([theirs, before.replace("Orders text", "Their text")]).toContain(after);
+      expect(await frameHtml(page, id, "orders")).toBe(theirs);
     });
 
     test("a draft in another element stays while a lost answer to Delete is confirmed", async ({ page }) => {
