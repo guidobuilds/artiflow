@@ -1,7 +1,7 @@
 .inspector-row-head {
   min-height: 30px;
 }
-@container frame (width < 681px) {
+@container frame (width < 682px) {
   [data-artifact-floating-panel] :is(button, input, select, textarea) {
     min-width: 44px;
     min-height: 44px;

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createArtboardNodes, elementFateOf, type ArtboardNode } from "../apps/dashboard/src/canvas/element-fate.ts";
+import {
+  createArtboardNodes,
+  elementFateOf,
+  newNodeIdOf,
+  type ArtboardNode,
+} from "../apps/dashboard/src/canvas/element-fate.ts";
 import { interiorRemovedBatches, type InteriorBatch } from "../apps/dashboard/src/canvas/interior-queue.ts";
 
 const nodeOf = createArtboardNodes();
@@ -114,6 +119,90 @@ test("deeply nested artboards with many elements are compared quickly", () => {
   assert.equal(elementFateOf(deep("a"), deep("b"), path), "kept");
   assert.equal(elementFateOf(deep("a"), page(title), path), "removed");
   assert.ok(performance.now() - started < 2000);
+});
+
+test("the new id of an element in the same version is its own id", () => {
+  const base = page(title, first, pay);
+  for (const id of ["0", "0/1", "0/1/0", "0/1/1", "0/1/2"]) assert.equal(newNodeIdOf(base, base, id), id, id);
+  assert.equal(newNodeIdOf(base, base, "0/1/7"), null);
+});
+
+test("an element whose text changed keeps its id", () => {
+  const base = page(title, first);
+  const now = page(title, el("p", "New words"));
+  assert.equal(newNodeIdOf(base, now, "0/1/1"), "0/1/1");
+  assert.equal(newNodeIdOf(base, now, "0/1/0"), "0/1/0");
+});
+
+test("a sibling inserted before, after or before a parent moves the id by its place", () => {
+  assert.equal(newNodeIdOf(page(title, first), page(title, el("div", "New"), first), "0/1/1"), "0/1/2");
+  assert.equal(newNodeIdOf(page(title, first), page(title, first, el("div", "New")), "0/1/1"), "0/1/1");
+  const parent = el("div", "", [first]);
+  assert.equal(newNodeIdOf(page(parent, pay), page(title, parent, pay), "0/1/0/0"), "0/1/1/0");
+});
+
+test("a sibling removed before moves the id back", () => {
+  assert.equal(newNodeIdOf(page(title, first), page(first), "0/1/1"), "0/1/0");
+});
+
+test("a removed element has no new id", () => {
+  assert.equal(newNodeIdOf(page(title, first), page(title), "0/1/1"), null);
+  assert.equal(newNodeIdOf(page(title, first), page(el("p", "Other"), title), "0/1/1"), null);
+  assert.equal(newNodeIdOf(page(title, first, pay), page(title, pay, el("p", "Other")), "0/1/1"), null);
+});
+
+test("two equal copies keep their place only while the shown list is unchanged", () => {
+  const copies = page(first, first);
+  assert.equal(newNodeIdOf(copies, page(first, first), "0/1/0"), "0/1/0");
+  assert.equal(newNodeIdOf(copies, page(first, first), "0/1/1"), "0/1/1");
+  assert.equal(newNodeIdOf(copies, page(first, first, first), "0/1/0"), null);
+  assert.equal(newNodeIdOf(copies, page(first, first, first), "0/1/1"), null);
+  assert.equal(newNodeIdOf(copies, page(first), "0/1/0"), null);
+  assert.equal(newNodeIdOf(copies, page(first), "0/1/1"), null);
+});
+
+test("swapped unique siblings get each other's id", () => {
+  const base = page(first, second);
+  const now = page(second, first);
+  assert.equal(newNodeIdOf(base, now, "0/1/0"), "0/1/1");
+  assert.equal(newNodeIdOf(base, now, "0/1/1"), "0/1/0");
+  const tags = page(title, pay);
+  const swapped = page(pay, title);
+  assert.equal(newNodeIdOf(tags, swapped, "0/1/0"), "0/1/1");
+  assert.equal(newNodeIdOf(tags, swapped, "0/1/1"), "0/1/0");
+});
+
+test("two siblings of the same tag changed together have no certain id", () => {
+  const base = page(first, second);
+  const now = page(el("p", "New first"), el("p", "New second"));
+  assert.equal(newNodeIdOf(base, now, "0/1/0"), null);
+  assert.equal(newNodeIdOf(base, now, "0/1/1"), null);
+});
+
+test("a style-only change keeps the id", () => {
+  const styled = (style: string) =>
+    nodeOf(
+      "p",
+      [
+        ["style", style],
+        ["id", "a"],
+      ],
+      ["Same"],
+    );
+  assert.equal(newNodeIdOf(page(styled("width:1px")), page(styled("width:2px")), "0/1/0"), "0/1/0");
+});
+
+test("an unshown node inserted before still counts in the id", () => {
+  const base = page(title, first);
+  const now = page(el("style", "x"), title, first);
+  assert.equal(newNodeIdOf(base, now, "0/1/1"), "0/1/2");
+  assert.equal(newNodeIdOf(base, now, "0/1/0"), "0/1/1");
+});
+
+test("an inserted sibling before a changed element does not hide it", () => {
+  const base = page(title, first);
+  assert.equal(newNodeIdOf(base, page(title, el("div", "New"), el("p", "New words")), "0/1/1"), "0/1/2");
+  assert.equal(newNodeIdOf(base, page(title, el("p", "New"), el("p", "New words")), "0/1/1"), null);
 });
 
 const batch = (opId: string, frameId: string, op: InteriorBatch["ops"][number]): InteriorBatch => ({

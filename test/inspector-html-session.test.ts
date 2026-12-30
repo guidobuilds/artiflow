@@ -207,7 +207,9 @@ const mount = (
   options: {
     readonly html?: string;
     readonly refusePut?: (body: Record<string, unknown>) => boolean;
+    readonly conflictPut?: (body: Record<string, unknown>) => boolean;
     readonly beforePut?: Promise<void>;
+    readonly onUseSavedConflict?: () => void;
   } = {},
 ) => {
   const stored = { html: options.html ?? HTML, seq: 0 };
@@ -222,6 +224,11 @@ const mount = (
     puts.push(body);
     putsSeen += 1;
     if (options.beforePut !== undefined) await options.beforePut;
+    if (options.conflictPut?.(body) === true)
+      return json(
+        { error: "stale_artboard", currentSeq: stored.seq, currentHtmlDigest: sceneArtboardDigest(stored.html) },
+        409,
+      );
     if (refuse(body)) return json({ error: "edit_rejected", reason: "invalid-edit" }, 409);
     const applied = editArtboardHtml({
       html: stored.html,
@@ -288,6 +295,7 @@ const mount = (
       historyQueue,
       onRetryWrite: () => writes.retry(),
       onDiscardFailedWrite: () => writes.discardFailed(),
+      ...(options.onUseSavedConflict === undefined ? {} : { onUseSavedConflict: options.onUseSavedConflict }),
     });
     return { writes, interior };
   };
@@ -438,6 +446,34 @@ test("Use saved value restores the preview, clears the notice and lets the queue
   assert.equal(run.stored.html.includes("width: 200px"), true, "the next queued edit saves");
   assert.equal(run.stored.html.includes("opacity"), false, "the failed edit is not written");
   assert.equal(run.puts.length, 2);
+});
+
+test("Use saved value for a conflict asks for the server version and never restores the old value", async () => {
+  let asked = 0;
+  const run = mount({
+    conflictPut: (body) => JSON.stringify(body.ops).includes("opacity"),
+    onUseSavedConflict: () => {
+      asked += 1;
+    },
+  });
+  run.read();
+  const edit = opacityEdit();
+  const post = run.patch(edit.ops, edit.meta);
+  run.ack(post, "2".repeat(16));
+  await settle();
+  const refusal = run.view().interior.interiorWriteRefusal;
+  assert.ok(refusal !== null);
+  assert.equal(refusal.reason, "conflict");
+  assert.equal(run.view().writes.status, "conflict");
+  const putsBefore = run.puts.length;
+  const postsBefore = run.posts.length;
+  run.view().interior.useSavedInteriorValue();
+  assert.equal(run.view().interior.interiorWriteRefusal, null);
+  assert.equal(asked, 1, "the conflict asks the screen for the server version");
+  assert.equal(run.latest("patch", postsBefore), undefined, "the old value is not restored as a preview");
+  await settle();
+  assert.equal(run.puts.length, putsBefore, "no write is sent");
+  assert.equal(run.view().writes.status, "idle");
 });
 
 test("a second edit two seconds after the first saves despite a delayed snapshot and reports no change on its own", async () => {

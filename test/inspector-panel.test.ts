@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement, type ComponentType, type ReactNode } from "react";
@@ -38,6 +38,9 @@ const { chromium } = require("@playwright/test") as {
 const NO_BROWSER_REASON = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
+const HARNESS_CACHE_DIR = fileURLToPath(
+  new URL(`../node_modules/.vite-inspector-harness-${process.pid}`, import.meta.url),
+);
 
 const server = await createServer({
   configFile,
@@ -1388,6 +1391,67 @@ const root = createRoot(document.getElementById("root"));
 await runAct(() => root.render(createElement(App)));
 `;
 
+const HARNESS_START_TIMEOUT = 90_000;
+
+type HarnessWaitState =
+  { readonly kind: "ready" } | { readonly kind: "error"; readonly error: string } | { readonly kind: "waiting" };
+
+const isNavigationError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("Execution context was destroyed") ||
+    message.includes("Cannot find context") ||
+    message.includes("Frame was detached") ||
+    message.includes("net::ERR_ABORTED") ||
+    message.includes("interrupted by another navigation")
+  );
+};
+
+const waitForHarness = async (page: HarnessPage, name: string, key: "__inspectorHarness" | "__nativeHarness") => {
+  const started = Date.now();
+  for (;;) {
+    const state = await page
+      .evaluate<HarnessWaitState, string>((globalKey) => {
+        const host = globalThis as unknown as Record<string, unknown>;
+        if (typeof host[globalKey] === "object") return { kind: "ready" };
+        const error = host.__harnessError;
+        if (typeof error === "string") return { kind: "error", error };
+        return { kind: "waiting" };
+      }, key)
+      .catch((error: unknown): HarnessWaitState => {
+        if (isNavigationError(error)) return { kind: "waiting" };
+        throw error;
+      });
+    if (state.kind === "ready") return;
+    if (state.kind === "error") throw new Error(`${name} error: ${state.error}`);
+    if (Date.now() - started > HARNESS_START_TIMEOUT) throw new Error(`${name} did not start`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+const openHarnessPage = async (
+  shared: { readonly browser: HarnessBrowser; readonly server: Awaited<ReturnType<typeof createServer>> },
+  path: string,
+  name: string,
+  key: "__inspectorHarness" | "__nativeHarness",
+  options?: Record<string, unknown>,
+) => {
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage(options);
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}${path}`).catch((error: unknown) => {
+      if (!isNavigationError(error)) throw error;
+    });
+    await waitForHarness(page, name, key);
+    return page;
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
+};
+
 const harnessOf = () => {
   if (sharedHarness !== null) return sharedHarness;
   sharedHarness = (async () => {
@@ -1415,7 +1479,7 @@ const harnessOf = () => {
           const html =
             "<!doctype html><html><head><style>" +
             style +
-            '</style><script>window.addEventListener("error", function (event) { globalThis.__harnessError = String((event.error && event.error.stack) || event.message || (event.target && event.target.src) || event.target); }, true); window.addEventListener("unhandledrejection", function (event) { globalThis.__harnessError = String(event.reason || event); });</script></head><body><div id="root"></div><script type="module" src="/__' +
+            '</style><script>window.addEventListener("error", function (event) { var target = event.target; if (target && target !== window && target.tagName === "SCRIPT") { globalThis.__harnessLoadError = String(target.src || event.message || target); return; } globalThis.__harnessError = String((event.error && event.error.stack) || event.message || target || event); }, true); window.addEventListener("unhandledrejection", function (event) { globalThis.__harnessError = String(event.reason || event); });</script></head><body><div id="root"></div><script type="module" src="/__' +
             (native ? "native_harness__" : "inspector_harness__") +
             '.ts"></script></body></html>';
           void harnessServer.transformIndexHtml(req.url ?? pathname, html).then((transformed) => res.end(transformed));
@@ -1425,14 +1489,32 @@ const harnessOf = () => {
     const harnessServer = await createServer({
       configFile,
       plugins: [harnessPlugin],
+      cacheDir: HARNESS_CACHE_DIR,
       server: { host: "127.0.0.1", port: 0, strictPort: false },
       logLevel: "silent",
     });
+    let browser: HarnessBrowser | null = null;
     try {
       await harnessServer.listen();
-      const browser = await chromium.launch();
-      return { browser, server: harnessServer };
+      const launched = await chromium.launch();
+      browser = launched;
+      const inspectorWarmup = await openHarnessPage(
+        { browser: launched, server: harnessServer },
+        "/__inspector_harness__",
+        "inspector harness",
+        "__inspectorHarness",
+      );
+      await inspectorWarmup.close();
+      const nativeWarmup = await openHarnessPage(
+        { browser: launched, server: harnessServer },
+        "/__native_harness__",
+        "native harness",
+        "__nativeHarness",
+      );
+      await nativeWarmup.close();
+      return { browser: launched, server: harnessServer };
     } catch (error) {
+      await browser?.close().catch(() => {});
       await harnessServer.close();
       throw error;
     }
@@ -1451,6 +1533,7 @@ after(async () => {
       }
     }
   }
+  rmSync(HARNESS_CACHE_DIR, { recursive: true, force: true });
 });
 
 const openNativeHarness = async (
@@ -1458,34 +1541,14 @@ const openNativeHarness = async (
   options: { readonly touch?: boolean } = {},
 ) => {
   const shared = await harnessOf();
-  const address = shared.server.httpServer?.address();
-  if (address === null || address === undefined || typeof address === "string")
-    throw new Error("the harness server has no port");
-  const page = await shared.browser.newPage(options.touch === true ? { hasTouch: true } : undefined);
+  const page = await openHarnessPage(
+    shared,
+    "/__native_harness__",
+    "native harness",
+    "__nativeHarness",
+    options.touch === true ? { hasTouch: true } : undefined,
+  );
   try {
-    await page.goto(`http://127.0.0.1:${address.port}/__native_harness__`);
-    await page.evaluate(() => {
-      const started = Date.now();
-      return new Promise<void>((resolve, reject) => {
-        const tick = () => {
-          if (typeof (globalThis as unknown as { __nativeHarness?: unknown }).__nativeHarness === "object") {
-            resolve();
-            return;
-          }
-          const error = (globalThis as unknown as { __harnessError?: string }).__harnessError;
-          if (typeof error === "string") {
-            reject(new Error("native harness error: " + error));
-            return;
-          }
-          if (Date.now() - started > 8000) {
-            reject(new Error("native harness did not start"));
-            return;
-          }
-          setTimeout(tick, 20);
-        };
-        tick();
-      });
-    });
     await run(page);
   } finally {
     await page.close();
@@ -1529,29 +1592,8 @@ type HarnessState = {
 
 const openHarness = async (run: (page: HarnessPage) => Promise<void>) => {
   const shared = await harnessOf();
-  const address = shared.server.httpServer?.address();
-  if (address === null || address === undefined || typeof address === "string")
-    throw new Error("the harness server has no port");
-  const page = await shared.browser.newPage();
+  const page = await openHarnessPage(shared, "/__inspector_harness__", "inspector harness", "__inspectorHarness");
   try {
-    await page.goto(`http://127.0.0.1:${address.port}/__inspector_harness__`);
-    await page.evaluate(() => {
-      const started = Date.now();
-      return new Promise<void>((resolve, reject) => {
-        const tick = () => {
-          if (typeof (globalThis as unknown as { __inspectorHarness?: unknown }).__inspectorHarness === "object") {
-            resolve();
-            return;
-          }
-          if (Date.now() - started > 8000) {
-            reject(new Error("inspector harness did not start"));
-            return;
-          }
-          setTimeout(tick, 20);
-        };
-        tick();
-      });
-    });
     await run(page);
   } finally {
     await page.close();
@@ -1587,7 +1629,8 @@ const callHarness = async (page: HarnessPage, method: string, ...args: unknown[]
   );
 };
 
-const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: NO_BROWSER_REASON }, run);
+const testBrowser = (name: string, run: () => Promise<void>) =>
+  test(name, { skip: NO_BROWSER_REASON, timeout: 120_000 }, run);
 
 testBrowser(
   "NumberField commits on Enter, blur and key-released arrows, Escape restores, and invalid input sends nothing",

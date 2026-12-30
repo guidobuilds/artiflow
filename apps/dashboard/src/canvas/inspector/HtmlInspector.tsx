@@ -46,6 +46,7 @@ import {
 import type { CanvasAccess } from "../canvas-access.ts";
 import type { InteriorHistoryQueue } from "../interior-edit-history.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { interiorWriteRefusalTextOf } from "../interior-write.ts";
 import { interiorLayerLabelOf } from "../interior-layer-name.ts";
 import { elementTargetNameOf } from "./selection-name.ts";
 import type { InspectorLayoutCode, InspectorSectionId, InspectorState, LocatedHtmlNode } from "./inspector-layout.ts";
@@ -241,7 +242,7 @@ export function RefusalNotice({
         <Button
           variant="secondary"
           size="sm"
-          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
           onClick={onTryAgain}
         >
           Try again
@@ -249,7 +250,7 @@ export function RefusalNotice({
         <Button
           variant="ghost"
           size="sm"
-          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
           onClick={onUseSaved}
         >
           Use saved value
@@ -266,7 +267,7 @@ const inlineRefusalNotice = (ctx: EditContext, property: string, className?: str
   return (
     <RefusalNotice
       messageId={ctx.refusalIdOf(property)}
-      message={`${refusal.label} was not saved. The saved value is ${refusal.savedText}.`}
+      message={interiorWriteRefusalTextOf(refusal.label, refusal.savedText, refusal.reason)}
       onTryAgain={() => ctx.retryRefusal(property)}
       onUseSaved={() => ctx.useSavedRefusal(property)}
       className={className}
@@ -1496,7 +1497,7 @@ function ExportSection({
               <SegmentedItem
                 key={entry}
                 pressed={scale === entry}
-                className="w-full justify-center @max-[681px]:h-11"
+                className="w-full justify-center @max-[682px]:h-11"
                 onClick={() => setScale(entry)}
               >
                 {entry}x

@@ -32,6 +32,11 @@ export const interiorWriteNoticeOf = (code: string | null): string => {
 export const interiorNamedNoticeOf = (name: string | null, notice: string): string =>
   name === null ? notice : `${name}: ${notice}`;
 
+export const interiorWriteRefusalTextOf = (label: string, savedText: string, reason: string): string =>
+  reason === "conflict"
+    ? `${label} was not saved. Someone changed it.`
+    : `${label} was not saved. The saved value is ${savedText}.`;
+
 export type InteriorWriteBody = {
   readonly ops: readonly ArtboardOp[];
   readonly htmlDigest: string;

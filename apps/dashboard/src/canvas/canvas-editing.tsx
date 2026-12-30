@@ -30,7 +30,7 @@ import { useViewport } from "./hooks/useViewport.ts";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
-import { elementFateIn } from "./element-fate-dom.ts";
+import { elementFateIn, newNodeIdIn } from "./element-fate-dom.ts";
 import { elementKeyOf } from "./properties-target.ts";
 import { interiorNamedNoticeOf, interiorWriteNoticeOf } from "./interior-write.ts";
 import { isPhaseLive } from "../lib/generation-presence.ts";
@@ -48,6 +48,11 @@ const CATCH_UP_MS = 500;
 
 const newestRemoteDraft = (waiting: SceneDraft | null, next: SceneDraft): SceneDraft =>
   waiting === null || next.seq > waiting.seq ? next : waiting;
+
+const frameHtmlIn = (from: Scene | undefined, frameId: string): string | null => {
+  const owner = from?.frames.find((entry) => entry.id === frameId);
+  return owner === undefined ? null : frameHtmlOf(owner);
+};
 
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
@@ -94,6 +99,7 @@ export function EditingCanvas({
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
   const previewSessionRef = useRef<ReturnType<typeof useInteriorSession> | null>(null);
+  const savedConflictRef = useRef<() => void>(() => {});
   const writeFateRef = useRef<
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => void
   >(() => undefined);
@@ -171,7 +177,8 @@ export function EditingCanvas({
     canEditFrame: (frameId) => historyApiRef.current.canEditFrame?.(frameId) ?? false,
     historyQueue,
     onRetryWrite: () => writes.retry(),
-    onDiscardFailedWrite: () => writes.discardFailed(),
+    onDiscardFailedWrite: (options) => writes.discardFailed(options),
+    onUseSavedConflict: () => savedConflictRef.current(),
     focusCanvas: () => stage.current?.focus({ preventScroll: true }),
     removals,
   });
@@ -292,7 +299,14 @@ export function EditingCanvas({
   });
   historyApiRef.current = { recordInteriorStep, canEditFrame };
 
-  const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
+  const {
+    propertyEdits,
+    forgetInteriorEdits,
+    forgetInteriorElement,
+    holdsInteriorEdits,
+    retainInteriorSelection,
+    setInteriorSelection,
+  } = interior;
   const { interiorEditIssue, interiorSelection, interiorWriteRefusal, interiorTextRef } = interior;
   const leaveTarget = useCallback(() => {
     if (sceneWrites) propertyEdits.flush();
@@ -394,21 +408,33 @@ export function EditingCanvas({
   }, []);
   const selectionRef = useRef(interiorSelection);
   selectionRef.current = interiorSelection;
+  const keepSelectionRef = useRef(false);
   const { hasWritten, sourceOf, pendingStructureHtmlOf } = writes;
-  const elementRemovedIn = useCallback(
-    (document: SceneDraft, frameId: string, nodeId: string): boolean => {
-      const htmlIn = (from: Scene | undefined) => {
-        const owner = from?.frames.find((entry) => entry.id === frameId);
-        return owner === undefined ? null : frameHtmlOf(owner);
-      };
-      const now = htmlIn(document.scene);
-      const sceneHtml = htmlIn(session.current?.state.scene);
-      const before =
-        pendingStructureHtmlOf(frameId, sceneHtml) ?? sourceOf(frameId) ?? (hasWritten(frameId) ? null : sceneHtml);
-      if (now === null) return true;
-      return before !== null && elementFateIn(before, now, nodeId) === "removed";
+  const baseHtmlOf = useCallback(
+    (frameId: string): string | null => {
+      const sceneHtml = frameHtmlIn(session.current?.state.scene, frameId);
+      return (
+        pendingStructureHtmlOf(frameId, sceneHtml) ?? sourceOf(frameId) ?? (hasWritten(frameId) ? null : sceneHtml)
+      );
     },
     [hasWritten, pendingStructureHtmlOf, session, sourceOf],
+  );
+  const elementRemovedIn = useCallback(
+    (document: SceneDraft, frameId: string, nodeId: string): boolean => {
+      const now = frameHtmlIn(document.scene, frameId);
+      if (now === null) return true;
+      const before = baseHtmlOf(frameId);
+      return before !== null && elementFateIn(before, now, nodeId) === "removed";
+    },
+    [baseHtmlOf],
+  );
+  const relocatedElementIn = useCallback(
+    (document: SceneDraft, frameId: string, nodeId: string): string | null => {
+      const now = frameHtmlIn(document.scene, frameId);
+      const before = baseHtmlOf(frameId);
+      return now === null || before === null ? null : newNodeIdIn(before, now, nodeId);
+    },
+    [baseHtmlOf],
   );
   const selectionRemovedIn = useCallback(
     (document: SceneDraft): boolean => {
@@ -426,90 +452,6 @@ export function EditingCanvas({
     },
     [selectionRemovedIn],
   );
-  const adoptRemote = useCallback(
-    (document: SceneDraft) => {
-      const controller = session.current;
-      if (controller === null) return;
-      markRemoved(document);
-      removalDraft.current = null;
-      setCatchingUp(false);
-      forgetInteriorEdits();
-      controller.replace(document);
-      controller.resumeWriting();
-      writes.reset();
-      setActiveFrame(document.scene.frames[0]?.id ?? null);
-      setSelected([]);
-      setArtboardSelected(null);
-      notice(null);
-      forgetHistory();
-    },
-    [
-      forgetHistory,
-      forgetInteriorEdits,
-      markRemoved,
-      notice,
-      session,
-      setActiveFrame,
-      setArtboardSelected,
-      setSelected,
-      writes,
-    ],
-  );
-  const discardToServer = useCallback(
-    async (confirmText: string | null) => {
-      const controller = session.current;
-      if (controller === null || busy) return;
-      if (confirmText !== null && !window.confirm(confirmText)) return;
-      if (!controller.beginReload()) return;
-      const result = await getScene(initial.artifactId);
-      if (session.current !== controller) return;
-      if (!result.ok) {
-        notice(
-          result.code === "forbidden"
-            ? { kind: "readonly", code: result.code }
-            : { kind: "offline", code: result.code },
-        );
-        if (result.code === "forbidden") controller.withdraw(result.code);
-        else controller.reject(result.code);
-        return;
-      }
-      setEditLost(false);
-      adoptRemote(result.value);
-    },
-    [adoptRemote, busy, initial.artifactId, notice, session],
-  );
-  const reload = async () => {
-    const controller = session.current;
-    if (controller === null || busy) return;
-    const pending = controller.state.dirty || writes.holdsEditsNow();
-    await discardToServer(pending ? "Load the server version and discard the changes kept in this tab?" : null);
-  };
-  const loadFromServer = () => {
-    void discardToServer("Load the server version and discard the changes kept in this tab?");
-  };
-  const keepLocal = () => {
-    const current = remoteRef.current;
-    if (current !== null && current.kind === "decide") notice({ kind: "paused" });
-  };
-  const retry = () => {
-    if (remoteRef.current !== null && remoteRef.current.kind === "offline") {
-      retryRemote();
-      return;
-    }
-    if (writes.status === "error" || writes.status === "conflict") {
-      void writes.retry();
-      return;
-    }
-    if (session.current?.state.status === "stale") {
-      void reload();
-      return;
-    }
-    if (session.current?.state.publish === "failed") {
-      session.current.retryPublish();
-      return;
-    }
-    session.current?.retry();
-  };
   const forgetRemovedSelection = useCallback(
     (selection: NonNullable<typeof interiorSelection>) => {
       removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
@@ -556,6 +498,145 @@ export function EditingCanvas({
       setArtboardSelected,
     ],
   );
+  const adoptRemote = useCallback(
+    (document: SceneDraft) => {
+      const controller = session.current;
+      if (controller === null) return;
+      const keepSelection = keepSelectionRef.current;
+      keepSelectionRef.current = false;
+      const activeFrameId = artboardView.frameId;
+      const activeFrame =
+        activeFrameId !== null && document.scene.frames.some((entry) => entry.id === activeFrameId)
+          ? activeFrameId
+          : null;
+      const nextFrameId = keepSelection && activeFrame !== null ? activeFrame : (document.scene.frames[0]?.id ?? null);
+      const selection = selectionRef.current;
+      const nextFrame = document.scene.frames.find((entry) => entry.id === nextFrameId) ?? null;
+      const nextKey =
+        nextFrame === null
+          ? null
+          : artboardPreviewKeyOf(initial.artifactId, nextFrame, designSystemSignatureOf(document.scene.system), null);
+      const sameFrameSelection =
+        keepSelection && activeFrame !== null && selection !== null && selection.frameId === nextFrameId
+          ? selection
+          : null;
+      const nextId =
+        sameFrameSelection === null
+          ? null
+          : relocatedElementIn(document, sameFrameSelection.frameId, sameFrameSelection.hit.id);
+      const restoreSelection =
+        sameFrameSelection !== null && nextId !== null && nextKey !== interiorKey
+          ? { ...sameFrameSelection, hit: { ...sameFrameSelection.hit, id: nextId } }
+          : null;
+      retainInteriorSelection(restoreSelection);
+      if (
+        sameFrameSelection !== null &&
+        nextId !== null &&
+        nextKey === interiorKey &&
+        nextId !== sameFrameSelection.hit.id
+      )
+        setInteriorSelection({ ...sameFrameSelection, hit: { ...sameFrameSelection.hit, id: nextId } });
+      if (sameFrameSelection !== null && nextId === null) {
+        setInteriorSelection(null);
+        if (clearRemovedSelection(document)) setEditLost(true);
+      }
+      if (keepSelection && activeFrame !== null && selection !== null && selection.frameId !== nextFrameId)
+        setInteriorSelection(null);
+      const keepArtboard =
+        keepSelection && activeFrame !== null && selection === null && canvas.artboardSelected === activeFrame;
+      markRemoved(document);
+      removalDraft.current = null;
+      setCatchingUp(false);
+      forgetInteriorEdits();
+      controller.replace(document);
+      controller.resumeWriting();
+      writes.reset();
+      setActiveFrame(nextFrameId);
+      setSelected([]);
+      setArtboardSelected(keepArtboard ? activeFrame : null);
+      notice(null);
+      forgetHistory();
+    },
+    [
+      artboardView.frameId,
+      canvas.artboardSelected,
+      clearRemovedSelection,
+      forgetHistory,
+      forgetInteriorEdits,
+      initial.artifactId,
+      interiorKey,
+      markRemoved,
+      notice,
+      relocatedElementIn,
+      retainInteriorSelection,
+      session,
+      setActiveFrame,
+      setArtboardSelected,
+      setEditLost,
+      setInteriorSelection,
+      setSelected,
+      writes,
+    ],
+  );
+  const discardToServer = useCallback(
+    async (confirmText: string | null) => {
+      const controller = session.current;
+      if (controller === null || busy) return;
+      if (confirmText !== null && !window.confirm(confirmText)) return;
+      if (!controller.beginReload()) return;
+      const result = await getScene(initial.artifactId);
+      if (session.current !== controller) return;
+      if (!result.ok) {
+        notice(
+          result.code === "forbidden"
+            ? { kind: "readonly", code: result.code }
+            : { kind: "offline", code: result.code },
+        );
+        if (result.code === "forbidden") controller.withdraw(result.code);
+        else controller.reject(result.code);
+        return;
+      }
+      setEditLost(false);
+      adoptRemote(result.value);
+    },
+    [adoptRemote, busy, initial.artifactId, notice, session],
+  );
+  const reload = async () => {
+    const controller = session.current;
+    if (controller === null || busy) return;
+    const pending = controller.state.dirty || writes.holdsEditsNow();
+    await discardToServer(pending ? "Load the server version and discard the changes kept in this tab?" : null);
+  };
+  const loadFromServer = () => {
+    void discardToServer("Load the server version and discard the changes kept in this tab?");
+  };
+  const keepLocal = () => {
+    const current = remoteRef.current;
+    if (current !== null && current.kind === "decide") notice({ kind: "paused" });
+  };
+  const retry = () => {
+    if (remoteRef.current !== null && remoteRef.current.kind === "offline") {
+      retryRemote();
+      void getScene(initial.artifactId).then((result) => {
+        if (!result.ok) return;
+        settleReconnect.current({ kind: "scene", draft: result.value });
+      });
+      return;
+    }
+    if (writes.status === "error" || writes.status === "conflict") {
+      void writes.retry();
+      return;
+    }
+    if (session.current?.state.status === "stale") {
+      void reload();
+      return;
+    }
+    if (session.current?.state.publish === "failed") {
+      session.current.retryPublish();
+      return;
+    }
+    session.current?.retry();
+  };
   const noteWriteLanded = useCallback(
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => {
       const removed = (nodeId: string) =>
@@ -625,6 +706,52 @@ export function EditingCanvas({
     }, CATCH_UP_MS);
     return () => window.clearInterval(timer);
   }, [catchingUp]);
+  const readSavedVersion = useRef<() => Promise<void>>(async () => {});
+  readSavedVersion.current = async () => {
+    const controller = session.current;
+    if (controller === null) return;
+    keepSelectionRef.current = true;
+    const result = await getScene(initial.artifactId);
+    if (session.current !== controller) {
+      keepSelectionRef.current = false;
+      return;
+    }
+    if (!result.ok) {
+      if (result.code === "forbidden") keepSelectionRef.current = false;
+      interior.retainInteriorSelection(null);
+      interior.restoreSavedInteriorValue();
+      removalDraft.current = null;
+      setCatchingUp(false);
+      notice(
+        result.code === "forbidden" ? { kind: "readonly", code: result.code } : { kind: "offline", code: result.code },
+      );
+      if (result.code === "forbidden") controller.withdraw(result.code);
+      else {
+        controller.suspend();
+        writes.pause();
+      }
+      return;
+    }
+    const document = result.value;
+    const selection = selectionRef.current;
+    const removed = selection !== null && elementRemovedIn(document, selection.frameId, selection.hit.id);
+    if (removed) {
+      interior.retainInteriorSelection(null);
+      removalDraft.current = document;
+      clearRemovedSelection(document);
+      setEditLost(true);
+    } else {
+      interior.retainInteriorSelection(null);
+    }
+    reconcileRun.current += 1;
+    controller.resumeWriting();
+    notice(null);
+    catchUp.current(document);
+    writes.resume();
+  };
+  savedConflictRef.current = () => {
+    void readSavedVersion.current();
+  };
   const failedEditRef = useRef<string | null>(null);
   failedEditRef.current = writes.failedEdit;
   const settleRemoval = useRef<(document: SceneDraft) => void>(() => {});

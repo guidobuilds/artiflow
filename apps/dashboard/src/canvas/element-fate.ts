@@ -1,4 +1,4 @@
-import { interiorPathOf } from "@artiflow/domain/interior-protocol";
+import { interiorPathIdOf, interiorPathOf } from "@artiflow/domain/interior-protocol";
 
 export type ElementFate = "kept" | "removed" | "unsure";
 
@@ -97,6 +97,29 @@ const gapAt = (before: readonly Child[], after: readonly Child[], matches: reado
 const changedInPlace = ({ lost, found }: Gap): boolean =>
   lost.length === found.length && lost.every((entry, place) => entry.node.tag === found[place]?.node.tag);
 
+const sharedTagsInOrder = ({ lost, found }: Gap): boolean => {
+  const limits = new Map<string, number>();
+  for (const entry of lost) limits.set(entry.node.tag, (limits.get(entry.node.tag) ?? 0) + 1);
+  for (const [tag, count] of limits) {
+    const shared = Math.min(count, found.filter((entry) => entry.node.tag === tag).length);
+    limits.set(tag, shared);
+  }
+  const pick = (entries: readonly Child[]): string[] => {
+    const left = new Map(limits);
+    const tags: string[] = [];
+    for (const entry of entries) {
+      const count = left.get(entry.node.tag) ?? 0;
+      if (count <= 0) continue;
+      tags.push(entry.node.tag);
+      left.set(entry.node.tag, count - 1);
+    }
+    return tags;
+  };
+  const left = pick(lost);
+  const right = pick(found);
+  return left.length === right.length && left.every((tag, place) => tag === right[place]);
+};
+
 const holdsTag = (node: ArtboardNode, tag: string): boolean =>
   node.tag === tag || node.children.some((child) => holdsTag(child, tag));
 
@@ -170,4 +193,44 @@ export const elementFateOf = (base: ArtboardNode, now: ArtboardNode, nodeId: str
     return mayHaveMoved(base, now, element) ? "unsure" : "removed";
   }
   return "kept";
+};
+
+export const newNodeIdOf = (base: ArtboardNode, now: ArtboardNode, nodeId: string): string | null => {
+  const path = interiorPathOf(nodeId);
+  const element = path === null ? null : nodeAt(base, path);
+  if (path === null || element === null) return null;
+  const nextPath: number[] = [];
+  let from = base;
+  let to = now;
+  for (const index of path) {
+    const before = shownOf(from);
+    const after = shownOf(to);
+    const at = before.findIndex((entry) => entry.index === index);
+    const target = before[at];
+    if (target === undefined) return null;
+    let next: Child | null = null;
+    if (copiesOf(before, target.node.mark) === 1 && copiesOf(after, target.node.mark) === 1) {
+      next = after.find((entry) => entry.node.mark === target.node.mark) ?? null;
+    } else if (
+      before.length === after.length &&
+      before.every((entry, place) => entry.node.mark === after[place]?.node.mark)
+    ) {
+      next = after[at] ?? null;
+    } else {
+      const matches = matchesOf(before, after);
+      if (matches === null || matches[at] !== -1) return null;
+      const gap = gapAt(before, after, matches, at);
+      const tag = target.node.tag;
+      const lost = gap.lost.filter((entry) => entry.node.tag === tag);
+      const found = gap.found.filter((entry) => entry.node.tag === tag);
+      if (lost.length !== 1 || found.length !== 1) return null;
+      if (!changedInPlace(gap) && !sharedTagsInOrder(gap)) return null;
+      next = found[0] ?? null;
+    }
+    if (next === null) return null;
+    nextPath.push(next.index);
+    from = target.node;
+    to = next.node;
+  }
+  return interiorPathIdOf(nextPath);
 };

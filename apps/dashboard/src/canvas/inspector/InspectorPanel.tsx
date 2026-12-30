@@ -20,6 +20,7 @@ import type { CanvasAccess } from "../canvas-access.ts";
 import { ARTBOARD_LOCKED_REASON, frameEditControlOf, nodesEditControlOf } from "../canvas-lock.ts";
 import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { interiorWriteRefusalTextOf } from "../interior-write.ts";
 import { STROKE_WIDTH } from "../pencil.ts";
 import { annotationKindOf, textNodeDefaultsOf, textNodeStyleOf, textNodeStyleUnsetOf } from "../text-defaults.ts";
 import { ColorField } from "./ColorField.tsx";
@@ -209,7 +210,7 @@ function AlignSegmented({
             key={option}
             pressed={!mixed && value === option}
             disabled={disabled}
-            className="w-full justify-center @max-[681px]:h-11"
+            className="w-full justify-center @max-[682px]:h-11"
             onClick={() => onChange(option)}
           >
             {option}
@@ -395,7 +396,7 @@ function ArtboardSections({
                   <SegmentedItem
                     key={entry}
                     pressed={scale === entry}
-                    className="w-full justify-center @max-[681px]:h-11"
+                    className="w-full justify-center @max-[682px]:h-11"
                     onClick={() => setScale(entry)}
                   >
                     {entry}x
@@ -407,7 +408,7 @@ function ArtboardSections({
                 icon="down"
                 size="sm"
                 showLabel
-                className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+                className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
                 disabledReason={commands?.download.pending ? "Exporting…" : (downloadReason ?? undefined)}
                 onClick={() => commands?.download.run(scale)}
               />
@@ -1032,11 +1033,10 @@ export function InspectorPanel({
       {showRefusal && refusal !== null ? (
         <RefusalNotice
           messageId={`${refusalMessageId}-top`}
-          message={
-            hereRefusal
-              ? `${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
-              : `${refusal.targetName}: ${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
-          }
+          message={(() => {
+            const message = interiorWriteRefusalTextOf(refusal.label, refusal.savedText, refusal.reason);
+            return hereRefusal ? message : `${refusal.targetName}: ${message}`;
+          })()}
           onTryAgain={() => {
             pendingRefusalFocus.current = refusal.property;
             void interior?.retryInteriorWrite?.();
