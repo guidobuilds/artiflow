@@ -220,3 +220,83 @@ test("the canvas screen resolves the uncertain channels before it decides", () =
     "the artboard retry is not offered while the tab is paused",
   );
 });
+
+const adoptBranchOf = (page: string): string => {
+  const branch = /if \(decision\.kind === "adopt"\) \{[\s\S]*?\n      \}/.exec(page)?.[0];
+  assert.ok(branch, "the screen still has one adopt branch");
+  return branch;
+};
+
+test("the screen keeps a remote head waiting while an interior draft is held, then adopts it after the draft ends", () => {
+  const page = canvasEditorSource();
+  const adopt = adoptBranchOf(page);
+  assert.match(
+    adopt,
+    /if \(removalDraft\.current === null && !holdsInteriorEdits\(\)\) adoptRemote\(decision\.draft\);/,
+    "a held draft does not adopt the remote head",
+  );
+  assert.match(adopt, /newestRemoteDraft\(removalDraft\.current, decision\.draft\)/);
+  assert.match(adopt, /catchUp\.current\(waiting\)/, "a held draft routes the remote head through catch-up");
+  assert.doesNotMatch(adopt, /forgetInteriorEdits\(|\.suspend\(|\.pause\(/, "nothing is discarded or paused");
+  const catchUp = /catchUp\.current = \(document\) => \{[\s\S]*?\n  \};/.exec(page)?.[0];
+  assert.ok(catchUp, "the catch-up stays one function");
+  assert.match(catchUp, /newestRemoteDraft\(removalDraft\.current, document\)/);
+  assert.match(catchUp, /if \(newest\.seq >= seq && settledForServer\(\)\) \{[\s\S]*?adoptRemote\(newest\)/);
+  assert.match(catchUp, /removalDraft\.current = newest;[\s\S]*?setCatchingUp\(true\);/);
+  assert.match(catchUp, /session\.current\?\.adoptSeq\(newest\.seq\)/);
+});
+
+test("two remote versions while a draft is held keep the waiting draft with the highest sequence", () => {
+  const page = canvasEditorSource();
+  assert.match(
+    page,
+    /const newestRemoteDraft = \(waiting: SceneDraft \| null, next: SceneDraft\): SceneDraft =>\s*waiting === null \|\| next\.seq > waiting\.seq \? next : waiting;/,
+    "the waiting draft is replaced only by a newer sequence",
+  );
+  const catchUp = /catchUp\.current = \(document\) => \{[\s\S]*?\n  \};/.exec(page)?.[0];
+  assert.ok(catchUp);
+  assert.match(catchUp, /newestRemoteDraft\(removalDraft\.current, document\)/);
+});
+
+test("a draft whose element was removed by another editor clears the selection and shows the lost edit notice", () => {
+  const page = canvasEditorSource();
+  assert.match(
+    page,
+    /if \(clearRemovedSelection\(waiting\)\) setEditLost\(true\);/,
+    "a removed element with a draft is not silent",
+  );
+  const clearRemoved = /const clearRemovedSelection = useCallback\([\s\S]*?\n  \);/.exec(page)?.[0];
+  assert.ok(clearRemoved, "the removed selection helper stays one function");
+  assert.match(clearRemoved, /elementRemovedIn\(document, editingText\.frameId, editingText\.hit\.id\)/);
+  assert.match(clearRemoved, /forgetInteriorElement\(editingText\.frameId, editingText\.hit\.id\)/);
+});
+
+test("a text edited on the canvas holds the remote head like a field draft", () => {
+  const page = canvasEditorSource();
+  assert.match(adoptBranchOf(page), /holdsInteriorEdits\(\)/);
+  assert.match(page, /interiorTextRef\.current !== null/, "an open canvas text edit is an interior draft");
+  assert.match(page, /pendingTextStopsRef\.current\.size > 0/, "a closing canvas text edit is an interior draft");
+});
+
+test("a draft confirmed while a remote head waits keeps the digest the canvas showed", () => {
+  const page = canvasEditorSource();
+  assert.match(
+    page,
+    /if \(removalDraft\.current !== null && bound\(pickFrameId\)\) return;/,
+    "a newer preview never rebinds the frame while a head waits",
+  );
+  assert.match(
+    adoptBranchOf(page),
+    /if \(removalDraft\.current === null && !holdsInteriorEdits\(\)\) adoptRemote\(decision\.draft\);/,
+    "the shown digest and the waiting head are kept together",
+  );
+});
+
+test("no draft still adopts a newer head at once", () => {
+  const page = canvasEditorSource();
+  assert.match(
+    adoptBranchOf(page),
+    /if \(removalDraft\.current === null && !holdsInteriorEdits\(\)\) adoptRemote\(decision\.draft\);/,
+    "a clean tab with no open draft adopts the newest head immediately",
+  );
+});

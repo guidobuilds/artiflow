@@ -45,6 +45,9 @@ const AGENT_ABSORB_RETRY_MS = 300;
 const AGENT_ABSORB_TRIES = 200;
 const CATCH_UP_MS = 500;
 
+const newestRemoteDraft = (waiting: SceneDraft | null, next: SceneDraft): SceneDraft =>
+  waiting === null || next.seq > waiting.seq ? next : waiting;
+
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
   | { readonly kind: "decide"; readonly draft: SceneDraft }
@@ -278,7 +281,7 @@ export function EditingCanvas({
   historyApiRef.current = { recordInteriorStep, canEditFrame };
 
   const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
-  const { interiorEditIssue, interiorSelection, interiorWriteRefusal } = interior;
+  const { interiorEditIssue, interiorSelection, interiorWriteRefusal, interiorTextRef } = interior;
   const leaveTarget = useCallback(() => {
     if (sceneWrites) propertyEdits.flush();
     else propertyEdits.discard();
@@ -503,9 +506,20 @@ export function EditingCanvas({
     [forgetInteriorElement, setArtboardSelected],
   );
   const clearRemovedSelection = useCallback(
-    (document: SceneDraft) => {
+    (document: SceneDraft): boolean => {
+      let removed = false;
       const selection = selectionRef.current;
-      if (selection !== null && markRemoved(document)) forgetRemovedSelection(selection);
+      if (selection !== null && markRemoved(document)) {
+        removed = true;
+        forgetRemovedSelection(selection);
+      }
+      const editingText = interiorTextRef.current;
+      if (editingText !== null && elementRemovedIn(document, editingText.frameId, editingText.hit.id)) {
+        removed = true;
+        removedElement.current = elementKeyOf(editingText.frameId, editingText.hit.id);
+        forgetInteriorElement(editingText.frameId, editingText.hit.id);
+        setArtboardSelected(null);
+      }
       if (
         interiorWriteRefusal !== null &&
         elementRemovedIn(document, interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId)
@@ -516,14 +530,17 @@ export function EditingCanvas({
         elementRemovedIn(document, interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId)
       )
         forgetInteriorElement(interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId);
+      return removed;
     },
     [
       elementRemovedIn,
       forgetInteriorElement,
       forgetRemovedSelection,
       interiorEditIssue,
+      interiorTextRef,
       interiorWriteRefusal,
       markRemoved,
+      setArtboardSelected,
     ],
   );
   const noteWriteLanded = useCallback(
@@ -566,8 +583,15 @@ export function EditingCanvas({
   };
   const catchUp = useRef<(document: SceneDraft) => void>(() => {});
   catchUp.current = (document) => {
+    const newest = newestRemoteDraft(removalDraft.current, document);
     const seq = session.current?.state.seenSeq ?? 0;
-    if (document.seq >= seq && settledForServer()) adoptRemote(document);
+    if (newest.seq >= seq && settledForServer()) {
+      adoptRemote(newest);
+      return;
+    }
+    removalDraft.current = newest;
+    session.current?.adoptSeq(newest.seq);
+    setCatchingUp(true);
   };
   const fetchCatchUp = useRef<() => Promise<void>>(async () => {});
   fetchCatchUp.current = async () => {
@@ -714,8 +738,13 @@ export function EditingCanvas({
         return;
       }
       if (decision.kind === "adopt") {
-        if (removalDraft.current === null) adoptRemote(decision.draft);
-        else catchUp.current(decision.draft);
+        if (removalDraft.current === null && !holdsInteriorEdits()) adoptRemote(decision.draft);
+        else {
+          const waiting = newestRemoteDraft(removalDraft.current, decision.draft);
+          removalDraft.current = waiting;
+          if (clearRemovedSelection(waiting)) setEditLost(true);
+          catchUp.current(waiting);
+        }
         return;
       }
       controller.suspend();

@@ -223,7 +223,7 @@ leaving while any edit is unconfirmed.
 
 `scene-reconnect-coordinator.ts` decides what to do with a fresh server read:
 
-- **Clean, newer head:** adopt it.
+- **Clean, newer head:** adopt it, unless a field or canvas text draft is still open. The newer head waits and is adopted when that draft ends.
 - **Local work and a newer head:** pause saving and show the choice in the status window.
 - **Retryable read failure:** keep the local scene and offer **Retry connection**.
 - **Revoked permission:** report read-only; a retry does not turn a refusal into a lost edit.
