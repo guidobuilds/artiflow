@@ -89,7 +89,6 @@ import { useCanvasPlayShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts"
 import { useAddressCentering } from "./hooks/useAddressCentering.ts";
 import { useCompareEntry } from "./hooks/useCompareEntry.ts";
 import { usePropertiesFocus } from "./hooks/usePropertiesFocus.ts";
-import { useTextEditFocus } from "./hooks/useTextEditFocus.ts";
 import { useInteractionFocus } from "./hooks/useInteractionFocus.ts";
 import { usePickingEntry } from "./hooks/usePickingEntry.ts";
 import { usePlayMode } from "./hooks/usePlayMode.ts";
@@ -591,7 +590,6 @@ export function CanvasWorkspace({
     stage,
     close: panel.close,
   });
-  useTextEditFocus({ text: interior.interiorText, focus: focusCanvas });
   const { propertyEdits } = interior;
   useLayoutEffect(() => {
     lastTarget.current = propertiesTarget;
