@@ -2376,18 +2376,24 @@ test.describe("canvas editor", () => {
 
   const holdSceneReads = async (page: Page, id: string) => {
     let holding = false;
+    let held = 0;
     let release = () => {};
-    const held = new Promise<void>((resolve) => {
+    const blocked = new Promise<void>((resolve) => {
       release = resolve;
     });
     await page.route(`**/api/artifacts/${id}/scene`, async (route) => {
-      if (route.request().method() === "GET" && holding) await held;
+      if (route.request().method() === "GET" && holding) {
+        held += 1;
+        await blocked;
+        held -= 1;
+      }
       await route.continue().catch(() => {});
     });
     return {
       hold: () => {
         holding = true;
       },
+      held: () => held,
       release,
       unroute: () => page.unroute(`**/api/artifacts/${id}/scene`),
     };
@@ -2458,6 +2464,8 @@ test.describe("canvas editor", () => {
     page.frameLocator("iframe[title='Artboard Orders']").locator(selector).first();
 
   const pickOrdersElement = async (page: Page, selector: string) => {
+    await closeStatusWindow(page);
+    await selectFrame(page, "Orders");
     const box = await ordersElement(page, selector).boundingBox();
     if (box === null) throw new Error(`the ${selector} has no box`);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -2486,9 +2494,9 @@ test.describe("canvas editor", () => {
           await expect.poll(() => cut.puts()).toBe(1);
           await waitFirstEditOnServer(page, id, kind);
           await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
-          if (mode === "lost") cut.release();
+          if (mode === "lost" || kind !== "content") cut.release();
           await waitForBParagraph(page);
-          if (mode === "slow") cut.release();
+          if (mode === "slow" && kind === "content") cut.release();
           await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
           expect(cut.puts()).toBe(1);
 
@@ -2528,26 +2536,32 @@ test.describe("canvas editor", () => {
           await expect.poll(() => cut.puts()).toBe(1);
           await waitFirstEditOnServer(page, id, kind);
           const data = await paragraphChangeData(page, id, "Orders text from B");
+          const answerDone =
+            mode === "lost"
+              ? page.waitForResponse(
+                  (response) =>
+                    response.request().method() === "GET" &&
+                    response.url().includes("/frames/orders/html") &&
+                    response.url().includes("opId="),
+                )
+              : page.waitForResponse(
+                  (response) => response.request().method() === "PUT" && response.url().includes("/frames/orders/html"),
+                );
+          cut.release();
+          await answerDone;
           scenes.hold();
+          await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
           await saveParagraphChange(page, id, data);
-          const receipt = page.waitForResponse(
-            (response) =>
-              response.request().method() === "GET" &&
-              response.url().includes("/frames/orders/html") &&
-              response.url().includes("opId="),
-          );
-          if (mode === "lost") {
-            cut.release();
-            await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
-          }
-          await receipt;
+          expect(scenes.held()).toBeGreaterThan(0);
           await pickOrdersElement(page, "p");
           const panel = await ensureProperties(page);
           await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
           const content = panel.getByRole("textbox", { name: "Content" });
           await content.fill("Orders text before read");
+          expect(scenes.held()).toBeGreaterThan(0);
           await content.press("ControlOrMeta+Enter");
           await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+          expect(scenes.held()).toBeGreaterThan(0);
           expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
           expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
         } finally {
