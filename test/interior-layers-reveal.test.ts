@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import { mock } from "bun:test";
 
+import * as realReact from "react";
+
+import { InteriorLayers } from "../apps/dashboard/src/canvas/interior-layers.ts";
 import type { InteriorSnapshot } from "../packages/domain/src/html/interior-protocol.ts";
 
 type Runtime = {
@@ -13,7 +16,8 @@ type Runtime = {
 };
 
 const RUNTIME = new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href;
-const runtime = (await import(RUNTIME)) as Record<string, unknown>;
+const runtime = (await import(RUNTIME)) as Record<string, unknown> & { canvasHookRuntime: Runtime };
+const realReactExports = { ...realReact };
 const activeRoot: { current: unknown } = { current: null };
 const reactRuntime = {
   ...runtime,
@@ -24,19 +28,12 @@ const reactRuntime = {
     return null;
   },
 };
-const tooltipPath = new URL("../apps/dashboard/src/components/ui/tooltip.tsx", import.meta.url).pathname;
-const iconPath = new URL("../apps/dashboard/src/components/ui/icon.tsx", import.meta.url).pathname;
-mock.module(tooltipPath, () => ({
-  Tooltip: () => null,
-  TooltipTrigger: () => null,
-  TooltipContent: () => null,
-}));
-mock.module(iconPath, () => ({ Icon: () => null }));
 mock.module("react", () => reactRuntime);
+const { canvasHookRuntime } = runtime;
 
-const LAYERS = new URL("../apps/dashboard/src/canvas/interior-layers.ts", import.meta.url).href;
-const { canvasHookRuntime } = (await import(RUNTIME)) as { canvasHookRuntime: Runtime };
-const { InteriorLayers } = (await import(LAYERS)) as { InteriorLayers: (props: unknown) => unknown };
+after(() => {
+  mock.module("react", () => realReactExports);
+});
 
 const snapshot: InteriorSnapshot = {
   digest: "digest",
