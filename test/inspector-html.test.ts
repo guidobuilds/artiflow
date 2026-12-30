@@ -552,6 +552,18 @@ const refusalOf = (patch: Record<string, unknown> = {}) =>
     ...patch,
   }) as unknown as Partial<InteriorSession>;
 
+test("a conflict refusal does not name the old value as the saved one", () => {
+  const refusal = refusalOf({ reason: "conflict", savedText: "Forest" });
+  const child = node("0/0/0", "p", { text: "Forest", styles: { opacity: "0.5" }, inline: "opacity: 0.5" });
+  const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    interior: { interiorWriteRefusal: refusal } as unknown as Partial<InteriorSession>,
+  });
+  assert.match(html, /Opacity was not saved\. Someone changed it\./);
+  assert.equal(html.includes("The saved value is"), false);
+  assert.match(html, />Try again</);
+  assert.match(html, />Use saved value</);
+});
+
 const countOf = (html: string, text: string): number => html.split(text).length - 1;
 
 const messageTagOf = (html: string, text: string): string => {

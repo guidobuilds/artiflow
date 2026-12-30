@@ -1830,24 +1830,34 @@ export function useInteriorWrites({
 
   const failedNow = useCallback((): boolean => channel.failed !== null, [channel]);
 
-  const discardFailed = useCallback((): { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null => {
-    const failed = channel.failed;
-    if (failed === null) return null;
-    markDropped(channel, failed.opId, "removed");
-    const mapped = channel.slots.get(failed.opId);
-    if (mapped !== undefined && mapped.slot.state === "pending") {
-      finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot, "removed"));
-    }
-    channel.batches = channel.batches.filter((entry) => entry.opId !== failed.opId);
-    channel.failed = null;
-    channel.notice = null;
-    publishNotice(null);
-    const remaining = channel.batches.length > 0 || waiting.current.length > 0;
-    publishStatus(remaining ? "saving" : "idle", null);
-    if (channel.batches.length > 0) void drain();
-    else if (waiting.current.length > 0) void resumeWaiting();
-    return { ops: failed.ops, frameId: failed.frameId };
-  }, [channel, drain, publishNotice, publishStatus, resumeWaiting]);
+  const discardFailed = useCallback(
+    (
+      options: { readonly hold?: boolean } = {},
+    ): { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null => {
+      const failed = channel.failed;
+      if (failed === null) return null;
+      markDropped(channel, failed.opId, "removed");
+      const mapped = channel.slots.get(failed.opId);
+      if (mapped !== undefined && mapped.slot.state === "pending") {
+        finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot, "removed"));
+      }
+      channel.batches = channel.batches.filter((entry) => entry.opId !== failed.opId);
+      channel.failed = null;
+      channel.notice = null;
+      publishNotice(null);
+      if (options.hold === true) {
+        channel.paused = true;
+        publishStatus("idle", null);
+        return { ops: failed.ops, frameId: failed.frameId };
+      }
+      const remaining = channel.batches.length > 0 || waiting.current.length > 0;
+      publishStatus(remaining ? "saving" : "idle", null);
+      if (channel.batches.length > 0) void drain();
+      else if (waiting.current.length > 0) void resumeWaiting();
+      return { ops: failed.ops, frameId: failed.frameId };
+    },
+    [channel, drain, publishNotice, publishStatus, resumeWaiting],
+  );
 
   const reset = useCallback(() => {
     channel.resetEpoch += 1;

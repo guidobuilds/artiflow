@@ -93,6 +93,7 @@ export function EditingCanvas({
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
   const previewSessionRef = useRef<ReturnType<typeof useInteriorSession> | null>(null);
+  const savedConflictRef = useRef<() => void>(() => {});
   const writeFateRef = useRef<
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => void
   >(() => undefined);
@@ -160,7 +161,8 @@ export function EditingCanvas({
     canEditFrame: (frameId) => historyApiRef.current.canEditFrame?.(frameId) ?? false,
     historyQueue,
     onRetryWrite: () => writes.retry(),
-    onDiscardFailedWrite: () => writes.discardFailed(),
+    onDiscardFailedWrite: (options) => writes.discardFailed(options),
+    onUseSavedConflict: () => savedConflictRef.current(),
     focusCanvas: () => stage.current?.focus({ preventScroll: true }),
   });
   previewSessionRef.current = interior;
@@ -381,6 +383,7 @@ export function EditingCanvas({
   }, []);
   const selectionRef = useRef(interiorSelection);
   selectionRef.current = interiorSelection;
+  const keepSelectionRef = useRef(false);
   const { hasWritten, sourceOf, pendingStructureHtmlOf } = writes;
   const elementRemovedIn = useCallback(
     (document: SceneDraft, frameId: string, nodeId: string): boolean => {
@@ -417,6 +420,9 @@ export function EditingCanvas({
     (document: SceneDraft) => {
       const controller = session.current;
       if (controller === null) return;
+      const keepSelection = keepSelectionRef.current;
+      keepSelectionRef.current = false;
+      const activeFrameId = artboardView.frameId;
       markRemoved(document);
       removalDraft.current = null;
       setCatchingUp(false);
@@ -424,13 +430,18 @@ export function EditingCanvas({
       controller.replace(document);
       controller.resumeWriting();
       writes.reset();
-      setActiveFrame(document.scene.frames[0]?.id ?? null);
+      setActiveFrame(
+        keepSelection && activeFrameId !== null && document.scene.frames.some((entry) => entry.id === activeFrameId)
+          ? activeFrameId
+          : (document.scene.frames[0]?.id ?? null),
+      );
       setSelected([]);
       setArtboardSelected(null);
       notice(null);
       forgetHistory();
     },
     [
+      artboardView.frameId,
       forgetHistory,
       forgetInteriorEdits,
       markRemoved,
@@ -612,6 +623,47 @@ export function EditingCanvas({
     }, CATCH_UP_MS);
     return () => window.clearInterval(timer);
   }, [catchingUp]);
+  const readSavedVersion = useRef<() => Promise<void>>(async () => {});
+  readSavedVersion.current = async () => {
+    const controller = session.current;
+    if (controller === null) return;
+    const result = await getScene(initial.artifactId);
+    if (session.current !== controller) return;
+    if (!result.ok) {
+      keepSelectionRef.current = false;
+      interior.retainInteriorSelection(null);
+      notice(
+        result.code === "forbidden" ? { kind: "readonly", code: result.code } : { kind: "offline", code: result.code },
+      );
+      if (result.code === "forbidden") controller.withdraw(result.code);
+      else {
+        controller.suspend();
+        writes.pause();
+      }
+      return;
+    }
+    const document = result.value;
+    const selection = selectionRef.current;
+    const removed = selection !== null && elementRemovedIn(document, selection.frameId, selection.hit.id);
+    if (removed) {
+      keepSelectionRef.current = false;
+      interior.retainInteriorSelection(null);
+      removalDraft.current = document;
+      clearRemovedSelection(document);
+      setEditLost(true);
+    } else {
+      keepSelectionRef.current = selection !== null;
+      interior.retainInteriorSelection(selection);
+    }
+    reconcileRun.current += 1;
+    controller.resumeWriting();
+    notice(null);
+    catchUp.current(document);
+    writes.resume();
+  };
+  savedConflictRef.current = () => {
+    void readSavedVersion.current();
+  };
   const failedEditRef = useRef<string | null>(null);
   failedEditRef.current = writes.failedEdit;
   const settleRemoval = useRef<(document: SceneDraft) => void>(() => {});

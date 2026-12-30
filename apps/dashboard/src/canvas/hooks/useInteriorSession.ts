@@ -327,6 +327,7 @@ export function useInteriorSession({
   onRetryWrite,
   onDiscardFailedWrite,
   focusCanvas,
+  onUseSavedConflict,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
@@ -346,8 +347,12 @@ export function useInteriorSession({
   canEditFrame?: (frameId: string) => boolean;
   historyQueue?: InteriorHistoryQueue;
   onRetryWrite?: () => void | Promise<void>;
-  onDiscardFailedWrite?: () => { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null;
+  onDiscardFailedWrite?: (options?: { readonly hold?: boolean }) => {
+    readonly ops: readonly ArtboardOp[];
+    readonly frameId: string;
+  } | null;
   focusCanvas?: () => void;
+  onUseSavedConflict?: () => void;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
@@ -376,6 +381,7 @@ export function useInteriorSession({
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const interiorSelectionRef = useRef<InteriorSelection | null>(null);
   interiorSelectionRef.current = interiorSelection;
+  const pendingSelectionRestoreRef = useRef<InteriorSelection | null>(null);
   const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
   const [interiorExport, setInteriorExport] = useState<{
     readonly pending: boolean;
@@ -415,6 +421,8 @@ export function useInteriorSession({
   onRetryWriteRef.current = onRetryWrite;
   const onDiscardFailedWriteRef = useRef(onDiscardFailedWrite);
   onDiscardFailedWriteRef.current = onDiscardFailedWrite;
+  const onUseSavedConflictRef = useRef(onUseSavedConflict);
+  onUseSavedConflictRef.current = onUseSavedConflict;
   const focusCanvasRef = useRef(focusCanvas);
   focusCanvasRef.current = focusCanvas;
   const pendingTextFocusRef = useRef<{
@@ -715,7 +723,7 @@ export function useInteriorSession({
     for (const [requestId, pending] of pendingSnapshotFrameRef.current) {
       if (interiorKey === null || pending.sourceKey !== interiorKey) pendingSnapshotFrameRef.current.delete(requestId);
     }
-    setInteriorSelection(null);
+    setInteriorSelection(pendingSelectionRestoreRef.current);
     setInteriorReadFailure(null);
     setInteriorExport({ pending: false, notice: null, error: null });
     setInteriorEditNotice(null);
@@ -1224,7 +1232,8 @@ export function useInteriorSession({
   const useSavedInteriorValue = useCallback(() => {
     const refusal = interiorWriteRefusalRef.current;
     if (refusal === null) return;
-    const discarded = onDiscardFailedWriteRef.current?.() ?? null;
+    const conflict = refusal.reason === "conflict";
+    const discarded = onDiscardFailedWriteRef.current?.(conflict ? { hold: true } : undefined) ?? null;
     if (discarded !== null) markTrackingDiscarded(discarded);
     else {
       for (const tracking of writeTrackingsRef.current) {
@@ -1237,6 +1246,10 @@ export function useInteriorSession({
       }
     }
     refusalState(null);
+    if (conflict) {
+      onUseSavedConflictRef.current?.();
+      return;
+    }
     restorePreview(refusal);
   }, [markTrackingDiscarded, refusalState, restorePreview]);
   const retryInteriorWrite = useCallback(async () => {
@@ -1546,6 +1559,13 @@ export function useInteriorSession({
           })
         )
           setInteriorSavedDigest(reply.snapshot.digest);
+        const retained = pendingSelectionRestoreRef.current;
+        if (retained !== null && retained.frameId === frameId) {
+          pendingSelectionRestoreRef.current = null;
+          setInteriorSelection(
+            interiorInsertedSelectionOf({ snapshot: reply.snapshot, nodeId: retained.hit.id, view }),
+          );
+        }
         const insertedNodeId = interiorInsertNodeRef.current;
         if (insertedNodeId === null) return;
         interiorInsertNodeRef.current = null;
@@ -1791,6 +1811,9 @@ export function useInteriorSession({
     setInteriorHover(null);
     setInteriorSelection(null);
   }, []);
+  const retainInteriorSelection = useCallback((selection: InteriorSelection | null) => {
+    pendingSelectionRestoreRef.current = selection;
+  }, []);
 
   const forgetInteriorElement = useCallback(
     (frameId: string, nodeId: string) => {
@@ -1905,6 +1928,7 @@ export function useInteriorSession({
     interiorWriteRefusal,
     retryInteriorWrite,
     useSavedInteriorValue,
+    retainInteriorSelection,
     track,
     interiorChannel,
     previewWrite,

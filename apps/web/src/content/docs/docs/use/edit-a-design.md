@@ -84,8 +84,9 @@ field says **Mixed**. Some values are shown but cannot be edited here, such as *
 In **Content**, press Enter to start a new line. Press Ctrl or Cmd + Enter, or leave the field, to
 save.
 
-If a value is not saved, Properties shows the value that is saved. Choose **Try again** to send your
-value again, or **Use saved value** to go back to the saved value.
+If a value is not saved, Properties says so. Choose **Try again** to send your value again, or **Use
+saved value** to show the saved value. If someone else changed it first, **Use saved value** shows
+their version.
 
 ## Lock an artboard
 

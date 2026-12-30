@@ -22,6 +22,7 @@ import type { CanvasAccess } from "../canvas-access.ts";
 import { ARTBOARD_LOCKED_REASON, frameEditControlOf, nodesEditControlOf } from "../canvas-lock.ts";
 import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { interiorWriteRefusalTextOf } from "../interior-write.ts";
 import { STROKE_WIDTH } from "../pencil.ts";
 import { annotationKindOf, textNodeDefaultsOf, textNodeStyleOf, textNodeStyleUnsetOf } from "../text-defaults.ts";
 import { ColorField } from "./ColorField.tsx";
@@ -1194,11 +1195,10 @@ export function InspectorPanel({
       {showRefusal && refusal !== null ? (
         <RefusalNotice
           messageId={`${refusalMessageId}-top`}
-          message={
-            hereRefusal
-              ? `${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
-              : `${refusal.targetName}: ${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
-          }
+          message={(() => {
+            const message = interiorWriteRefusalTextOf(refusal.label, refusal.savedText, refusal.reason);
+            return hereRefusal ? message : `${refusal.targetName}: ${message}`;
+          })()}
           onTryAgain={() => {
             pendingRefusalFocus.current = refusal.property;
             void interior?.retryInteriorWrite?.();

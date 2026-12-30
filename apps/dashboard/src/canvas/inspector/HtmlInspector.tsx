@@ -46,6 +46,7 @@ import {
 import type { CanvasAccess } from "../canvas-access.ts";
 import type { InteriorHistoryQueue } from "../interior-edit-history.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { interiorWriteRefusalTextOf } from "../interior-write.ts";
 import { interiorLayerLabelOf } from "../interior-layer-name.ts";
 import { elementTargetNameOf } from "./selection-name.ts";
 import type { InspectorLayoutCode, InspectorSectionId, InspectorState, LocatedHtmlNode } from "./inspector-layout.ts";
@@ -266,7 +267,7 @@ const inlineRefusalNotice = (ctx: EditContext, property: string, className?: str
   return (
     <RefusalNotice
       messageId={ctx.refusalIdOf(property)}
-      message={`${refusal.label} was not saved. The saved value is ${refusal.savedText}.`}
+      message={interiorWriteRefusalTextOf(refusal.label, refusal.savedText, refusal.reason)}
       onTryAgain={() => ctx.retryRefusal(property)}
       onUseSaved={() => ctx.useSavedRefusal(property)}
       className={className}
