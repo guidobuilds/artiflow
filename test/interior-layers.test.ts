@@ -1123,6 +1123,10 @@ test("the css uses the data-narrow layout, coarse wrapping, reduced motion and n
   );
   assert.match(
     css,
+    /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.canvas-interior-row,\s*\.canvas-interior-toggle,\s*\.canvas-interior-chev \{[^}]*transition: none;/s,
+  );
+  assert.match(
+    css,
     /@media \(hover: none\), \(pointer: coarse\) \{[^}]*\.canvas-interior-tooltip \{[^}]*display: none;/s,
   );
   assert.doesNotMatch(css, /canvas-interior-item-selected \.canvas-interior-row \{[^}]*align-items: flex-start/s);

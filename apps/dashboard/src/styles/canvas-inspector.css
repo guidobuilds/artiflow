@@ -653,6 +653,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .canvas-interior-row,
+  .canvas-interior-toggle,
   .canvas-interior-chev {
     transition: none;
   }

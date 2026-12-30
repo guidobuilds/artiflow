@@ -3696,6 +3696,77 @@ const runScrollRevealCase = async (page: Page, coarse: boolean): Promise<void> =
   });
 };
 
+const treeLayoutStable = (tree: Locator): Promise<boolean> =>
+  tree.evaluate(async (node) => {
+    const measure = () => {
+      const row = node.querySelector('[role="treeitem"] .canvas-interior-row');
+      return {
+        height: node.scrollHeight,
+        rowHeight: row?.getBoundingClientRect().height ?? 0,
+      };
+    };
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const first = measure();
+    await frame();
+    const second = measure();
+    await frame();
+    const third = measure();
+    return (
+      first.height === second.height &&
+      second.height === third.height &&
+      third.rowHeight >= 43.5 &&
+      third.rowHeight <= 44.5
+    );
+  });
+
+const runReducedMotionRevealCase = async (page: Page): Promise<void> => {
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  const id = await newCanvas(page, "Layers reduced motion reveal", layersScene());
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  const panelWidth = await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        return stage === null ? 0 : window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    )
+    .toBeGreaterThan(0)
+    .then(async () =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        if (stage === null) throw new Error("the canvas stage is missing");
+        return window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    );
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  const windowWidth = panelWidth + 681;
+  await page.setViewportSize({ width: windowWidth, height: 900 });
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  expect(await page.evaluate(() => window.innerWidth)).toBe(windowWidth);
+  await expandOrdersRows(tree);
+  const expandedIds = await expandedIdsOf(tree);
+  expect(expandedIds).toHaveLength(5);
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await longRow.click();
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
+  const commentsOpen = commentsPanel(page);
+  await expect(commentsOpen).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await expect.poll(() => treeLayoutStable(tree)).toBe(true);
+  expect(await selectedRowInsideTree(tree)).toBe(true);
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+};
+
 const runWrapperOpenCloseCase = async (page: Page, coarse: boolean): Promise<void> => {
   const id = await newCanvas(
     page,
@@ -3860,6 +3931,14 @@ test.describe("layer tree layout across the 681px boundary", () => {
 
     test("keeps focus on the row and keeps one tree tab stop", async ({ page }) => {
       await runFocusOpenCloseCase(page);
+    });
+  });
+
+  test.describe("Comments open on a 681px canvas with reduced motion", () => {
+    test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+    test("keeps the last selected long row inside the tree after the layout flips", async ({ page }) => {
+      await runReducedMotionRevealCase(page);
     });
   });
 
