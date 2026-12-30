@@ -42,6 +42,8 @@ export type InteriorWriteBody = {
 export type InteriorWriteState = {
   readonly seq: number;
   readonly htmlDigest: string;
+  readonly opSeq: number | null;
+  readonly opHtmlDigest: string | null;
   readonly opApplied: boolean | null;
   readonly removed?: unknown;
 };
@@ -108,6 +110,8 @@ export function parseInteriorWriteStateValue(raw: unknown): InteriorWriteState |
   return {
     seq: raw.seq,
     htmlDigest: raw.htmlDigest,
+    opSeq: whole(raw.opSeq) ? raw.opSeq : null,
+    opHtmlDigest: typeof raw.opHtmlDigest === "string" && DIGEST.test(raw.opHtmlDigest) ? raw.opHtmlDigest : null,
     opApplied: raw.opApplied === true ? true : raw.opApplied === false ? false : null,
     ...("removed" in raw ? { removed: raw.removed } : {}),
   };
@@ -189,6 +193,19 @@ const sent = async (
   return { kind: "failed", code: error?.error ?? `http_${result.status}` };
 };
 
+export const appliedReceiptOutcome = (receipt: InteriorWriteState | null): InteriorWriteOutcome | null => {
+  if (receipt?.opApplied !== true) return null;
+  if (receipt.opSeq === null || receipt.opHtmlDigest === null)
+    return { status: "unconfirmed", htmlDigest: receipt.opHtmlDigest };
+  return {
+    status: "written",
+    seq: receipt.opSeq,
+    htmlDigest: receipt.opHtmlDigest,
+    applied: null,
+    ...("removed" in receipt ? { removed: receipt.removed } : {}),
+  };
+};
+
 export async function sendInteriorWrite(input: {
   readonly transport: InteriorWriteTransport;
   readonly frameId: string;
@@ -210,14 +227,8 @@ export async function sendInteriorWrite(input: {
   if (first.kind === "rejected") return { status: "rejected", reason: first.reason };
   if (first.kind === "failed") return { status: "failed", code: first.code };
   const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
-  if (receipt?.opApplied === true)
-    return {
-      status: "written",
-      seq: receipt.seq,
-      htmlDigest: receipt.htmlDigest,
-      applied: null,
-      ...("removed" in receipt ? { removed: receipt.removed } : {}),
-    };
+  const applied = appliedReceiptOutcome(receipt);
+  if (applied !== null) return applied;
   if (first.kind === "conflict") {
     if (first.error.error === "stale_artboard")
       return {
@@ -244,14 +255,8 @@ export async function sendInteriorWrite(input: {
         currentHtmlDigest: retried.error.currentHtmlDigest,
       };
     const finalReceipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
-    if (finalReceipt?.opApplied === true)
-      return {
-        status: "written",
-        seq: finalReceipt.seq,
-        htmlDigest: finalReceipt.htmlDigest,
-        applied: null,
-        ...("removed" in finalReceipt ? { removed: finalReceipt.removed } : {}),
-      };
+    const finalApplied = appliedReceiptOutcome(finalReceipt);
+    if (finalApplied !== null) return finalApplied;
     return { status: "unconfirmed", htmlDigest: finalReceipt?.htmlDigest ?? null };
   }
   const resend = await sent(input.transport, input.frameId, body, timeoutMs);
@@ -266,14 +271,8 @@ export async function sendInteriorWrite(input: {
       currentHtmlDigest: resend.error.currentHtmlDigest,
     };
   const second = await input.transport.state(input.frameId, input.opId, timeoutMs);
-  if (second?.opApplied === true)
-    return {
-      status: "written",
-      seq: second.seq,
-      htmlDigest: second.htmlDigest,
-      applied: null,
-      ...("removed" in second ? { removed: second.removed } : {}),
-    };
+  const secondApplied = appliedReceiptOutcome(second);
+  if (secondApplied !== null) return secondApplied;
   return { status: "unconfirmed", htmlDigest: second?.htmlDigest ?? null };
 }
 
@@ -288,13 +287,7 @@ export async function retryInteriorWrite(input: {
 }): Promise<InteriorWriteOutcome> {
   const timeoutMs = input.timeoutMs ?? INTERIOR_WRITE_TIMEOUT_MS;
   const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
-  if (receipt?.opApplied === true)
-    return {
-      status: "written",
-      seq: receipt.seq,
-      htmlDigest: receipt.htmlDigest,
-      applied: null,
-      ...("removed" in receipt ? { removed: receipt.removed } : {}),
-    };
+  const applied = appliedReceiptOutcome(receipt);
+  if (applied !== null) return applied;
   return sendInteriorWrite({ ...input, baseSeq: receipt?.seq ?? input.baseSeq });
 }

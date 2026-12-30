@@ -13,6 +13,7 @@ export type SceneSaveStatus =
 export type SceneSaveState = {
   revisionId: string;
   seq: number;
+  seenSeq: number;
   headSeq: number;
   publishedSeq: number;
   scene: Scene;
@@ -85,6 +86,7 @@ export class SceneAutosave {
     this.state = {
       revisionId: document.revisionId,
       seq: document.seq,
+      seenSeq: document.seq,
       headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       scene: document.scene,
@@ -201,11 +203,13 @@ export class SceneAutosave {
     this.savedScene = scene;
     const dirty = canonicalScene(this.state.scene) !== serialized;
     const seq = Math.max(this.state.seq, value.seq);
+    const seenSeq = value.seq === this.state.seenSeq + 1 ? value.seq : this.state.seenSeq;
     const headSeq = Math.max(seq, value.headSeq ?? value.seq);
     const behind = headSeq > seq;
     this.publish({
       revisionId: value.revisionId,
       seq,
+      seenSeq,
       headSeq,
       publishedSeq: value.publishedSeq,
       dirty,
@@ -279,9 +283,11 @@ export class SceneAutosave {
   adoptSeq(seq: number) {
     if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
     if (this.state.status === "conflict" || this.state.status === "readonly") return;
-    const next = Math.max(seq, this.state.seq);
+    const next = seq;
+    const seenSeq = next === this.state.seenSeq + 1 ? next : this.state.seenSeq;
     this.publish({
       seq: next,
+      seenSeq,
       headSeq: Math.max(next, this.state.headSeq),
       ...(this.state.publish === "failed" ? {} : { publish: publishStateOf(next, this.state.publishedSeq) }),
     });
@@ -322,6 +328,7 @@ export class SceneAutosave {
     this.publish({
       scene,
       seq: document.seq,
+      seenSeq: document.seq,
       headSeq,
       publishedSeq: document.publishedSeq,
       revisionId: document.revisionId,
@@ -344,6 +351,7 @@ export class SceneAutosave {
     this.publish({
       scene: document.scene,
       seq: document.seq,
+      seenSeq: document.seq,
       headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       revisionId: document.revisionId,

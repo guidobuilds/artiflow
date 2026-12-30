@@ -25,8 +25,11 @@ export const reconnectDecisionOf = (input: {
     return input.answer.code === FORBIDDEN
       ? { kind: "readonly", code: FORBIDDEN }
       : { kind: "offline", code: input.answer.code };
-  if (input.answer.draft.seq <= input.scene.seq) return { kind: "resume" };
+  const draft = input.answer.draft;
+  if (draft.seq <= input.scene.seenSeq) return { kind: "resume" };
+  if (draft.seq <= input.scene.seq)
+    return input.scene.dirty || input.interiorPending ? { kind: "resume" } : { kind: "adopt", draft };
   const sceneSettled = input.scene.dirty === false && input.scene.status === "saved";
-  if (sceneSettled && !input.interiorPending) return { kind: "adopt", draft: input.answer.draft };
-  return { kind: "decide", draft: input.answer.draft };
+  if (sceneSettled && !input.interiorPending) return { kind: "adopt", draft };
+  return { kind: "decide", draft };
 };

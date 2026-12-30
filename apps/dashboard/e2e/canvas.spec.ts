@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Browser, Download, Locator, Page } from "@playwright/test";
+import type { Browser, Download, Locator, Page, Route } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
@@ -253,6 +253,13 @@ const propertiesScene = (): SceneShape => {
   scene.frames.push(frameOf(scene, "orders", "Orders", { ...size, html: PROPERTIES_HTML("Orders") }));
   scene.frames.push(frameOf(scene, "checkout", "Checkout", { ...size, x: 720, html: PROPERTIES_HTML("Checkout") }));
   scene.nodes.push(noteOf("note-1", "A review note", 0, 520));
+  return scene;
+};
+
+const duplicateHeadingsScene = (): SceneShape => {
+  const scene = propertiesScene();
+  const heading = '<h1 style="margin:0;width:320px">Orders title</h1>';
+  scene.frames[0]!.html = String(scene.frames[0]!.html).replace(heading, `${heading}${heading}`);
   return scene;
 };
 
@@ -2358,7 +2365,13 @@ test.describe("canvas editor", () => {
   const closeStatusWindow = async (page: Page) => {
     if ((await conflictTitle(page).count()) === 0) return;
     await expect(conflictTitle(page)).not.toContainText("Someone changed the same part");
-    await closeConflict(page);
+    const close = conflictTitle(page).getByRole("button", { name: "Close" });
+    await Promise.race([
+      close.click().catch(() => {}),
+      conflictTitle(page)
+        .waitFor({ state: "detached" })
+        .catch(() => {}),
+    ]);
   };
 
   const cutOrdersAnswer = async (page: Page, id: string, options: { readonly abortOpIdGets?: () => boolean } = {}) => {
@@ -2378,6 +2391,549 @@ test.describe("canvas editor", () => {
     });
     return { puts: () => puts };
   };
+
+  type AnswerMode = "lost" | "slow";
+  type FirstEditKind = "delete" | "opacity" | "content";
+  const ANSWER_MODES: readonly AnswerMode[] = ["lost", "slow"];
+  const FIRST_EDIT_KINDS: readonly FirstEditKind[] = ["delete", "opacity", "content"];
+
+  const holdOrdersAnswer = async (page: Page, id: string, mode: AnswerMode) => {
+    let puts = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/frames/orders/html**`, async (route) => {
+      const request = route.request();
+      if (request.method() !== "PUT") return route.continue();
+      puts += 1;
+      if (puts > 1) return route.continue();
+      const response = await route.fetch();
+      await held;
+      if (mode === "lost") await route.abort("connectionreset").catch(() => {});
+      else await route.fulfill({ response }).catch(() => {});
+    });
+    return {
+      puts: () => puts,
+      release,
+      unroute: () => page.unroute(`**/api/artifacts/${id}/frames/orders/html**`),
+    };
+  };
+
+  const holdSceneReads = async (page: Page, id: string) => {
+    let holding = false;
+    let held = 0;
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holdRead = async (route: Route) => {
+      if (route.request().method() === "GET" && holding) {
+        held += 1;
+        await blocked;
+        held -= 1;
+      }
+      await route.continue().catch(() => {});
+    };
+    const scenePattern = `**/api/artifacts/${id}/scene`;
+    await page.route(scenePattern, holdRead);
+    return {
+      hold: () => {
+        holding = true;
+      },
+      held: () => held,
+      release,
+      unroute: async () => {
+        await page.unroute(scenePattern);
+      },
+    };
+  };
+
+  const openPropertiesScene = async (page: Page, title: string, scene: SceneShape = propertiesScene()) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, title, scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    return id;
+  };
+
+  const applyFirstEdit = async (page: Page, kind: FirstEditKind) => {
+    if (kind === "delete") {
+      await deleteElement(page, "orders", "Orders", 45, "h1");
+      return;
+    }
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    if (kind === "opacity") {
+      const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+      await opacity.fill("50");
+      await opacity.press("Enter");
+      return;
+    }
+    const content = panel.getByRole("textbox", { name: "Content" });
+    await content.fill("Orders heading edited");
+    await content.press("ControlOrMeta+Enter");
+  };
+
+  const waitFirstEditOnServer = async (page: Page, id: string, kind: FirstEditKind) => {
+    if (kind === "delete") {
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
+      return;
+    }
+    if (kind === "opacity") {
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toMatch(/<h1[^>]*style="[^"]*opacity: ?0\.5/);
+      return;
+    }
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders heading edited");
+  };
+
+  const paragraphChangeData = async (page: Page, id: string, text: string) => {
+    const current = await sceneOf(page, id);
+    return {
+      scene: {
+        ...current.scene,
+        frames: current.scene.frames.map((entry) =>
+          entry.id === "orders" ? { ...entry, html: String(entry.html).replace("Orders text", text) } : entry,
+        ),
+      },
+      expectedSeq: current.seq,
+      requestId: randomUUID(),
+    };
+  };
+
+  const saveParagraphChange = async (page: Page, id: string, data: unknown) => {
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data,
+    });
+    expect(saved.ok()).toBe(true);
+  };
+
+  const ordersElement = (page: Page, selector: string) =>
+    page.frameLocator("iframe[title='Artboard Orders']").locator(selector).first();
+
+  const pickOrdersElement = async (page: Page, selector: string) => {
+    await closeStatusWindow(page);
+    await selectFrame(page, "Orders");
+    const box = await ordersElement(page, selector).boundingBox();
+    if (box === null) throw new Error(`the ${selector} has no box`);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
+  const ensureProperties = async (page: Page) => {
+    const panel = propertiesOf(page);
+    if ((await panel.count()) === 0) await propertiesToggle(page).click();
+    return panel;
+  };
+
+  const waitForBParagraph = async (page: Page) => {
+    await expect(ordersElement(page, "p")).toContainText("Orders text from B", { timeout: 20_000 });
+  };
+
+  const sceneReadWithB = async (page: Page, id: string) => {
+    for (;;) {
+      const response = await page.waitForResponse(
+        (answer) => answer.request().method() === "GET" && answer.url().endsWith(`/api/artifacts/${id}/scene`),
+        { timeout: 20_000 },
+      );
+      const body = (await response.json()) as { readonly scene?: SceneShape };
+      if (JSON.stringify(body.scene ?? {}).includes("Orders text from B")) return;
+    }
+  };
+
+  const ordersReceiptRead = (page: Page) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        response.url().includes("/frames/orders/html") &&
+        response.url().includes("opId="),
+      { timeout: 15_000 },
+    );
+
+  type ReleaseAt = "b-saved" | "b-shown";
+  const RELEASE_AT: readonly ReleaseAt[] = ["b-saved", "b-shown"];
+  const RELEASE_LABEL: Record<ReleaseAt, string> = {
+    "b-saved": "right after B's change is saved",
+    "b-shown": "after the canvas already shows B's text",
+  };
+
+  const runLostOrSlowAnswer = async (
+    page: Page,
+    input: {
+      readonly title: string;
+      readonly mode: AnswerMode;
+      readonly kind: FirstEditKind;
+      readonly releaseAt: ReleaseAt;
+      readonly scene?: SceneShape;
+      readonly firstEdit?: (page: Page) => Promise<void>;
+      readonly firstEditLanded?: (page: Page, id: string) => Promise<void>;
+    },
+  ) => {
+    test.slow();
+    const id = await openPropertiesScene(page, input.title, input.scene);
+    const cut = await holdOrdersAnswer(page, id, input.mode);
+    try {
+      const firstRead = ordersReceiptRead(page);
+      void firstRead.catch(() => {});
+      if (input.firstEdit === undefined) await applyFirstEdit(page, input.kind);
+      else await input.firstEdit(page);
+      await expect.poll(() => cut.puts()).toBe(1);
+      if (input.firstEditLanded === undefined) await waitFirstEditOnServer(page, id, input.kind);
+      else await input.firstEditLanded(page, id);
+      await firstRead;
+      await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+      if (input.releaseAt === "b-saved") cut.release();
+      await waitForBParagraph(page);
+      if (input.releaseAt === "b-shown") cut.release();
+      await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+      expect(cut.puts()).toBe(1);
+
+      await pickOrdersElement(page, "p");
+      const panel = await ensureProperties(page);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text from B");
+      const content = panel.getByRole("textbox", { name: "Content" });
+      await content.fill("Orders text after B");
+      await content.press("ControlOrMeta+Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+      const undo = buttonByName(page, "Undo");
+      await expect(undo).toBeEnabled({ timeout: 5_000 });
+      await undo.click();
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders text after B");
+      const redo = buttonByName(page, "Redo");
+      await expect(redo).toBeEnabled({ timeout: 5_000 });
+      await redo.click();
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+    } finally {
+      cut.release();
+      await cut.unroute();
+    }
+  };
+
+  for (const mode of ANSWER_MODES) {
+    for (const kind of FIRST_EDIT_KINDS) {
+      for (const releaseAt of RELEASE_AT) {
+        test(`a lost or slow first-element answer released ${RELEASE_LABEL[releaseAt]} shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes (${mode}, ${kind})`, async ({
+          page,
+        }) => {
+          await runLostOrSlowAnswer(page, {
+            title: `Lost ${mode} ${kind} ${releaseAt}`,
+            mode,
+            kind,
+            releaseAt,
+          });
+        });
+      }
+
+      test(`a paragraph edit before the lost or slow scene read conflicts and keeps B's text (${mode}, ${kind})`, async ({
+        page,
+      }) => {
+        test.slow();
+        const id = await openPropertiesScene(page, `Before read ${mode} ${kind}`);
+        const cut = await holdOrdersAnswer(page, id, mode);
+        const scenes = await holdSceneReads(page, id);
+        try {
+          await applyFirstEdit(page, kind);
+          await expect.poll(() => cut.puts()).toBe(1);
+          await waitFirstEditOnServer(page, id, kind);
+          const data = await paragraphChangeData(page, id, "Orders text from B");
+          scenes.hold();
+          await saveParagraphChange(page, id, data);
+          if (mode === "lost") {
+            cut.release();
+            const status = conflictTitle(page);
+            await expect(status.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 20_000 });
+            const receiptDone = page.waitForResponse(
+              (response) =>
+                response.request().method() === "GET" &&
+                response.url().includes("/frames/orders/html") &&
+                response.url().includes("opId="),
+            );
+            await status.getByRole("button", { name: "Try again" }).click();
+            const receipt = (await (await receiptDone).json()) as {
+              readonly htmlDigest: string;
+              readonly opHtmlDigest: string;
+            };
+            expect(receipt.htmlDigest).not.toBe(receipt.opHtmlDigest);
+            await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+          } else {
+            const putDone = page.waitForResponse(
+              (response) => response.request().method() === "PUT" && response.url().includes("/frames/orders/html"),
+            );
+            cut.release();
+            await putDone;
+            await expect(ordersElement(page, "p")).toContainText("Orders text");
+            await expect(ordersElement(page, "p")).not.toContainText("Orders text from B");
+          }
+          await pickOrdersElement(page, "p");
+          const panel = await ensureProperties(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+          const content = panel.getByRole("textbox", { name: "Content" });
+          await content.fill("Orders text before read");
+          if (mode === "lost") expect(scenes.held()).toBeGreaterThan(0);
+          await content.press("ControlOrMeta+Enter");
+          await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+          if (mode === "lost") expect(scenes.held()).toBeGreaterThan(0);
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
+        } finally {
+          cut.release();
+          scenes.release();
+          await cut.unroute();
+          await scenes.unroute();
+        }
+      });
+
+      test(`a draft typed in another element while the lost or slow answer is pending survives (${mode}, ${kind})`, async ({
+        page,
+      }) => {
+        test.slow();
+        const id = await openPropertiesScene(page, `Draft ${mode} ${kind}`);
+        const cut = await holdOrdersAnswer(page, id, mode);
+        try {
+          const firstRead = mode === "lost" ? ordersReceiptRead(page) : null;
+          if (firstRead !== null) void firstRead.catch(() => {});
+          await applyFirstEdit(page, kind);
+          await expect.poll(() => cut.puts()).toBe(1);
+          await waitFirstEditOnServer(page, id, kind);
+          await pickOrdersElement(page, "button");
+          const panel = await ensureProperties(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
+          const width = panel.getByRole("textbox", { name: "W", exact: true });
+          await width.fill("555");
+          await expect(width).toHaveValue("555");
+          const bRead = sceneReadWithB(page, id);
+          await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+          cut.release();
+          await bRead;
+          if (firstRead !== null) await firstRead;
+          await page.waitForTimeout(350);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
+          await expect(width).toHaveValue("555");
+          await expect(ordersElement(page, "p")).not.toContainText("Orders text from B");
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(cut.puts()).toBe(1);
+          if (mode === "lost") {
+            await page.keyboard.press("Escape");
+            await expect(conflictTitle(page)).toHaveCount(0);
+            await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
+            await expect(width).toHaveValue("555");
+          }
+          await width.press("Escape");
+          await waitForBParagraph(page);
+        } finally {
+          cut.release();
+          await cut.unroute();
+        }
+      });
+    }
+  }
+
+  for (const field of ["width", "opacity"] as const) {
+    const label = field === "width" ? "W" : "Opacity";
+    const value = field === "width" ? "555" : "50";
+
+    test(`a ${label} draft in the same artboard survives another element changing and Escape shows B's text`, async ({
+      page,
+    }) => {
+      test.slow();
+      const id = await openPropertiesScene(page, `Same artboard ${label} escape`);
+      await pickElement(page, "orders", "Orders", 45, "h1");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const input = panel.getByRole("textbox", { name: label, exact: true });
+      await input.fill(value);
+      await expect(input).toHaveValue(value);
+      const bRead = sceneReadWithB(page, id);
+      await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+      await bRead;
+      await page.waitForTimeout(350);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
+      await expect(input).toHaveValue(value);
+      await expect(ordersElement(page, "p")).not.toContainText("Orders text from B");
+      await input.press("Escape");
+      await waitForBParagraph(page);
+    });
+
+    test(`a ${label} draft in the same artboard confirms with the version it saw and the server keeps B's text`, async ({
+      page,
+    }) => {
+      test.slow();
+      const id = await openPropertiesScene(page, `Same artboard ${label} enter`);
+      await pickElement(page, "orders", "Orders", 45, "h1");
+      await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      const input = panel.getByRole("textbox", { name: label, exact: true });
+      await input.fill(value);
+      await expect(input).toHaveValue(value);
+      const bRead = sceneReadWithB(page, id);
+      await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+      await bRead;
+      await page.waitForTimeout(350);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
+      await expect(input).toHaveValue(value);
+      const put = page.waitForResponse(
+        (answer) =>
+          answer.request().method() === "PUT" && answer.url().includes(`/api/artifacts/${id}/frames/orders/html`),
+      );
+      await input.press("Enter");
+      const refused = await put;
+      expect(refused.status()).toBe(409);
+      expect(((await refused.json()) as { readonly error?: string }).error).toBe("stale_artboard");
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      const stored = await artboardHtmlOf(page, id, "orders");
+      expect(stored).toContain("Orders text from B");
+      if (field === "width") expect(stored).not.toContain("555");
+      else expect(stored).not.toMatch(/opacity:\s*0?\.5/);
+    });
+  }
+
+  test("a text draft on the canvas survives another element changing in the same artboard and Escape shows B's text", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await openPropertiesScene(page, "Same artboard text escape");
+    await selectFrame(page, "Orders");
+    const heading = ordersElement(page, "h1");
+    const box = await heading.boundingBox();
+    if (box === null) throw new Error("the Orders heading has no box");
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Orders title draft");
+    await expect(heading).toContainText("Orders title draft");
+    const bRead = sceneReadWithB(page, id);
+    await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+    await bRead;
+    await page.waitForTimeout(350);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await expect(heading).toContainText("Orders title draft");
+    await expect(ordersElement(page, "p")).not.toContainText("Orders text from B");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Orders title");
+    await expect(heading).toHaveText("Orders title");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(0);
+    await waitForBParagraph(page);
+  });
+
+  test("a text draft on the canvas confirms with the version it saw and the server keeps B's text", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await openPropertiesScene(page, "Same artboard text confirm");
+    await selectFrame(page, "Orders");
+    const heading = ordersElement(page, "h1");
+    const box = await heading.boundingBox();
+    if (box === null) throw new Error("the Orders heading has no box");
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Orders title draft");
+    await expect(heading).toContainText("Orders title draft");
+    const bRead = sceneReadWithB(page, id);
+    await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+    await bRead;
+    await page.waitForTimeout(350);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await expect(heading).toContainText("Orders title draft");
+    const put = page.waitForResponse(
+      (answer) =>
+        answer.request().method() === "PUT" && answer.url().includes(`/api/artifacts/${id}/frames/orders/html`),
+    );
+    await page.keyboard.press("Escape");
+    const refused = await put;
+    expect(refused.status()).toBe(409);
+    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+    const stored = await artboardHtmlOf(page, id, "orders");
+    expect(stored).toContain("Orders text from B");
+    expect(stored).not.toContain("Orders title draft");
+  });
+
+  test("a lost or slow deletion of the first of two identical headings shows B's paragraph without a conflict and the later edit saves, undoes and redoes", async ({
+    page,
+  }) => {
+    await runLostOrSlowAnswer(page, {
+      title: "Lost duplicate headings",
+      mode: "lost",
+      kind: "delete",
+      releaseAt: "b-shown",
+      scene: duplicateHeadingsScene(),
+      firstEdit: async (target) => {
+        await pickOrdersElement(target, "h1");
+        await target.locator("[data-selection-bar]").getByRole("button", { name: "Delete", exact: true }).click();
+      },
+      firstEditLanded: async (target, id) => {
+        await expect
+          .poll(async () => ((await artboardHtmlOf(target, id, "orders")).match(/<h1/g) ?? []).length)
+          .toBe(1);
+      },
+    });
+  });
+
+  for (const release of [false, true]) {
+    test(`B's paragraph and an edit of another artboard while the scene read is held ${release ? "adopts after the read" : "conflicts before the read"}`, async ({
+      page,
+    }) => {
+      test.slow();
+      const id = await openPropertiesScene(page, `Another artboard ${release}`);
+      const scenes = await holdSceneReads(page, id);
+      const puts: { url: string; opId: string; status: number }[] = [];
+      page.on("response", (response) => {
+        if (response.request().method() !== "PUT" || !response.url().includes(`/api/artifacts/${id}/frames/`)) return;
+        const body = response.request().postDataJSON() as { opId?: unknown } | null;
+        puts.push({ url: response.url(), opId: String(body?.opId ?? ""), status: response.status() });
+      });
+      try {
+        scenes.hold();
+        await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+        await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+        await pickElement(page, "checkout", "Checkout", 90, "p");
+        const panel = await ensureProperties(page);
+        const content = panel.getByRole("textbox", { name: "Content" });
+        await expect(content).toHaveValue("Checkout text");
+        await content.fill("Checkout text from A");
+        await content.press("ControlOrMeta+Enter");
+        await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+        if (!release) {
+          await pickOrdersElement(page, "p");
+          const ordersPanel = await ensureProperties(page);
+          await expect(ordersPanel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+          const ordersContent = ordersPanel.getByRole("textbox", { name: "Content" });
+          await ordersContent.fill("Orders text before read");
+          await ordersContent.press("ControlOrMeta+Enter");
+          await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
+          expect(await artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+        } else {
+          const putsBeforeRelease = puts.length;
+          scenes.release();
+          await waitForBParagraph(page);
+          await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+          await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toContainText(
+            "Checkout text from A",
+          );
+          expect(await artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(puts.length).toBe(putsBeforeRelease);
+        }
+        const applied = puts.filter((put) => put.status === 200);
+        const checkoutApplied = applied.filter((put) => put.url.includes("/frames/checkout/html"));
+        expect(checkoutApplied).toHaveLength(1);
+        expect(new Set(checkoutApplied.map((put) => put.opId)).size).toBe(1);
+        if (!release) {
+          const orders = puts.filter((put) => put.url.includes("/frames/orders/html"));
+          expect(orders).toHaveLength(1);
+          expect(orders[0]?.status).toBe(409);
+        }
+      } finally {
+        scenes.release();
+        await scenes.unroute();
+      }
+    });
+  }
 
   test("a deletion whose answer is lost is saved without a conflict and a later edit still saves", async ({ page }) => {
     test.slow();
@@ -2898,6 +3454,50 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("B adds a note, A edits another artboard before the read, then deletes another note and B's note stays on the server", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties gap note", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const current = await sceneOf(page, id);
+    const scenes = await holdSceneReads(page, id);
+    try {
+      scenes.hold();
+      await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+      const withNote = {
+        ...current.scene,
+        nodes: [...current.scene.nodes, noteOf("note-2", "B added note", 280, 520)],
+      };
+      const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+        headers: { origin: ORIGIN },
+        data: { scene: withNote, expectedSeq: current.seq, requestId: randomUUID() },
+      });
+      expect(saved.ok()).toBe(true);
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      const panel = await ensureProperties(page);
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?499px/);
+      await page.locator("[data-node-id='note-1']").click();
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Delete");
+      await expect(page.locator("[data-node-id='note-1']")).toHaveCount(0);
+      scenes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      const stored = await sceneOf(page, id);
+      expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
+      expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+      expect(await artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?499px/);
+    } finally {
+      scenes.release();
+      await scenes.unroute();
+    }
+  });
+
   test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({
     page,
     browser,
@@ -2922,6 +3522,9 @@ test.describe("canvas editor", () => {
       await deleteElement(other, "orders", "Orders", 45, "h1");
       await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
       await expect(page.locator(".canvas-stage")).toBeFocused();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part");
+      await expect(conflictTitle(page)).toContainText("Your edit was not saved and nothing was overwritten.");
+      await closeConflict(page);
       expect(sent).toBe(0);
       expect(await artboardHtmlOf(page, id, "orders")).not.toContain("622px");
 

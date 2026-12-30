@@ -9,6 +9,7 @@ import { interiorChannel } from "../interior-retention.ts";
 const sceneSaver = (initial: SceneDraft) =>
   createSceneSaver({
     htmlBehind: () => interiorChannel(initial.artifactId).written.size > 0,
+    seenSeq: () => retainedWriter(initial.artifactId)?.state.seenSeq ?? initial.seq,
     savedBase: () => retainedWriter(initial.artifactId)?.savedBase ?? initial.scene,
     read: () => getScene(initial.artifactId),
     save: (scene: Scene, expectedSeq: number, requestId: string) =>
@@ -18,6 +19,7 @@ const sceneSaver = (initial: SceneDraft) =>
 const savedStateOf = (initial: SceneDraft): SceneSaveState => ({
   revisionId: initial.revisionId,
   seq: initial.seq,
+  seenSeq: initial.seq,
   headSeq: initial.seq,
   publishedSeq: initial.publishedSeq,
   scene: initial.scene,

@@ -56,6 +56,7 @@ const HTML = '<!doctype html><html><body><main><p style="color: #111111; width: 
 const LOGIN = "0/0/0/0";
 const DIGEST = sceneArtboardDigest(HTML);
 const MOVED = sceneArtboardDigest(`${HTML} `);
+const LATER_DIGEST = sceneArtboardDigest(HTML.replace("width: 10px", "width: 40px"));
 
 type Outcome = boolean | "conflict";
 
@@ -116,10 +117,12 @@ type Writes = {
   readonly bound?: (frameId: string) => boolean;
   readonly waitForFrame: (frameId: string) => Promise<boolean>;
   readonly retry: () => Promise<void>;
+  readonly resolvePending: () => Promise<"none" | "settled" | "refused" | "unresolved">;
   readonly reset: () => void;
   readonly dropRemoved: (htmlOf: (frameId: string) => string | null) => boolean;
   readonly confirmFailed: () => Promise<"landed" | "absent" | "unknown">;
   readonly sourceOf: (frameId: string) => string | null;
+  readonly pendingStructureHtmlOf: (frameId: string, sceneHtml: string | null) => string | null;
   readonly forgetLineage?: (frameId: string) => void;
 };
 
@@ -1503,7 +1506,9 @@ test("recovery by opId after a lost answer emits once with removed and resolved 
   await waitFor(() => probe.states.length === 1, "recovery asks state by opId");
   const opId = String(probe.puts[0]?.call.body?.opId);
   assert.equal(probe.states[0]?.call.url.includes(`opId=${opId}`), true);
-  probe.states[0]?.reply.resolve(json({ seq: 6, htmlDigest: MOVED, opApplied: true, removed: { untouched: true } }));
+  probe.states[0]?.reply.resolve(
+    json({ seq: 6, htmlDigest: MOVED, opSeq: 6, opHtmlDigest: MOVED, opApplied: true, removed: { untouched: true } }),
+  );
   await retryRun;
   await waitFor(() => settled !== undefined, "recovered write settled");
   assert.equal(settled, true);
@@ -1697,10 +1702,18 @@ test("confirmFailed settles an applied lost deletion once before settled resolve
   await waitFor(() => probe.states.length === 1, "confirm asks state");
   assert.equal(probe.puts.length, 1);
   probe.states[0]?.reply.resolve(
-    json({ seq: 5, htmlDigest: removed.digest, opApplied: true, removed: { [LOGIN]: true } }),
+    json({
+      seq: 9,
+      htmlDigest: LATER_DIGEST,
+      opSeq: 5,
+      opHtmlDigest: removed.digest,
+      opApplied: true,
+      removed: { [LOGIN]: true },
+    }),
   );
   assert.equal(await confirmed, "landed");
   await waitFor(() => settled === true, "landed deletion settled");
+  assert.equal(run.state.seq, 5, "the sequence stops at the operation's own sequence");
   assert.equal(events.length, 1);
   assert.equal(events[0]?.result, "saved");
   assert.equal(events[0]?.opId, probe.puts[0]?.call.body?.opId);
@@ -1764,7 +1777,7 @@ test("confirmFailed shares an in-flight retry and reads state only once", async 
   await flush();
   assert.equal(probe.states.length, 1);
   assert.equal(probe.puts.length, 1);
-  probe.states[0]?.reply.resolve(json({ seq: 4, htmlDigest: MOVED, opApplied: true }));
+  probe.states[0]?.reply.resolve(json({ seq: 4, htmlDigest: MOVED, opSeq: 4, opHtmlDigest: MOVED, opApplied: true }));
   await retryRun;
   assert.equal(await confirmed, "landed");
   await waitFor(() => settled === true, "shared retry settled");
@@ -1791,7 +1804,7 @@ test("confirmFailed changes nothing when the channel resets while waiting", asyn
   const confirmed = run.writes().confirmFailed();
   await waitFor(() => probe.states.length === 1, "reset confirm asks state");
   run.writes().reset();
-  probe.states[0]?.reply.resolve(json({ seq: 3, htmlDigest: MOVED, opApplied: true }));
+  probe.states[0]?.reply.resolve(json({ seq: 3, htmlDigest: MOVED, opSeq: 3, opHtmlDigest: MOVED, opApplied: true }));
   assert.equal(await confirmed, "unknown");
   await flush();
   assert.equal(events.length, 0);
@@ -1826,7 +1839,9 @@ test("confirmFailed sends the next queued edit after a landed deletion", async (
   assert.equal(probe.puts.length, 1);
   const confirmed = run.writes().confirmFailed();
   await waitFor(() => probe.states.length === 1, "queued confirm asks state");
-  probe.states[0]?.reply.resolve(json({ seq: 5, htmlDigest: removed.digest, opApplied: true }));
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: removed.digest, opApplied: true }),
+  );
   assert.equal(await confirmed, "landed");
   await waitFor(() => probe.puts.length === 2, "next queued edit sent after landed");
   assert.equal(probe.puts[1]?.call.body?.htmlDigest, removed.digest);
@@ -1852,14 +1867,34 @@ test("write parsers carry the removed field only when present", () => {
     applied: 1,
     removed: { a: 1 },
   });
+  assert.deepEqual(
+    parseInteriorWriteStateValue({
+      seq: 1,
+      htmlDigest: DIGEST,
+      opSeq: 1,
+      opHtmlDigest: MOVED,
+      opApplied: true,
+    }),
+    {
+      seq: 1,
+      htmlDigest: DIGEST,
+      opSeq: 1,
+      opHtmlDigest: MOVED,
+      opApplied: true,
+    },
+  );
   assert.deepEqual(parseInteriorWriteStateValue({ seq: 1, htmlDigest: DIGEST, opApplied: true }), {
     seq: 1,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: true,
   });
   assert.deepEqual(parseInteriorWriteStateValue({ seq: 1, htmlDigest: DIGEST, opApplied: false, removed: null }), {
     seq: 1,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: false,
     removed: null,
   });
@@ -2224,6 +2259,204 @@ test("a late first read answer never replaces a newer digest and the waiting edi
   assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${DIGEST}`), HTML);
   assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${newerDigest}`), undefined);
   assert.equal(events.at(-1)?.reason, "conflict");
+});
+
+test("a foreign pick after an own write keeps the shown base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const channel = interiorChannel(run.artifactId);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+    reloadVersions: [...channel.reloadVersions.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1, "the remote scene is asked once for the foreign digest");
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.deepEqual([...channel.reloadVersions.entries()], before.reloadVersions);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, "the next edit keeps the shown base");
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, run.state.seq);
+  probe.puts[1]?.reply.resolve(json({ error: "stale_artboard", currentSeq: 4, currentHtmlDigest: foreignDigest }, 409));
+  await waitFor(() => probe.states.length === 1, "next edit reads state");
+  probe.states[0]?.reply.resolve(json({ seq: 4, htmlDigest: foreignDigest, opApplied: false }));
+  assert.equal((await resultOf(next, "next edit conflicts")).outcome, "conflict");
+});
+
+test("a foreign pick without an own write leaves the base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const channel = interiorChannel(run.artifactId);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1);
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const next = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "edit sent");
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST, "the edit uses the shown base");
+  probe.puts[0]?.reply.resolve(json({ error: "stale_artboard", currentSeq: 3, currentHtmlDigest: foreignDigest }, 409));
+  await waitFor(() => probe.states.length === 1, "edit reads state");
+  probe.states[0]?.reply.resolve(json({ seq: 3, htmlDigest: foreignDigest, opApplied: false }));
+  assert.equal((await resultOf(next, "edit conflicts")).outcome, "conflict");
+});
+
+test("a foreign pick while a write is pending leaves the pending base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const channel = interiorChannel(run.artifactId);
+  const pending = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "pending write sent");
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1);
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const edited = applyTo(HTML, [patchOp()]);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(pending, "pending write settled")).outcome, "saved");
+  assert.equal(probe.puts.length, 1);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+});
+
+test("a pick with the own written digest binds that version", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const pick = pickBodyOf({ frameId: run.frameId, html: edited.html });
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 0);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  assert.equal(interiorChannel(run.artifactId).sources.get(edited.digest), pick.html);
+  const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest);
+  const nextEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: nextEdited.digest, applied: 1 }));
+  assert.equal((await resultOf(next, "next edit settled")).outcome, "saved");
+});
+
+test("a pick after the session scene changes the html is accepted as the new base", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const changedHtml = HTML.replace("width: 10px", "width: 30px");
+  const changedDigest = sceneArtboardDigest(changedHtml);
+  const changedFrame = { ...run.frame, html: changedHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [changedFrame] };
+  run.update({ frame: changedFrame, frameOf: (id: string) => (id === run.frameId ? changedFrame : null) });
+  const pick = pickBodyOf({ frameId: run.frameId, html: changedHtml });
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 0);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null, "the old written version is cleared");
+  assert.equal(exactOf(run.artifactId, run.frameId, changedDigest), changedHtml);
+  assert.equal(interiorChannel(run.artifactId).sources.get(changedDigest), pick.html);
+  const next = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, changedDigest, "the edit uses the new shown base");
+  const nextEdited = applyTo(changedHtml, [patchOp()]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: nextEdited.digest, applied: 1 }));
+  assert.equal((await resultOf(next, "next edit settled")).outcome, "saved");
+});
+
+test("a first pick read with a foreign digest conflicts without binding and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    bind: false,
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: foreignHtml })));
+  const done = await resultOf(result, "foreign first read edit settled");
+  assert.equal(done.settled, false);
+  assert.equal(done.outcome, "conflict");
+  assert.equal(probe.puts.length, 0);
+  assert.equal(remote, 1);
+  assert.equal(run.writes().bound?.(run.frameId), false);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null);
+  assert.equal(interiorChannel(run.artifactId).sources.has(foreignDigest), false);
+  assert.equal(exactOf(run.artifactId, run.frameId, foreignDigest), null);
 });
 
 test("a remote change during the wait keeps the edit in conflict without sending it", async () => {
@@ -2918,8 +3151,11 @@ test("a lost answer that was applied updates the next source and one that was no
   await waitFor(() => probe.puts.length === 1, "recovered write sent");
   probe.puts[0]?.reply.reject(new Error("network"));
   await waitFor(() => probe.states.length === 1, "recovered write state asked");
-  probe.states[0]?.reply.resolve(json({ seq: 5, htmlDigest: applied.digest, opApplied: true }));
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: applied.digest, opApplied: true }),
+  );
   assert.equal((await resultOf(result, "recovered write settled")).outcome, "saved");
+  assert.equal(run.state.seq, 5, "the recovered write adopts its own sequence");
   await waitFor(
     () => exactOf(run.artifactId, run.frameId, applied.digest) === applied.html,
     "recovered exact source stored",
@@ -3077,7 +3313,9 @@ test("a fixed-base lost answer asks state once, saves when applied and never sen
   await waitFor(() => probe.states.length === 1, "lost fixed write asks state");
   const opId = String(probe.puts[0]?.call.body?.opId);
   assert.equal(probe.states[0]?.call.url.includes(`opId=${opId}`), true);
-  probe.states[0]?.reply.resolve(json({ seq: 7, htmlDigest: MOVED, opApplied: true }));
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 7, opHtmlDigest: MOVED, opApplied: true }),
+  );
   const { settled, outcome } = await resultOf(result, "lost fixed write settled");
   assert.equal(settled, true);
   assert.equal(outcome, "saved");
@@ -3514,13 +3752,17 @@ test("an unknown state of a fixed write keeps it unconfirmed and retry asks stat
   const opId = String(probe.puts[0]?.call.body?.opId);
   assert.equal(probe.states[1]?.call.url.includes(`opId=${opId}`), true);
   assert.equal(probe.puts.length, 1, "retry never sends the fixed change again");
-  probe.states[1]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, opApplied: true }));
+  probe.states[1]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+  );
   await retryRun;
   await waitFor(() => settled !== undefined && outcome !== undefined, "retried fixed write settled");
   assert.equal(settled, true);
   assert.equal(outcome, "saved");
+  assert.equal(run.state.seq, 5, "the retried fixed write adopts its own sequence");
   assert.equal(probe.puts.length, 1);
   assert.equal(events.length, 1);
+  assert.equal(events[0]?.htmlDigest, edited.digest);
 });
 
 test("a fixed write denied by state with the same digest is dropped as refused and can be tried again", async () => {
@@ -3607,10 +3849,14 @@ test("fixed write HTTP failures follow the normal failed path, never a conflict"
     const retry = run.writes().retry();
     await waitFor(() => probe.states.length === 1, `status ${status}: retry asks state`);
     assert.equal(probe.puts.length, 1, `status ${status}: retry never resends fixed change`);
-    probe.states[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, opApplied: true }));
+    probe.states[0]?.reply.resolve(
+      json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
     await retry;
     await waitFor(() => settled !== undefined && outcome !== undefined, `status ${status}: retry settled`);
     assert.equal(outcome, "saved", `status ${status}`);
+    assert.equal(run.state.seq, 5, `status ${status}: own sequence`);
+    assert.equal(events[0]?.htmlDigest, edited.digest, `status ${status}: own digest`);
     assert.equal(probe.puts.length, 1, `status ${status}`);
   }
 });
@@ -3736,6 +3982,9 @@ test("a recorded step whose page rebinds to a remote change ends undo in conflic
   });
   const remoteHtml = HTML.replace("width: 10px", "width: 40px");
   const remoteDigest = sceneArtboardDigest(remoteHtml);
+  const remoteFrame = { ...run.frame, html: remoteHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [remoteFrame] };
+  run.update({ frame: remoteFrame, frameOf: (id: string) => (id === run.frameId ? remoteFrame : null) });
   const remotePick = pickBodyOf({ frameId: run.frameId, html: remoteHtml });
   run.writes().bindPick(run.frameId, remoteDigest, remotePick.html);
   const putsBefore = probe.puts.length;
@@ -3766,4 +4015,431 @@ test("the fate check through sourceOf keeps the loaded source behavior after ins
   await resultOf(second, "property after insert settled");
   assert.equal(run.writes().sourceOf(run.frameId), null);
   assert.equal(interiorChannel(run.artifactId).sources.has(afterInsert.digest), false);
+});
+
+test("a network failure retried from a receipt with a later head uses the operation's own digest and sequence", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const own = applyTo(HTML, [patchOp()]);
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "lost edit sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "lost edit kept");
+  const retryRun = run.writes().retry();
+  await waitFor(() => probe.states.length === 1, "retry asks state");
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: own.digest, opApplied: true }),
+  );
+  await retryRun;
+  const done = await resultOf(result, "retried edit settled");
+  assert.equal(done.settled, true);
+  assert.equal(done.outcome, "saved");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(events[0]?.htmlDigest, own.digest, "the saved event carries the operation's own digest");
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), own.digest);
+  assert.equal(run.state.seq, 5, "the scene sequence adopts the operation's own sequence");
+
+  const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, own.digest, "the next edit uses the own digest as its base");
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+  probe.puts[1]?.reply.resolve(json({ error: "stale_artboard", currentSeq: 9, currentHtmlDigest: LATER_DIGEST }, 409));
+  await waitFor(() => probe.states.length === 2, "conflicted edit reads state");
+  probe.states[1]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: null, opHtmlDigest: null, opApplied: false }),
+  );
+  const nextDone = await resultOf(next, "next edit settled");
+  assert.equal(nextDone.outcome, "conflict");
+  assert.equal(events.filter((event) => event.result === "saved").length, 1, "only one saved event");
+});
+
+test("an applied receipt without its own digest and sequence stays unconfirmed in the queue", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const own = applyTo(HTML, [patchOp()]);
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.puts.length === 1, "lost edit sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "lost edit kept");
+  const retryRun = run.writes().retry();
+  await waitFor(() => probe.states.length === 1, "retry asks state");
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: null, opHtmlDigest: own.digest, opApplied: true }),
+  );
+  await retryRun;
+  await flush();
+  assert.equal(run.writes().status, "error");
+  assert.equal(run.writes().code, "unconfirmed");
+  assert.match(run.writes().notice ?? "", /not confirmed/);
+  assert.equal(events.length, 0, "no saved event without the own sequence");
+  assert.equal(settled, undefined);
+  assert.equal(probe.puts.length, 1);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null);
+});
+
+test("a dropped slot whose receipt says applied emits the operation's own digest", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const own = applyTo(HTML, [removeOp()]);
+  const result = run.writes().enqueue([removeOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.puts.length === 1, "deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await flush();
+  assert.equal(
+    run.writes().dropRemoved(() => null),
+    true,
+  );
+  await waitFor(() => probe.states.length === 1, "dropped slot asks state");
+  probe.states[0]?.reply.resolve(
+    json({ seq: 9, htmlDigest: LATER_DIGEST, opSeq: 5, opHtmlDigest: own.digest, opApplied: true }),
+  );
+  await waitFor(() => settled !== undefined, "dropped slot settled");
+  assert.equal(settled, true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(events[0]?.htmlDigest, own.digest, "the saved event carries the operation's own digest");
+});
+
+test("pendingStructureHtmlOf is null when no batch of that frame failed", () => {
+  const run = mountWrites();
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), null);
+});
+
+test("pendingStructureHtmlOf is null when the failed batch is not structural", async () => {
+  const run = mountWrites();
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "property edit sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "property edit kept");
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), null);
+});
+
+test("pendingStructureHtmlOf applies the failed structural batch to its exact base or scene HTML", async () => {
+  const run = mountWrites();
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const removed = applyTo(HTML, [removeOp()]);
+  run.writes().enqueue([removeOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "deletion kept");
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), removed.html);
+  interiorChannel(run.artifactId).exact.clear();
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), removed.html, "scene HTML gives the base");
+  assert.equal(
+    run.writes().pendingStructureHtmlOf(run.frameId, HTML.replace("width: 10px", "width: 20px")),
+    null,
+    "a scene HTML with another digest is an unknown base",
+  );
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, null), null);
+});
+
+test("pendingStructureHtmlOf applies a failed structural batch before the queued edits of the same frame", async () => {
+  const run = mountWrites();
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const inserted = applyTo(HTML, [insertOp()]);
+  const queued = applyTo(inserted.html, [patchOp(LOGIN, "#333333")]);
+  run.writes().enqueue([insertOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "structural edit sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "structural edit kept");
+  run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => interiorChannel(run.artifactId).batches.length >= 2, "queued edit built");
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), queued.html);
+});
+
+test("pendingStructureHtmlOf is null when a queued batch of the same frame is rejected", async () => {
+  const run = mountWrites();
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  run.writes().enqueue([removeOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "deletion sent");
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().failedEdit !== null, "deletion kept");
+  run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => interiorChannel(run.artifactId).batches.length >= 2, "queued edit built");
+  assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), null);
+});
+
+const writesStateOf = (run: ReturnType<typeof mountWrites>) => {
+  const channel = interiorChannel(run.artifactId);
+  const view = run.writes();
+  return {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+    reloadVersions: [...channel.reloadVersions.entries()],
+    reloadSerials: [...channel.reloadSerials.entries()],
+    seq: run.state.seq,
+    status: view.status,
+    code: view.code,
+    notice: view.notice,
+    failed: view.failedEdit ?? null,
+    batches: channel.batches.map((batch) => batch.opId),
+  };
+};
+
+const cleanupWrites = (run: ReturnType<typeof mountWrites>) => {
+  releaseInteriorChannel(run.artifactId);
+  const index = artifacts.indexOf(run.artifactId);
+  if (index >= 0) artifacts.splice(index, 1);
+  canvasHookRuntime.unmount();
+};
+
+test("a receipt settles a write once and a late failure or success changes nothing", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const opId = String(probe.puts[0]?.call.body?.opId);
+    assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    const done = await resultOf(result, `${late}: receipt settled`);
+    assert.equal(done.settled, true);
+    assert.equal(done.outcome, "saved");
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing`);
+    assert.equal(interiorChannel(run.artifactId).batches.length, 0, `${late}: batch leaves the queue`);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, opId);
+    assert.equal(run.writes().status, "saved");
+    assert.notEqual(run.writes().status, "saving");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(probe.puts.length, 1);
+    const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 2, `${late}: next edit sent`);
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, `${late}: next edit uses the saved base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+    const nextEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 6, htmlDigest: nextEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(next, `${late}: next edit settled`)).outcome, "saved");
+    assert.equal(events.length, 2);
+    cleanupWrites(run);
+  }
+});
+
+test("a late answer after another version is adopted keeps the new base and ignores success or failure", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const opId = String(probe.puts[0]?.call.body?.opId);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    await resultOf(result, `${late}: receipt settled`);
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    const otherHtml = edited.html.replace("width: 10px", "width: 30px");
+    const otherDigest = sceneArtboardDigest(otherHtml);
+    const otherFrame = { ...run.frame, html: otherHtml } as SceneFrame;
+    run.state.scene = { ...run.state.scene, frames: [otherFrame] };
+    run.state.seq = 6;
+    run.update({ frame: otherFrame, frameOf: (id: string) => (id === run.frameId ? otherFrame : null) });
+    const otherPick = pickBodyOf({ frameId: run.frameId, html: otherHtml });
+    run.writes().bindPick(run.frameId, otherPick.htmlSha256, otherPick.html);
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing`);
+    assert.equal(interiorChannel(run.artifactId).written.has(run.frameId), false);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, opId);
+    assert.equal(run.writes().status, "saved");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(probe.puts.length, 1);
+    const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 2, `${late}: next edit sent`);
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, otherDigest, `${late}: next edit uses the new base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 6);
+    const nextEdited = applyTo(otherHtml, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 7, htmlDigest: nextEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(next, `${late}: next edit settled`)).outcome, "saved");
+    cleanupWrites(run);
+  }
+});
+
+test("a late answer for a settled write lets the queued batch go on and the status leave saving", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: first held write sent`);
+    const firstOpId = String(probe.puts[0]?.call.body?.opId);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    assert.equal((await resultOf(first, `${late}: first receipt settled`)).outcome, "saved");
+    const second = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => interiorChannel(run.artifactId).batches.length === 1, `${late}: second batch queued`);
+    assert.equal(probe.puts.length, 1);
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => probe.puts.length === 2, `${late}: queued batch sent`);
+    assert.equal(run.writes().status, "saving");
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, `${late}: queued batch uses the saved base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+    assert.equal(events.length, 1);
+    const secondOpId = String(probe.puts[1]?.call.body?.opId);
+    const secondEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 6, htmlDigest: secondEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(second, `${late}: second settled`)).outcome, "saved");
+    assert.equal(events.length, 2);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, firstOpId);
+    assert.equal(events[1]?.result, "saved");
+    assert.equal(events[1]?.opId, secondOpId);
+    assert.equal(run.writes().status, "saved");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(run.writes().notice, null);
+    assert.equal(writtenDigestOf(run.artifactId, run.frameId), secondEdited.digest);
+    assert.equal(probe.puts.length, 2);
+    cleanupWrites(run);
+  }
+});
+
+test("a late success for a settled write keeps a second failed batch and its notice", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = writes.enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "first held write sent");
+  const firstResolve = writes.resolvePending();
+  await waitFor(() => probe.states.length === 1, "first receipt asked");
+  const secondResolve = writes.resolvePending();
+  await waitFor(() => probe.states.length === 2, "second receipt asked");
+  probe.states[0]?.reply.resolve(
+    json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+  );
+  assert.equal(await firstResolve, "settled");
+  assert.equal((await resultOf(first, "first receipt settled")).outcome, "saved");
+  await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, "exact stored");
+  writes.enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board", { baseDigest: edited.digest });
+  await waitFor(() => interiorChannel(run.artifactId).batches.length === 1, "second batch built");
+  const secondOpId = interiorChannel(run.artifactId).batches[0]?.opId ?? "";
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => probe.puts.length === 2, "second batch sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest);
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+  probe.puts[1]?.reply.reject(new Error("network"));
+  await waitFor(() => probe.states.length === 3, "failed second batch asks state");
+  probe.states[2]?.reply.resolve(new Response("unavailable", { status: 503 }));
+  await waitFor(
+    () =>
+      run.writes().failedEdit === secondOpId && run.writes().status === "error" && run.writes().code === "unconfirmed",
+    "second batch failure kept",
+  );
+  assert.match(run.writes().notice ?? "", /not confirmed/);
+  const before = writesStateOf(run);
+  const eventsBefore = events.length;
+  probe.states[1]?.reply.resolve(
+    json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+  );
+  assert.equal(await secondResolve, "settled");
+  await flush();
+  assert.deepEqual(writesStateOf(run), before, "late success changes nothing");
+  assert.equal(events.length, eventsBefore);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(run.writes().failedEdit, secondOpId);
+  assert.equal(run.writes().status, "error");
+  assert.equal(run.writes().code, "unconfirmed");
+  assert.match(run.writes().notice ?? "", /not confirmed/);
+  assert.equal(interiorChannel(run.artifactId).failed?.opId, secondOpId);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  cleanupWrites(run);
+});
+
+test("an outcome for a settled write after reset changes nothing in the new version", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    assert.equal((await resultOf(result, `${late}: receipt settled`)).outcome, "saved");
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    run.writes().reset();
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing after reset`);
+    assert.equal(interiorChannel(run.artifactId).written.has(run.frameId), false);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(run.writes().status, "idle");
+    assert.equal(run.writes().code, null);
+    assert.equal(run.writes().notice, null);
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(interiorChannel(run.artifactId).batches.length, 0);
+    assert.equal(probe.puts.length, 1);
+    cleanupWrites(run);
+  }
 });
