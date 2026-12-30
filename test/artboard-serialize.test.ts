@@ -5,9 +5,11 @@ import { test } from "node:test";
 import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge } from "./helpers/interior-dom.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
+import { sha256HexOfUtf8 } from "../packages/domain/src/sha256.ts";
 import {
   applyStyleDeclarations,
   artboardAttributeOf,
+  artboardDigestOf,
   artboardElementAt,
   artboardIdentityOf,
   decodeArtboardText,
@@ -18,6 +20,13 @@ import {
 } from "../packages/domain/src/scene/artboard-serialize.ts";
 
 const FIXTURES = new URL("./fixtures/artboard/", import.meta.url);
+
+test("artboard digests use the shared browser-safe sha256 for valid and ill-formed text", () => {
+  const samples = ["", "<p>Hello</p>", "café 😀", "lone high \uD800 and low \uDC00", "pair \uD83D\uDE00"];
+  for (const sample of samples) {
+    assert.equal(artboardDigestOf(sample), sha256HexOfUtf8(sample));
+  }
+});
 
 const fixtureNames = (): string[] =>
   readdirSync(FIXTURES)

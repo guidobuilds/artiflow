@@ -2752,6 +2752,133 @@ test.describe("contextual actions", () => {
     await expect(page.locator("[data-node-id='note-1']")).toBeVisible();
   });
 
+  test("Duplicate duplicates in one press and Delete leaves, and undo brings back", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await openReady(page, "Actions duplicate", propertiesScene());
+    const toolbar = await pickElement(page, "orders", "Orders", 60, 45, "h1");
+    await toolbar.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await expect.poll(async () => (await frameHtml(page, id, "orders")).split("<h1").length - 1).toBe(2);
+    expect(await activeInBarOrStage(page)).toBe(true);
+    await toolbar.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect.poll(async () => (await frameHtml(page, id, "orders")).split("<h1").length - 1).toBe(1);
+    await expect(page.locator(".canvas-stage")).toBeFocused();
+    expect(await activeInBarOrStage(page)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => (await frameHtml(page, id, "orders")).split("<h1").length - 1).toBe(2);
+  });
+
+  test("Delete with a held pick answer saves, undo reverts a later scene edit first, then restores across reloads", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Actions undo integration", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const before = await frameHtml(page, id, "orders");
+    let releasePick = () => {};
+    const pickHeld = new Promise<void>((resolve) => {
+      releasePick = resolve;
+    });
+    let held = false;
+    let hitPick = () => {};
+    const pickHit = new Promise<void>((resolve) => {
+      hitPick = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/frames/orders/pick**`, async (route) => {
+      if (!held) {
+        held = true;
+        hitPick();
+        await pickHeld;
+      }
+      await route.continue().catch(() => {});
+    });
+    await selectFrame(page, "Checkout");
+    await selectFrame(page, "Orders");
+    await pickHit;
+    const at = await elementSpot(page, "orders", 60, 45);
+    await page.mouse.click(at.x, at.y);
+    const toolbar = barToolbar(page, "Actions for <h1>");
+    await expect(toolbar).toBeVisible();
+    await toolbar.getByRole("button", { name: "Delete", exact: true }).click();
+    releasePick();
+    await expect.poll(async () => (await frameHtml(page, id, "orders")).split("<h1").length - 1).toBe(0);
+    const deleted = await frameHtml(page, id, "orders");
+    expect(deleted).not.toContain("Orders title");
+
+    const headingsIn = (target: Page) => target.frameLocator("iframe[title='Artboard Orders']").locator("h1");
+    await expect(headingsIn(page)).toHaveCount(0);
+    const fresh = await page.context().newPage();
+    try {
+      await fresh.goto(`${ORIGIN}/canvas/${id}`);
+      await expect(fresh.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+      expect(await frameHtml(fresh, id, "orders")).toBe(deleted);
+      await expect(headingsIn(fresh)).toHaveCount(0);
+      await fresh.reload();
+      await expect(fresh.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+      expect(await frameHtml(fresh, id, "orders")).toBe(deleted);
+      await expect(headingsIn(fresh)).toHaveCount(0);
+    } finally {
+      await fresh.close();
+    }
+
+    const note = page.locator("[data-node-id='note-1']");
+    await note.click();
+    await propertiesToggle(page).click();
+    const content = propertiesOf(page).getByRole("textbox", { name: "Text content" });
+    await content.fill("A review note changed");
+    await expect
+      .poll(async () => (await sceneOf(page, id)).scene.nodes?.find((entry) => entry.id === "note-1")?.text)
+      .toBe("A review note changed");
+    await page.locator(".canvas-stage").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect
+      .poll(async () => (await sceneOf(page, id)).scene.nodes?.find((entry) => entry.id === "note-1")?.text)
+      .toBe("A review note");
+    expect(await frameHtml(page, id, "orders")).toBe(deleted);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => await frameHtml(page, id, "orders")).toBe(before);
+    await expect.poll(async () => (await frameHtml(page, id, "orders")).split("<h1").length - 1).toBe(1);
+    await expect(headingsIn(page)).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    expect(await frameHtml(page, id, "orders")).toBe(before);
+    await expect(headingsIn(page)).toHaveCount(1);
+  });
+
+  test("after Delete and after Select parent, a click selects the element under the pointer", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openReady(page, "Actions click after", propertiesScene());
+    const toolbar = await pickElement(page, "orders", "Orders", 60, 45, "h1");
+    await toolbar.getByRole("button", { name: "Delete", exact: true }).click();
+    const artboard = page.frameLocator("iframe[title='Artboard Orders']");
+    await expect(artboard.locator("h1")).toHaveCount(0);
+    await expect(barToolbar(page, "Actions for Orders")).toBeVisible();
+    const clickOn = async (selector: string) => {
+      const box = await artboard.locator(selector).first().boundingBox();
+      if (box === null) throw new Error(`${selector} has no box`);
+      await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    };
+    await clickOn("p");
+    await expect(barToolbar(page, "Actions for <p>")).toBeVisible();
+    await clickOn("button");
+    await expect(barToolbar(page, "Actions for <button>")).toBeVisible();
+  });
+
+  test("a click made before Delete finishes keeps its own selection", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openReady(page, "Actions click race", propertiesScene());
+    const toolbar = await pickElement(page, "orders", "Orders", 60, 45, "h1");
+    const text = await page.frameLocator("iframe[title='Artboard Orders']").locator("p").first().boundingBox();
+    if (text === null) throw new Error("the text has no box");
+    await toolbar.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.mouse.click(text.x + 20, text.y + text.height / 2);
+    await expect(page.frameLocator("iframe[title='Artboard Orders']").locator("h1")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(barToolbar(page, "Actions for <button>")).toBeVisible();
+  });
+
   test("Select parent moves the bar and properties to the parent element", async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -2768,6 +2895,8 @@ test.describe("contextual actions", () => {
     await expect(parentToolbar).toBeVisible();
     await parentToolbar.getByRole("button", { name: "Properties", exact: true }).click();
     await expect(propertiesOf(page).getByRole("heading", { level: 2 })).toHaveText("<div>");
+    await page.frameLocator("iframe[title='Artboard Nested']").locator("#copy").click();
+    await expect(barToolbar(page, "Actions for <p>")).toBeVisible();
   });
 
   test("the artboard bar locks, copies its link, downloads PNG and moves between pages", async ({ page }) => {
@@ -3150,6 +3279,25 @@ test.describe("contextual actions", () => {
             };
           }),
         );
+      const rowsFit = async (menu: ReturnType<Page["getByRole"]>) => {
+        await expect(menu).toBeVisible();
+        const rows = await menu
+          .locator("[role^='menuitem']")
+          .evaluateAll((items) =>
+            items.map((item) => ({ name: item.textContent ?? "", height: (item as HTMLElement).offsetHeight })),
+          );
+        expect(rows.length).toBeGreaterThan(0);
+        for (const row of rows) expect(row.height, row.name).toBeGreaterThanOrEqual(44);
+      };
+      const openedRowsFit = async (toolbar: ReturnType<Page["getByRole"]>, name: string) => {
+        const trigger = toolbar.getByRole("button", { name, exact: true });
+        const menu = page.getByRole("menu", { name });
+        await trigger.tap();
+        await rowsFit(menu);
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      };
       await tapSelect("Orders");
       await waitForPick(page, "orders");
       const artboardToolbar = barToolbar(page, "Actions for Orders");
@@ -3160,6 +3308,7 @@ test.describe("contextual actions", () => {
         expect(box.height, box.name).toBeGreaterThanOrEqual(43.9);
       }
       await withinStage(page, selectionBar(page));
+      for (const name of ["Move to page", "Download PNG"]) await openedRowsFit(artboardToolbar, name);
       const at = await elementSpot(page, "orders", 60, 45);
       await page.touchscreen.tap(at.x, at.y);
       const elementToolbar = barToolbar(page, "Actions for <h1>");
@@ -3170,10 +3319,11 @@ test.describe("contextual actions", () => {
         expect(box.height, box.name).toBeGreaterThanOrEqual(43.9);
       }
       await withinStage(page, selectionBar(page));
+      await openedRowsFit(elementToolbar, "Insert");
       await page.locator(".canvas-stage").focus();
       await page.keyboard.press("Enter");
       const textToolbar = barToolbar(page, "Text editing");
-      await expect(textToolbar).toBeVisible();
+      await expect(page.locator("[data-text-bar='editing']")).toBeVisible();
       const done = textToolbar.getByRole("button", { name: "Done", exact: true });
       await expect(done).toBeVisible();
       expect((await done.textContent())?.trim() ?? "").toBe("");
@@ -3190,9 +3340,14 @@ test.describe("contextual actions", () => {
           buttons.map((button) => button.getAttribute("aria-label") ?? "").filter((name) => name !== ""),
         );
       expect(visible).toEqual(["Text style", "Bold", "Italic", "Text colour", "More", "Done"]);
+      await openedRowsFit(textToolbar, "Text style");
       await more.tap();
       const moreMenu = page.getByRole("menu", { name: "More" });
-      await expect(moreMenu).toBeVisible();
+      await rowsFit(moreMenu);
+      const leadingIcons = await moreMenu
+        .locator(":scope > [role^='menuitem']")
+        .evaluateAll((items) => items.map((item) => item.firstElementChild?.tagName.toLowerCase() === "svg"));
+      expect(new Set(leadingIcons).size).toBe(1);
       await expect(moreMenu.getByRole("menuitemcheckbox", { name: "Underline", exact: true })).toBeVisible();
       await expect(moreMenu.getByRole("menuitemcheckbox", { name: "Strikethrough", exact: true })).toBeVisible();
       const linkItem = moreMenu.getByRole("menuitem", { name: "Add link", exact: true });
@@ -3209,7 +3364,7 @@ test.describe("contextual actions", () => {
       await expect(alignment).toBeVisible();
       await alignment.hover();
       const alignmentMenu = page.getByRole("menu", { name: "Alignment" });
-      await expect(alignmentMenu).toBeVisible();
+      await rowsFit(alignmentMenu);
       for (const name of ["Align left", "Align centre", "Align right", "Justify"]) {
         await expect(alignmentMenu.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
       }
@@ -3218,7 +3373,7 @@ test.describe("contextual actions", () => {
       await expect(lists).toBeVisible();
       await lists.hover();
       const listsMenu = page.getByRole("menu", { name: "Lists" });
-      await expect(listsMenu).toBeVisible();
+      await rowsFit(listsMenu);
       for (const name of ["Bulleted list", "Numbered list"]) {
         await expect(listsMenu.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
       }

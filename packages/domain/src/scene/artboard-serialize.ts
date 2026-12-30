@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256HexOfUtf8 } from "../sha256.ts";
 
 export const ARTBOARD_MAX_ATTRIBUTE_VALUE = 8192;
 
@@ -391,7 +391,7 @@ const canonicalText = (raw: string, preformatted: boolean): string => {
   return preformatted ? decoded : decoded.replace(/\s+/g, " ").trim();
 };
 
-const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+const sha256 = (text: string): string => sha256HexOfUtf8(text);
 
 export type ArtboardDigest = (text: string) => string;
 

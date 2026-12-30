@@ -36,6 +36,11 @@ import { INTERIOR_EDIT_TIMEOUT } from "../interior-properties.ts";
 import { createPropertyEdits, type PropertyEdits } from "../property-edits.ts";
 import type { InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { interiorAppearanceRequestIdOf } from "../interior-appearance-panel.ts";
+import {
+  type InteriorEnqueueResult,
+  type InteriorRemovalHandle,
+  type InteriorRemovalRecorder,
+} from "./useInteriorRemovals.ts";
 
 export type InteriorEditTarget = {
   readonly frameId: string;
@@ -61,6 +66,7 @@ type PendingOp = {
   readonly frameId: string | null;
   readonly target: InteriorEditTarget | null;
   readonly timer: ReturnType<typeof setTimeout>;
+  readonly removal?: InteriorRemovalHandle;
 };
 
 type PendingRead = {
@@ -100,6 +106,7 @@ export function useInteriorSession({
   interaction,
   writesSettled,
   onInteriorOp,
+  removals,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
@@ -111,7 +118,9 @@ export function useInteriorSession({
     fallback: readonly ArtboardOp[] | null,
     frameId?: string,
     name?: string,
-  ) => void;
+    options?: { readonly recorded?: boolean },
+  ) => InteriorEnqueueResult | void | null;
+  removals?: InteriorRemovalRecorder;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
@@ -201,11 +210,20 @@ export function useInteriorSession({
     if (next === null) snapshotFrameRef.current = null;
     setInteriorSnapshot(next);
   }, []);
+  const cancelPendingRemovals = useCallback((): void => {
+    for (const [requestId, entry] of pendingOpRef.current) {
+      if (entry.removal === undefined) continue;
+      clearTimeout(entry.timer);
+      pendingOpRef.current.delete(requestId);
+      entry.removal.cancel();
+    }
+  }, []);
   useEffect(() => {
     holdInteriorSnapshot(null);
     setInteriorSnapshotFrame(null);
     setInteriorSnapshotSource(null);
     setInteriorSavedDigest(null);
+    cancelPendingRemovals();
     for (const [requestId, pending] of pendingSnapshotFrameRef.current) {
       if (interiorKey === null || pending.sourceKey !== interiorKey) pendingSnapshotFrameRef.current.delete(requestId);
     }
@@ -213,10 +231,12 @@ export function useInteriorSession({
     setInteriorReadFailure(null);
     setInteriorExport({ pending: false, notice: null, error: null });
     setInteriorEditNotice(null);
-  }, [interiorKey, holdInteriorSnapshot]);
+  }, [interiorKey, holdInteriorSnapshot, cancelPendingRemovals]);
+  useEffect(() => () => cancelPendingRemovals(), [cancelPendingRemovals]);
   const artboardFrame = frame !== null && frameHtmlOf(frame) !== null ? frame : null;
   const interiorEditing = artboardFrame !== null && interiorEditingIn(artboardView, interaction);
   useEffect(() => {
+    cancelPendingRemovals();
     interiorView.current = { frameId: artboardView.frameId, pageId: artboardView.pageId };
     interiorHoverId.current = null;
     interiorHoverAt.current = null;
@@ -230,7 +250,7 @@ export function useInteriorSession({
     setInteriorSelection(null);
     setInteriorHover(null);
     setInteriorText(null);
-  }, [artboardView.frameId, artboardView.pageId]);
+  }, [artboardView.frameId, artboardView.pageId, cancelPendingRemovals]);
   useEffect(() => {
     interiorHoverId.current = null;
     interiorHoverAt.current = null;
@@ -240,9 +260,15 @@ export function useInteriorSession({
     setInteriorText(null);
   }, [interaction]);
   const emit = useCallback(
-    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string, name?: string) => {
-      if (ops.length === 0) return;
-      emitOpRef.current?.(ops, fallback, frameId, name);
+    (
+      ops: readonly ArtboardOp[],
+      fallback: readonly ArtboardOp[] | null = null,
+      frameId?: string,
+      name?: string,
+      options?: { readonly recorded?: boolean },
+    ): InteriorEnqueueResult | void | null => {
+      if (ops.length === 0) return null;
+      return emitOpRef.current?.(ops, fallback, frameId, name, options) ?? null;
     },
     [],
   );
@@ -261,7 +287,15 @@ export function useInteriorSession({
   }, []);
   const settle = useCallback(
     (entry: PendingOp | null) => {
-      if (entry !== null) emit(entry.ops, null, entry.frameId ?? undefined, entry.target?.name);
+      if (entry === null) return;
+      const queued = emit(
+        entry.ops,
+        null,
+        entry.frameId ?? undefined,
+        entry.target?.name,
+        entry.removal === undefined ? undefined : { recorded: true },
+      );
+      entry.removal?.queued(queued);
     },
     [emit],
   );
@@ -301,7 +335,10 @@ export function useInteriorSession({
   const forgetInteriorEdits = useCallback(() => {
     propertyEdits.discard();
     queuedPatchesRef.current = [];
-    for (const [requestId, entry] of pendingOpRef.current) if (entry.target !== null) take(requestId);
+    for (const [requestId, entry] of pendingOpRef.current) {
+      if (entry.target !== null) take(requestId);
+      else if (entry.removal !== undefined) take(requestId)?.removal?.cancel();
+    }
     interiorPatchPendingRef.current = null;
     setInteriorPatchPending(null);
   }, [propertyEdits, take]);
@@ -363,11 +400,17 @@ export function useInteriorSession({
     settledBefore.current = writesSettled;
   }, [writesSettled, requestInteriorSnapshot]);
   const track = useCallback(
-    (requestId: string, ops: readonly ArtboardOp[], target: InteriorEditTarget | null = null) => {
+    (
+      requestId: string,
+      ops: readonly ArtboardOp[],
+      target: InteriorEditTarget | null = null,
+      removal?: InteriorRemovalHandle,
+    ) => {
       const frameId = target?.frameId ?? interiorView.current.frameId;
       const timer = setTimeout(() => {
         if (!pendingOpRef.current.has(requestId)) return;
         pendingOpRef.current.delete(requestId);
+        removal?.cancel();
         if (interiorPatchPendingRef.current === requestId) {
           interiorPatchPendingRef.current = null;
           setInteriorPatchPending(null);
@@ -384,7 +427,13 @@ export function useInteriorSession({
         }
         requestInteriorSnapshot();
       }, INTERIOR_BRIDGE_TIMEOUT_MS);
-      pendingOpRef.current.set(requestId, { ops, frameId, target, timer });
+      pendingOpRef.current.set(requestId, {
+        ops,
+        frameId,
+        target,
+        timer,
+        ...(removal === undefined ? {} : { removal }),
+      });
     },
     [noteOnSelection, requestInteriorSnapshot],
   );
@@ -657,7 +706,7 @@ export function useInteriorSession({
         interiorInsertNodeRef.current = null;
         const selection = interiorInsertedSelectionOf({ snapshot: reply.snapshot, nodeId: insertedNodeId, view });
         if (selection !== null) {
-          setInteriorSelection(selection);
+          setInteriorSelection(interiorHitSelectsArtboard(selection.hit) ? null : selection);
         }
         return;
       }
@@ -691,6 +740,7 @@ export function useInteriorSession({
       }
       if (reply.kind === "error") {
         const failed = take(reply.requestId);
+        failed?.removal?.cancel();
         const unread = pendingSnapshotFrameRef.current.get(reply.requestId);
         if (unread !== undefined) {
           pendingSnapshotFrameRef.current.delete(reply.requestId);
@@ -755,6 +805,7 @@ export function useInteriorSession({
       if (kind !== "select") return;
       if (reply.requestId !== interiorSelectHit.current) return;
       interiorSelectHit.current = null;
+      interiorInsertNodeRef.current = null;
       const hit = interiorHitSelectsArtboard(reply.hit) ? null : reply.hit;
       if (hit === null || hit.id !== interiorSelectionRef.current?.hit.id) propertyEdits.flush();
       setInteriorSelection(hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit });
@@ -824,8 +875,17 @@ export function useInteriorSession({
       propertyEdits.discard();
       queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => !here(entry.target));
       for (const [requestId, entry] of pendingOpRef.current) {
-        if (!here(entry.target)) continue;
-        take(requestId);
+        const removing =
+          entry.removal !== undefined &&
+          entry.frameId === frameId &&
+          entry.ops[0]?.kind === "remove" &&
+          entry.ops[0].nodeId === nodeId;
+        if (!here(entry.target) && !removing) continue;
+        const taken = take(requestId);
+        if (removing) {
+          taken?.removal?.cancel();
+          continue;
+        }
         if (interiorPatchPendingRef.current !== requestId) continue;
         interiorPatchPendingRef.current = null;
         setInteriorPatchPending(null);
@@ -870,6 +930,7 @@ export function useInteriorSession({
     interiorReading,
     forgetInteriorEdits,
     forgetInteriorElement,
+    removals,
     holdsInteriorEdits,
     propertyEdits,
     beforeInteriorStructure,

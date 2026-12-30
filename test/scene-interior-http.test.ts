@@ -539,6 +539,106 @@ test("a locked artboard refuses the interior edit and writes nothing", async () 
   );
 });
 
+test("a single remove answers with the removed source and restore puts it back byte-identically", async () => {
+  const target = world();
+  const remove = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "remove-source-1",
+  });
+  assert.equal(remove.status, 200);
+  const removed = await json(remove);
+  assert.deepEqual(removed.removed, {
+    parentId: "0/1/0",
+    index: 0,
+    offset: 0,
+    html: '<p class="lead">Text</p>',
+  });
+  const afterRemove = target.draftHtml();
+  assert.equal(afterRemove, HTML.replace('<p class="lead">Text</p>', ""));
+  const restore = await write(target, {
+    ops: [{ kind: "restore", ...(removed.removed as Record<string, unknown>) }],
+    htmlDigest: String(removed.htmlDigest),
+    expectedSeq: 1,
+  });
+  assert.equal(restore.status, 200);
+  const restored = await json(restore);
+  assert.equal(target.draftHtml(), HTML, "the artboard is byte-identical to before the removal");
+  assert.equal(restored.htmlDigest, sceneArtboardDigest(HTML));
+  assert.equal("removed" in restored, false, "restore answers no removed location");
+
+  const replayTarget = world();
+  const first = await write(replayTarget, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(replayTarget),
+    expectedSeq: 0,
+    opId: "remove-replay-1",
+  });
+  assert.equal(first.status, 200);
+  assert.ok("removed" in (await json(first)));
+  const replay = await write(replayTarget, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(replayTarget),
+    expectedSeq: 1,
+    opId: "remove-replay-1",
+  });
+  assert.equal(replay.status, 200);
+  const replayed = await json(replay);
+  assert.equal(replayed.applied, 0);
+  assert.equal("removed" in replayed, false, "a replayed operation has no removed");
+});
+
+test("restore goes through the editor, current-version, sequence and digest checks", async () => {
+  const restoreOp = { kind: "restore", parentId: "0/1/0", index: 0, offset: 0, html: '<p class="lead">Text</p>' };
+  for (const access of ["reader", "commenter"]) {
+    const target = world();
+    const removed = await write(target, {
+      ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+      htmlDigest: base(target),
+      expectedSeq: 0,
+    });
+    assert.equal(removed.status, 200);
+    const afterRemove = target.draftHtml();
+    target.artifact.access = access;
+    const refused = await write(target, {
+      ops: [restoreOp],
+      htmlDigest: String((await json(removed)).htmlDigest),
+      expectedSeq: 1,
+    });
+    assert.equal(refused.status, 403, access);
+    assert.deepEqual(await json(refused), { error: "forbidden" });
+    assert.equal(target.draftHtml(), afterRemove, `${access} writes nothing`);
+    assert.equal(target.drafts.get(DESIGN_ID)?.seq, 1);
+  }
+
+  const target = world();
+  const remove = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(remove.status, 200);
+  const removed = await json(remove);
+  const afterRemove = target.draftHtml();
+  const staleDigest = await write(target, {
+    ops: [restoreOp],
+    htmlDigest: "0".repeat(64),
+    expectedSeq: 1,
+  });
+  assert.equal(staleDigest.status, 409);
+  assert.equal((await json(staleDigest)).error, "stale_artboard");
+  const staleSequence = await write(target, {
+    ops: [restoreOp],
+    htmlDigest: String(removed.htmlDigest),
+    expectedSeq: 0,
+  });
+  assert.equal(staleSequence.status, 409);
+  assert.equal((await json(staleSequence)).error, "concurrent_edit");
+  assert.equal(target.draftHtml(), afterRemove);
+  assert.equal(target.operations.filter((entry) => entry.result === "applied").length, 1);
+});
+
 const EDIT_OPS = [
   { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#101010" }] },
 ];

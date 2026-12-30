@@ -229,7 +229,7 @@ export function SelectionBar({
           : downloadItems(disabled);
     const label = LABEL[action.id];
     return (
-      <DropdownMenu key={action.id} label={label} side={menuSide} trigger={trigger}>
+      <DropdownMenu key={action.id} label={label} side={menuSide} touch={overflow.narrow} trigger={trigger}>
         {children}
       </DropdownMenu>
     );
@@ -301,6 +301,7 @@ export function SelectionBar({
           key="more"
           label="More"
           side={menuSide}
+          touch={overflow.narrow}
           trigger={
             <ToolbarButton
               label="More"

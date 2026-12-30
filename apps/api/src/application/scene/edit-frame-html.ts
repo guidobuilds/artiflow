@@ -1,5 +1,7 @@
 import type { PublishState } from "@artiflow/contracts/document";
 import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
+import { artboardRemovedElementOf } from "@artiflow/domain/artboard-ops";
+import type { ArtboardRestore } from "@artiflow/domain/artboard-edits";
 import { htmlIsComplete, SCENE_MAX_ARTBOARD_HTML_BYTES } from "@artiflow/domain/scene";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 
@@ -17,6 +19,7 @@ export type FrameHtmlWrite = {
   readonly publishedSeq: number;
   readonly publish: PublishState;
   readonly publishFailure: string | null;
+  readonly removed?: ArtboardRestore;
 };
 
 export type EditFrameHtmlInput = {
@@ -138,6 +141,11 @@ export async function editFrameHtml(
         publishFailure: null,
       },
     };
+  const onlyOp = input.ops.length === 1 ? input.ops[0] : null;
+  const removedElement =
+    onlyOp !== null && typeof onlyOp === "object" && onlyOp !== null && (onlyOp as { kind?: unknown }).kind === "remove"
+      ? artboardRemovedElementOf(artboard.html, onlyOp as { kind: "remove"; nodeId: string })
+      : null;
   const applied = await applyOperationsAndFreeze({
     store,
     artifactStore,
@@ -191,6 +199,7 @@ export async function editFrameHtml(
       publishedSeq: applied.value.publishedSeq,
       publish: applied.value.publish,
       publishFailure: applied.value.publishFailure,
+      ...(!replayed && removedElement !== null ? { removed: removedElement } : {}),
     },
   };
 }

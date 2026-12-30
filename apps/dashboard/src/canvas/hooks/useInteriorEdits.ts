@@ -21,6 +21,7 @@ import {
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
 import { interiorPropertiesNodeOf } from "../interior-properties.ts";
+import type { InteriorRemovalHandle } from "./useInteriorRemovals.ts";
 
 export function useInteriorEdits({
   placementOf,
@@ -49,6 +50,7 @@ export function useInteriorEdits({
     interiorStructureRef,
     setInteriorSelection,
     interiorText,
+    removals,
   } = interior;
   const interiorHoverBox = interiorHover !== null && interiorHover.frameId === artboardFrame?.id ? interiorHover : null;
   const interiorSelectedBox =
@@ -105,13 +107,27 @@ export function useInteriorEdits({
     const view = interiorView.current;
     if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
+    let removal: ReturnType<NonNullable<typeof removals>["reserve"]> | null = null;
+    let removalHandle: InteriorRemovalHandle | undefined;
+    if (op === "remove" && removals?.enabled) {
+      const recorder = removals;
+      if (!recorder.canEdit(interiorSelectedBox.frameId)) return;
+      removal = recorder.reserve(interiorSelectedBox.frameId, interiorSelectedBox.hit.id);
+      if (removal.status !== "reserved") return;
+      removalHandle = removal.handle;
+    }
     beforeInteriorStructure(op);
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
-    interior.track(requestId, [{ kind: op, nodeId: interiorSelectedBox.hit.id }]);
-    channel.structure(requestId, op, interiorSelectedBox.hit.id);
+    interior.track(requestId, [{ kind: op, nodeId: interiorSelectedBox.hit.id }], null, removalHandle);
+    try {
+      channel.structure(requestId, op, interiorSelectedBox.hit.id);
+    } catch (error) {
+      removalHandle?.cancel();
+      throw error;
+    }
   };
   interiorStructureRef.current = applyInteriorStructure;
   const interiorParent =

@@ -2303,10 +2303,11 @@ root.render(createElement(App));
 `;
 
 const MENU_HARNESS_SOURCE = String.raw`
-import { createElement, useState } from "react";
+import { createElement, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "/src/styles/tokens.css";
 import "/src/styles/globals.css";
+import { SelectionBar } from "/src/canvas/stage/SelectionBar.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
 import { DropdownMenu, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from "/src/components/ui/dropdown-menu.tsx";
 function App() {
@@ -2345,8 +2346,36 @@ function App() {
     ),
   );
 }
+const barCalls = [];
+const barAction = (id, group, pressed) => ({ id, group, control: { kind: "enabled" }, ...(pressed === undefined ? {} : { pressed }) });
+const barActions = [barAction("edit-text", 0), barAction("insert", 0), barAction("duplicate", 1), barAction("delete", 1), barAction("properties", 2, false)];
+const barHandlers = Object.fromEntries(
+  ["onEditText", "onInsert", "onStructure", "onSelectParent", "onToggleProperties", "onBringToFront", "onSendToBack", "onDelete", "onFocusStage"].map(
+    (name) => [name, () => barCalls.push(name)],
+  ),
+);
+function BarApp() {
+  const stage = useRef(null);
+  const [name, setName] = useState("Heading");
+  globalThis.__barApi = { setName, calls: () => barCalls.slice() };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      "div",
+      { ref: stage, tabIndex: -1, style: { position: "relative", width: 900, height: 600 } },
+      createElement(SelectionBar, {
+        model: { kind: "element", name, count: null, actions: barActions },
+        stage,
+        selection: { x: 200, y: 200, w: 300, h: 100 },
+        commands: null,
+        handlers: barHandlers,
+      }),
+    ),
+  );
+}
 const root = createRoot(document.getElementById("root"));
-root.render(createElement(App));
+root.render(createElement(new URL(location.href).searchParams.has("bar") ? BarApp : App));
 `;
 
 const STAGE_HARNESS_SOURCE = String.raw`
@@ -5178,3 +5207,61 @@ testBrowser("two submenus in one menu open one at a time", async () => {
     assert.equal(picked, "two");
   });
 });
+
+test(
+  "a late name changes the bar label and keeps the focused button, its actions and its handlers quiet",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    const shared = await harnessOf();
+    const address = shared.server.httpServer?.address();
+    if (address === null || address === undefined || typeof address === "string")
+      throw new Error("the harness server has no port");
+    const page = await shared.browser.newPage();
+    type Bar = {
+      readonly getAttribute: (name: string) => string | null;
+      readonly querySelector: (selector: string) => Bar | null;
+      readonly querySelectorAll: (selector: string) => Iterable<Bar>;
+      readonly focus: () => void;
+    };
+    type Host = {
+      readonly document: { readonly activeElement: unknown; readonly querySelector: (selector: string) => Bar | null };
+      readonly __barApi: { readonly setName: (name: string) => void; readonly calls: () => string[] };
+      __held?: unknown;
+    };
+    const read = () =>
+      page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const toolbar = host.document.querySelector("[data-selection-bar] [role='toolbar']");
+        return {
+          label: toolbar?.getAttribute("aria-label") ?? null,
+          actions: [...(toolbar?.querySelectorAll("[data-selection-action]") ?? [])].map((button) =>
+            button.getAttribute("data-selection-action"),
+          ),
+          focused: host.__held !== undefined && host.document.activeElement === host.__held,
+          calls: host.__barApi.calls(),
+        };
+      });
+    try {
+      await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__?bar=1`);
+      await page.getByRole("toolbar", { name: "Actions for Heading", exact: true }).waitFor({ timeout: 90_000 });
+      await page.evaluate(() => {
+        const host = globalThis as unknown as Host;
+        const button = host.document.querySelector("[data-selection-bar] [data-selection-action='duplicate']");
+        button?.focus();
+        host.__held = button;
+      });
+      const before = await read();
+      assert.equal(before.focused, true);
+      assert.deepEqual(before.actions, ["edit-text", "insert", "duplicate", "delete", "properties"]);
+      const next = "Heading “Ride the ridge”";
+      await page.evaluate((name: string) => (globalThis as unknown as Host).__barApi.setName(name), next);
+      const after = await until(read, (state) => state.label !== before.label, "the late name reaches the bar");
+      assert.equal(after.label, `Actions for ${next}`);
+      assert.equal(after.focused, true, "the same button node stays mounted and focused");
+      assert.deepEqual(after.actions, before.actions);
+      assert.deepEqual(after.calls, []);
+    } finally {
+      await page.close();
+    }
+  },
+);

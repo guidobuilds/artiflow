@@ -16,6 +16,12 @@ import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useCanvasShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
 import { useInteriorEdits } from "./hooks/useInteriorEdits.ts";
+import {
+  useInteriorRemovals,
+  type InteriorBatchSettled,
+  type InteriorEnqueue,
+  type InteriorRemovalRecorder,
+} from "./hooks/useInteriorRemovals.ts";
 import { useInteriorSession } from "./hooks/useInteriorSession.ts";
 import { useInteriorWrites } from "./hooks/useInteriorWrites.ts";
 import { useSceneActions } from "./hooks/useSceneActions.ts";
@@ -88,20 +94,27 @@ export function EditingCanvas({
   const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
+  const removalsRef = useRef<InteriorRemovalRecorder | null>(null);
   const writes = useInteriorWrites({
     artifactId: initial.artifactId,
     frame,
     session,
-    frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+    frameOf: (frameId: string) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+    onBatchSettled: (event: InteriorBatchSettled) => removalsRef.current?.onBatchSettled(event),
+  } as Parameters<typeof useInteriorWrites>[0]);
+  const removals = useInteriorRemovals({
+    enqueue: writes.enqueue,
   });
+  removalsRef.current = removals;
   const { bindPick, bindRun, bound } = writes;
   const removalDraft = useRef<SceneDraft | null>(null);
   const removedElement = useRef<string | null>(null);
   const [editLost, setEditLost] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
-  const enqueueEdit = (...edit: Parameters<typeof writes.enqueue>) => {
+  const enqueueEdit: InteriorEnqueue = (...edit) => {
     setEditLost(false);
-    writes.enqueue(...edit);
+    const enqueue: InteriorEnqueue = writes.enqueue;
+    return enqueue(...edit);
   };
   const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
   const pick = useQuery({
@@ -125,6 +138,7 @@ export function EditingCanvas({
     interaction: canvas.interaction,
     writesSettled,
     onInteriorOp: enqueueEdit,
+    removals,
   });
   const stageBusy = useStageBusy(stage);
   const beforeArrival = useRef<() => void>(() => {});

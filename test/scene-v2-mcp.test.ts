@@ -446,6 +446,20 @@ test("the apply schema takes an element edit whole and leaves its payload for th
     ops: [{ op: "edit_artboard", frameId: "a", htmlDigest: "abc", ops: [{ kind: "remove", nodeId: "0/0/0" }] }],
   });
   assert.equal(badDigest.success, false);
+  const restore = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "edit-restore",
+    ops: [
+      {
+        op: "edit_artboard",
+        frameId: "a",
+        htmlDigest: sceneArtboardDigest(HTML),
+        ops: [{ kind: "restore", parentId: "0/0", index: 0, offset: 0, html: "<h1>Café</h1>" }],
+      },
+    ],
+  });
+  assert.equal(restore.success, false, "agents cannot send restore");
 });
 
 test("an element read without a frame is refused instead of silently ignored", async () => {

@@ -40,7 +40,9 @@ reads **Saved and published**, everyone with access sees your version. If it rea
 your change is still there: choose **Try again**.
 
 The tool bar at the bottom also has **Undo**, **Redo**, **Artboard**, **Note**, **Pencil**, **Text**,
-**Rectangle** and **Add comment**. See [Keyboard shortcuts](/docs/use/shortcuts/).
+**Rectangle** and **Add comment**. **Undo** brings back a deleted element; it does not undo inserting,
+duplicating or moving an element. If the screen changed in a way that makes it unsafe, Undo says so and
+changes nothing. See [Keyboard shortcuts](/docs/use/shortcuts/).
 
 ## Try a screen
 

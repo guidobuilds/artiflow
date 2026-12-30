@@ -321,7 +321,7 @@ export function InteriorTextToolbar({
       }
       if (id === "link") {
         return (
-          <DropdownMenuItem key={id} icon="link" onSelect={openLinkFromMore}>
+          <DropdownMenuItem key={id} onSelect={openLinkFromMore}>
             {linkLabel}
           </DropdownMenuItem>
         );
@@ -393,6 +393,7 @@ export function InteriorTextToolbar({
           key="more"
           label="More"
           side={menuSide}
+          touch={narrow}
           trigger={
             <ToolbarButton
               ref={moreButtonRef}
@@ -417,6 +418,7 @@ export function InteriorTextToolbar({
           key="style"
           label="Text style"
           side={menuSide}
+          touch={narrow}
           trigger={
             <ToolbarButton
               data-text-action="style"
@@ -522,6 +524,7 @@ export function InteriorTextToolbar({
           key="alignment"
           label="Alignment"
           side={menuSide}
+          touch={narrow}
           trigger={
             <ToolbarButton
               data-text-action="alignment"
@@ -550,6 +553,7 @@ export function InteriorTextToolbar({
           key="lists"
           label="Lists"
           side={menuSide}
+          touch={narrow}
           trigger={
             <ToolbarButton
               data-text-action="lists"
