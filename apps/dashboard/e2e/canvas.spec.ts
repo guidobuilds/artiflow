@@ -3276,6 +3276,50 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("B adds a note, A edits another artboard before the read, then deletes another note and B's note stays on the server", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties gap note", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const current = await sceneOf(page, id);
+    const scenes = await holdSceneReads(page, id);
+    try {
+      scenes.hold();
+      await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+      const withNote = {
+        ...current.scene,
+        nodes: [...current.scene.nodes, noteOf("note-2", "B added note", 280, 520)],
+      };
+      const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+        headers: { origin: ORIGIN },
+        data: { scene: withNote, expectedSeq: current.seq, requestId: randomUUID() },
+      });
+      expect(saved.ok()).toBe(true);
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      const panel = await ensureProperties(page);
+      const width = panel.getByRole("textbox", { name: "W", exact: true });
+      await width.fill("499");
+      await width.press("Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?499px/);
+      await page.locator("[data-node-id='note-1']").click();
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Delete");
+      await expect(page.locator("[data-node-id='note-1']")).toHaveCount(0);
+      scenes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      const stored = await sceneOf(page, id);
+      expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
+      expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+      expect(await artboardHtmlOf(page, id, "checkout")).toMatch(/<p [^>]*width: ?499px/);
+    } finally {
+      scenes.release();
+      await scenes.unroute();
+    }
+  });
+
   test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({
     page,
     browser,

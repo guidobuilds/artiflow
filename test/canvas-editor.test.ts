@@ -1161,6 +1161,7 @@ test("a save sends the sequence it read and adopts the sequence the save reports
     await flush();
     assert.deepEqual(calls, [[moved, 4]], "the save carries the sequence that was read and the whole scene");
     assert.equal(session.state.seq, 5, "the save response advances the remembered sequence");
+    assert.equal(session.state.seenSeq, 5, "the save response marks the next version as seen");
     assert.equal(session.state.status, "saved");
     assert.equal(session.state.dirty, false);
 
@@ -1203,7 +1204,7 @@ test("an interior artboard write adopts its sequence so the next scene save does
   }
 });
 
-test("an interior write with a gap does not advance the scene sequence", async () => {
+test("an interior write advances the write base over a gap and marks only the next version as seen", async () => {
   const session = new SceneAutosave(
     draft(),
     async (_next, _expectedSeq) => ({ ok: true, value: saved }),
@@ -1211,13 +1212,66 @@ test("an interior write with a gap does not advance the scene sequence", async (
     () => {},
   );
   try {
+    assert.equal(session.state.seenSeq, 4, "the seen version starts at the document");
+    session.adoptSeq(5);
+    assert.equal(session.state.seq, 5, "the next own write moves the write base");
+    assert.equal(session.state.seenSeq, 5, "a next own write is seen");
+    session.adoptSeq(7);
+    assert.equal(session.state.seq, 7, "an own write over a gap moves the write base");
+    assert.equal(session.state.seenSeq, 5, "a write over a gap is not a seen whole version");
     session.adoptSeq(6);
-    assert.equal(session.state.seq, 4, "a sequence with a gap is not adopted");
-    session.adoptSeq(5);
-    assert.equal(session.state.seq, 5, "the next sequence still advances");
-    session.adoptSeq(5);
     session.adoptSeq(3);
-    assert.equal(session.state.seq, 5, "an older or equal sequence does not move the sequence");
+    assert.equal(session.state.seq, 7, "an older or equal sequence does not move the write base");
+    assert.equal(session.state.seenSeq, 5, "an older or equal sequence does not move the seen version");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a scene save after a gap moves the write base and keeps the version unseen", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new SceneAutosave(
+    draft(),
+    async (next, expectedSeq) => {
+      calls.push([next, expectedSeq]);
+      return { ok: true, value: { ...saved, seq: expectedSeq + 1 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.adoptSeq(6);
+    assert.equal(session.state.seq, 6);
+    assert.equal(session.state.seenSeq, 4);
+    const moved = moveNode(scene(), "rect-1", 5, 0);
+    session.change(moved);
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [[moved, 6]], "the scene save uses the write base");
+    assert.equal(session.state.seq, 7, "the confirmed save moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a save over a gap does not mark the unseen versions as seen");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("replace and absorb set the seen version to the document they take", () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    const replaced = { ...draft(), seq: 9, scene: moveNode(scene(), "rect-1", 7, 0) };
+    session.replace(replaced);
+    assert.equal(session.state.seq, 9);
+    assert.equal(session.state.seenSeq, 9);
+    const absorbed = { ...draft(), seq: 12, scene: moveNode(scene(), "rect-1", 8, 0) };
+    assert.equal(session.absorb(absorbed, absorbed.scene), true);
+    assert.equal(session.state.seq, 12);
+    assert.equal(session.state.seenSeq, 12);
   } finally {
     session.dispose();
   }

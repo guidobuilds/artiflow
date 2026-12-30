@@ -95,6 +95,82 @@ test("the same base resumes, a newer remote head is adopted only with both chann
   }
 });
 
+test("a read in the gap between the seen and written versions adopts when clean and resumes while work is pending", () => {
+  const writer = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved() }),
+    () => {},
+    () => {},
+  );
+  try {
+    writer.adoptSeq(6);
+    assert.equal(writer.state.seq, 6);
+    assert.equal(writer.state.seenSeq, 4);
+    const gap: SceneRefetchAnswer = { kind: "scene", draft: { ...draft(), seq: 5, revisionId: "r5" } };
+    assert.deepEqual(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: false, answer: gap }),
+      { kind: "adopt", draft: gap.draft },
+      "a clean canvas adopts the server version in the gap",
+    );
+    assert.deepEqual(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: true, answer: gap }),
+      { kind: "resume" },
+      "a queued interior write keeps saving in the gap",
+    );
+    writer.change(moveNode(scene(), "rect-1", 12, 0));
+    assert.deepEqual(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: false, answer: gap }),
+      { kind: "resume" },
+      "a dirty scene keeps saving in the gap",
+    );
+  } finally {
+    writer.dispose();
+  }
+});
+
+test("the three draft ranges follow the seen version and keep the newer-head behavior", () => {
+  const writer = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved() }),
+    () => {},
+    () => {},
+  );
+  try {
+    const seen: SceneRefetchAnswer = { kind: "scene", draft: { ...draft(), seq: 4 } };
+    assert.deepEqual(
+      reconnectDecisionOf({
+        scene: writer.state,
+        interiorPending: true,
+        answer: { kind: "scene", draft: { ...draft(), seq: 3 } },
+      }),
+      { kind: "resume" },
+      "a draft at or below the seen version brings nothing new",
+    );
+    assert.deepEqual(reconnectDecisionOf({ scene: writer.state, interiorPending: false, answer: seen }), {
+      kind: "resume",
+    });
+    const ahead: SceneRefetchAnswer = { kind: "scene", draft: { ...draft(), seq: 7 } };
+    assert.deepEqual(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: false, answer: ahead }),
+      { kind: "adopt", draft: ahead.draft },
+      "a draft beyond the write base adopts when the canvas is clean",
+    );
+    assert.equal(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: true, answer: ahead }).kind,
+      "decide",
+      "a draft beyond the write base pauses when an interior write is pending",
+    );
+    writer.change(moveNode(scene(), "rect-1", 12, 0));
+    assert.equal(
+      reconnectDecisionOf({ scene: writer.state, interiorPending: false, answer: ahead }).kind,
+      "decide",
+      "a draft beyond the write base pauses when the scene is dirty",
+    );
+  } finally {
+    writer.dispose();
+  }
+});
+
 test("a conflict answer keeps the local scene and pauses instead of taking the remote head", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const writer = keptWriter(async () => failure("concurrent_edit"));

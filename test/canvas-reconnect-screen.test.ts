@@ -117,6 +117,25 @@ test("a newer head another writer produced still decides through the screen coor
   }
 });
 
+test("a gap draft keeps saving through the coordinator while work is pending", async () => {
+  const { writer } = sceneWriter(() => ({ ok: true, value: saved() }));
+  try {
+    writer.adoptSeq(6);
+    writer.change(moveNode(scene(), "rect-1", 12, 0));
+    const decision = await resolveReconnect({
+      channels: {
+        scene: writer,
+        interiorPending: () => true,
+        interiorResolve: async () => "unresolved",
+      },
+      answer: { kind: "scene", draft: { ...draft(), seq: 5 } },
+    });
+    assert.deepEqual(decision, { kind: "resume" });
+  } finally {
+    writer.dispose();
+  }
+});
+
 test("an unanswered artboard write is resolved by its receipt before the decision", async () => {
   const calls: string[] = [];
   const transport: InteriorWriteTransport = {

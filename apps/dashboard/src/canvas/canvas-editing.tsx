@@ -566,7 +566,7 @@ export function EditingCanvas({
   };
   const catchUp = useRef<(document: SceneDraft) => void>(() => {});
   catchUp.current = (document) => {
-    const seq = session.current?.state.seq ?? 0;
+    const seq = session.current?.state.seenSeq ?? 0;
     if (document.seq >= seq && settledForServer()) adoptRemote(document);
   };
   const fetchCatchUp = useRef<() => Promise<void>>(async () => {});
@@ -660,7 +660,7 @@ export function EditingCanvas({
   useEffect(() => () => window.clearTimeout(agentTimer.current), []);
   const absorbAgent = (draft: SceneDraft): boolean => {
     const controller = session.current;
-    if (controller === null || draft.seq <= controller.state.seq || agent.agentIds.size === 0) return false;
+    if (controller === null || draft.seq <= controller.state.seenSeq || agent.agentIds.size === 0) return false;
     const verdict = agentAbsorptionOf({
       saved: controller.savedBase,
       local: controller.state.scene,
@@ -691,7 +691,7 @@ export function EditingCanvas({
     const controller = session.current;
     if (controller === null) return;
     if (next.kind === "scene" && absorbAgent(next.draft)) return;
-    if (next.kind === "scene" && next.draft.seq >= controller.state.seq) {
+    if (next.kind === "scene" && next.draft.seq >= controller.state.seenSeq) {
       const held = new Set(next.draft.scene.frames.map((entry) => entry.id));
       const absent = missingAgentFrames.split(",").filter((id) => id !== "" && !held.has(id));
       if (absent.some((id) => !dismissed.has(id))) setDismissed(new Set([...dismissed, ...absent]));
