@@ -29,6 +29,7 @@ export function useLayerDrag({
     return pending.count - 1 - row;
   };
   const startLayerDrag = (event: ReactPointerEvent<HTMLElement>, id: string) => {
+    layerDragged.current = false;
     if (readOnly || event.button !== 0) return;
     const current = session.current?.state.scene ?? scene;
     const locked = lockedArtboardHolds(current, id);
@@ -40,7 +41,6 @@ export function useLayerDrag({
     const index = rows.findIndex((row) => row.id === id);
     if (index < 0) return;
     event.stopPropagation();
-    layerDragged.current = false;
     layerDrag.current = {
       id,
       pointerId: event.pointerId,

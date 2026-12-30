@@ -213,6 +213,7 @@ test("HTML targets map to one readable word table", () => {
     });
     assert.equal(name.type, word, tag);
     assert.equal(name.title, title, tag);
+    assert.equal(name.label, title, tag);
   }
 });
 
@@ -235,7 +236,12 @@ test("a descendant of svg is a Vector part and its container names the vector", 
     snapshot,
     artboardName: "Home",
   });
-  assert.deepEqual(name, { title: "Vector part", type: "Vector part", container: "Part of Vector graphic" });
+  assert.deepEqual(name, {
+    title: "Vector part",
+    type: "Vector part",
+    container: "Part of Vector graphic",
+    label: "Vector part",
+  });
 });
 
 test("an input is a Text field unless the snapshot really gives its type", () => {
@@ -279,6 +285,7 @@ test("elements with text use the tag word and the text excerpt as the title", ()
     });
     assert.equal(name.type, word, tag);
     assert.equal(name.title, title, tag);
+    assert.equal(name.label, `${word} “${title}”`, tag);
   }
 });
 
@@ -301,6 +308,7 @@ test("a button or link that is a flex box keeps its own word", () => {
     });
     assert.equal(name.type, word);
     assert.equal(name.title, "Go");
+    assert.equal(name.label, `${word} “Go”`);
   }
 });
 
@@ -339,6 +347,7 @@ test("element titles use the excerpt alone and cap it at 40 characters", () => {
     title: "Container",
     type: "Container",
     container: "Home",
+    label: "Container",
   });
 });
 
@@ -349,7 +358,7 @@ test("the internal HTML helper returns the stable kind, name, hidden, word and f
     name: "Ride the ridge",
     hidden: false,
     word: "Heading",
-    text: "Ride the ridge, Heading",
+    text: "Heading “Ride the ridge”",
   });
   const body = snapshotOf(node("0", "html", { children: [node("0/0", "body")] }));
   assert.deepEqual(htmlSelectionNameOf(body, "0/0", "Home"), {
@@ -357,7 +366,7 @@ test("the internal HTML helper returns the stable kind, name, hidden, word and f
     name: "Home",
     hidden: false,
     word: "Artboard",
-    text: "Home, Artboard",
+    text: "Home",
   });
   const hidden = snapshotOf(
     node("0", "html", { children: [node("0/0", "head", { children: [node("0/0/0", "meta")] })] }),
@@ -386,28 +395,62 @@ test("native nodes use readable words and their excerpt or scene name", () => {
     title: "Hero card",
     type: "Rectangle",
     container: "Home",
+    label: "Rectangle “Hero card”",
   });
-  assert.deepEqual(nameOf({ selected: ["rect-1"] }), { title: "Rectangle", type: "Rectangle", container: "Home" });
+  assert.deepEqual(nameOf({ selected: ["rect-1"] }), {
+    title: "Rectangle",
+    type: "Rectangle",
+    container: "Home",
+    label: "Rectangle",
+  });
   assert.deepEqual(nameOf({ selected: ["text-1"] }), {
     title: "Welcome home",
     type: "Text",
     container: "Home",
+    label: "Text “Welcome home”",
   });
-  assert.deepEqual(nameOf({ selected: ["note-1"] }), { title: "Remember", type: "Note", container: "Home" });
-  assert.deepEqual(nameOf({ selected: ["title-1"] }), { title: "Intro", type: "Title", container: "Home" });
+  assert.deepEqual(nameOf({ selected: ["note-1"] }), {
+    title: "Remember",
+    type: "Note",
+    container: "Home",
+    label: "Note “Remember”",
+  });
+  assert.deepEqual(nameOf({ selected: ["title-1"] }), {
+    title: "Intro",
+    type: "Title",
+    container: "Home",
+    label: "Title “Intro”",
+  });
   assert.deepEqual(nameOf({ selected: ["named-image"] }), {
     title: "Cover",
     type: "Image",
     container: "Home",
+    label: "Image “Cover”",
   });
-  assert.deepEqual(nameOf({ selected: ["image-1"] }), { title: "Image", type: "Image", container: "Home" });
+  assert.deepEqual(nameOf({ selected: ["image-1"] }), {
+    title: "Image",
+    type: "Image",
+    container: "Home",
+    label: "Image",
+  });
   assert.deepEqual(nameOf({ selected: ["named-path"] }), {
     title: "Line",
     type: "Stroke",
     container: "Home",
+    label: "Stroke “Line”",
   });
-  assert.deepEqual(nameOf({ selected: ["path-1"] }), { title: "Stroke", type: "Stroke", container: "Home" });
-  assert.deepEqual(nameOf({ selected: ["loose"] }), { title: "Rectangle", type: "Rectangle", container: "Canvas" });
+  assert.deepEqual(nameOf({ selected: ["path-1"] }), {
+    title: "Stroke",
+    type: "Stroke",
+    container: "Home",
+    label: "Stroke",
+  });
+  assert.deepEqual(nameOf({ selected: ["loose"] }), {
+    title: "Rectangle",
+    type: "Rectangle",
+    container: "Canvas",
+    label: "Rectangle",
+  });
 });
 
 test("siblings are never numbered", () => {
@@ -429,6 +472,7 @@ test("several nodes of one type count the objects and share the word", () => {
     assert.equal(name.title, title, title);
     assert.equal(name.type, type, type);
     assert.equal(name.container, "Home");
+    assert.equal(name.label, title, title);
   }
 });
 
@@ -438,6 +482,7 @@ test("several node types count objects and describe the types by count", () => {
     title: "3 objects",
     type: "1 text · 1 rectangle · 1 image",
     container: "Home",
+    label: "3 objects",
   });
   const across = nameOf({ selected: ["rect-1", "other-rect"] });
   assert.equal(across.container, "Several places");
@@ -449,11 +494,13 @@ test("artboards and native frames use their page as the container", () => {
     title: "Home",
     type: "Artboard",
     container: "Page 1",
+    label: "Home",
   });
   assert.deepEqual(nameOf({ artboardSelected: "other", pageName: "Asset library" }), {
     title: "Other",
     type: "Frame",
     container: "Asset library",
+    label: "Other",
   });
 });
 
@@ -512,4 +559,26 @@ test("a vector part container uses the svg's name or word", () => {
   );
   const name = nameOf({ element: elementOf("home", "path", "0/0/0/0"), snapshot, artboardName: "Home" });
   assert.equal(name.container, "Part of Logo");
+});
+
+test("an element without a snapshot or a matching node keeps only its readable word", () => {
+  for (const [tag, word] of [
+    ["button", "Button"],
+    ["h1", "Heading"],
+    ["p", "Paragraph"],
+    ["div", "Container"],
+  ] as const) {
+    const stale = nameOf({
+      element: elementOf("home", tag, "0/9/9"),
+      snapshot: bodyWith(node("0/0/0", "div")),
+      artboardName: "Home",
+    });
+    assert.equal(stale.title, word, tag);
+    assert.equal(stale.label, word, tag);
+    const absent = nameOf({ element: elementOf("home", tag, "0/9/9"), snapshot: null, artboardName: "Home" });
+    assert.equal(absent.title, word, tag);
+    assert.equal(absent.label, word, tag);
+    assert.notEqual(absent.label, "Home", tag);
+    assert.notEqual(absent.label, tag, tag);
+  }
 });

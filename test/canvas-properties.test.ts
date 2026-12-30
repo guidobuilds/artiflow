@@ -96,7 +96,7 @@ test("the target follows what the canvas shows as selected", () => {
   assert.equal(targetOf({ artboardSelected: "later" }).kind, "none", "an artboard remembered from another page");
   assert.equal(targetOf({ artboardSelected: "deleted" }).kind, "none");
   assert.equal(targetOf({ selected: ["label"], artboardSelected: "orders" }).kind, "text");
-  assert.equal(targetOf({ selected: ["label"] }).name, "Hi");
+  assert.equal(targetOf({ selected: ["label"] }).name, "Text “Hi”");
   const shape = targetOf({ selected: ["shape"] });
   assert.deepEqual([shape.kind, shape.name], ["selection", "Rectangle"]);
   const several = targetOf({ selected: ["shape", "label"] });
@@ -104,6 +104,9 @@ test("the target follows what the canvas shows as selected", () => {
   assert.equal(several.name, "2 objects");
   assert.equal(propertiesAnnouncementOf(several), "2 selected");
   assert.equal(propertiesAnnouncementOf(targetOf()), "Nothing selected");
+  assert.deepEqual([orders.title, orders.detail], ["Orders", "Artboard · Page 1"]);
+  const label = targetOf({ selected: ["label"] });
+  assert.deepEqual([label.title, label.detail], ["Hi", "Text · Native"]);
 });
 
 test("selection names come through the one name adapter", () => {
@@ -153,9 +156,27 @@ test("selection names come through the one name adapter", () => {
     artboardName: "Orders",
   });
   assert.equal(named.kind, "element");
-  assert.equal(named.name, "Pay");
+  assert.equal(named.name, "Button “Pay”");
+  assert.deepEqual([named.title, named.detail], ["Pay", "Button · Orders"]);
   const waiting = targetOf({ element: element("orders"), artboardSelected: "orders" });
   assert.equal(waiting.name, "Button");
+  const stale = targetOf({
+    element: {
+      ...element("orders"),
+      hit: { id: "0/9", ancestors: [], tag: "p", box: { x: 0, y: 0, width: 10, height: 10 } },
+    },
+    snapshot: buttonSnapshot,
+    artboardName: "Orders",
+  });
+  assert.equal(stale.name, "Paragraph");
+  const heading = targetOf({
+    element: {
+      ...element("orders"),
+      hit: { id: "0/1", ancestors: [], tag: "h1", box: { x: 0, y: 0, width: 10, height: 10 } },
+    },
+    artboardName: "Orders",
+  });
+  assert.equal(heading.name, "Heading");
 });
 
 test("a failed read never claims that a change was lost", () => {
@@ -170,6 +191,7 @@ test("an element still being read is its own target, never its artboard", () => 
   const reading = targetOf({ element: element("orders"), elementRead: "reading", artboardSelected: "orders" });
   assert.equal(reading.kind === "element" && reading.state, "reading");
   assert.equal(reading.name, "Button");
+  assert.equal(reading.title, "Button");
   const ready = targetOf({ element: element("orders"), artboardSelected: "orders" });
   assert.equal(ready.key, reading.key, "finishing the read keeps the same target");
   assert.equal(targetOf({ element: element("later") }).kind, "none");

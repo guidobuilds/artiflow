@@ -57,6 +57,8 @@ type Gestures = {
   readonly startFrameDrag: (event: unknown, entry: SceneFrame) => void;
   readonly onFramePointerMove: (event: unknown) => void;
   readonly onFramePointerUp: (event: unknown) => void;
+  readonly startStageGesture: (event: unknown) => void;
+  readonly nodeDragged: { current: boolean };
 };
 
 type Pointer = {
@@ -487,6 +489,77 @@ test("locked node drags, resizes and frame drags are silent until the drag thres
   assert.deepEqual(nodeRun.updates, []);
 });
 
+test("a native drag never blocks selecting an HTML element on the next frame press", () => {
+  const scene = sceneOf();
+  const requests: { readonly kind: string; readonly point: unknown }[] = [];
+  const run = mountGestures({
+    scene,
+    selected: ["n1"],
+    artboardSelected: "frame-1",
+    interior: {
+      interiorEditing: true,
+      requestInteriorHit: (kind: string, point: unknown) => {
+        requests.push({ kind, point });
+        return `${kind}:1`;
+      },
+    },
+  });
+  const node = scene.frames[0]?.nodes[0] as SceneNode;
+  run.gestures.startDrag(run.eventOf(run.elementOf("n1"), { clientX: 10, clientY: 10 }), node, "move");
+  run.gestures.onPointerMove(run.eventOf(run.elementOf("n1"), { clientX: 20, clientY: 10 }));
+  assert.equal(run.gestures.nodeDragged.current, true);
+  run.gestures.endDrag(run.eventOf(run.elementOf("n1")));
+  assert.equal(run.gestures.nodeDragged.current, true, "the flag stays set after release to guard the same drag");
+  const frameEvent = run.eventOf(run.elementOf("frame-1"), { clientX: 30, clientY: 30 });
+  run.gestures.startFrameDrag(frameEvent, run.frame);
+  run.gestures.onFramePointerUp(frameEvent);
+  assert.deepEqual(requests, [{ kind: "select", point: { x: 12, y: 12 } }]);
+});
+
+test("a new stage press clears the previous drag flags", () => {
+  const scene = sceneOf();
+  const run = mountGestures({ scene, selected: ["n1"], artboardSelected: "frame-1" });
+  const node = scene.frames[0]?.nodes[0] as SceneNode;
+  run.gestures.startDrag(run.eventOf(run.elementOf("n1"), { clientX: 10, clientY: 10 }), node, "move");
+  run.gestures.onPointerMove(run.eventOf(run.elementOf("n1"), { clientX: 20, clientY: 10 }));
+  assert.equal(run.gestures.nodeDragged.current, true);
+  run.gestures.startStageGesture(run.eventOf(run.elementOf("frame-1"), { clientX: 10, clientY: 10 }));
+  assert.equal(run.gestures.nodeDragged.current, false);
+});
+
+test("a frame drag never blocks selecting an HTML element on the next frame press", () => {
+  const scene = sceneOf({ locked: false });
+  const requests: { readonly kind: string; readonly point: unknown }[] = [];
+  const run = mountGestures({
+    scene,
+    selected: [],
+    artboardSelected: "frame-1",
+    interior: {
+      interiorEditing: true,
+      requestInteriorHit: (kind: string, point: unknown) => {
+        requests.push({ kind, point });
+        return `${kind}:1`;
+      },
+    },
+  });
+  const frameEvent = (clientX: number) => run.eventOf(run.elementOf("frame-1"), { clientX, clientY: 30 });
+  run.gestures.startFrameDrag(frameEvent(10), run.frame);
+  run.gestures.onFramePointerMove(frameEvent(30));
+  run.gestures.onFramePointerUp(frameEvent(30));
+  assert.deepEqual(requests, [], "the same frame drag is not a click on an element");
+  canvasHookRuntime.props = {
+    ...(canvasHookRuntime.props as Record<string, unknown>),
+    readOnly: true,
+    allowEdits: false,
+    sceneWrites: false,
+  };
+  canvasHookRuntime.render();
+  const next = frameEvent(30);
+  run.gestures.startFrameDrag(next, run.frame);
+  run.gestures.onFramePointerUp(next);
+  assert.deepEqual(requests, [{ kind: "select", point: { x: 12, y: 12 } }]);
+});
+
 test("a reader press on the selected artboard selects the HTML element under it without writing", () => {
   const scene = sceneOf({ locked: false });
   const requests: { readonly kind: string; readonly point: unknown }[] = [];
@@ -844,6 +917,43 @@ test("a layer drag on a locked frame stays silent until the layer threshold and 
   assert.equal(drag.layerDragged.current, true, "the drag flag stays set after the pointer is released");
   drag.startLayerDrag(event(10), "n1");
   assert.equal(drag.layerDragged.current, false, "the next pointer down resets the drag flag");
+});
+
+test("a layer press that cannot drag still clears the previous drag flag", () => {
+  const scene = sceneOf();
+  const Harness = (given: { readonly readOnly: boolean }) =>
+    useLayerDrag({
+      readOnly: given.readOnly,
+      scene,
+      visibleNotes: [],
+      session: { current: { state: { scene } } },
+      commitEdit: () => {},
+      update: () => {},
+    });
+  canvasHookRuntime.mount(Harness as never, { readOnly: false });
+  const element = {
+    getBoundingClientRect: () => ({ height: 24 }),
+    setPointerCapture: () => {},
+    hasPointerCapture: () => false,
+    releasePointerCapture: () => {},
+  };
+  const event = (clientY: number) => ({
+    button: 0,
+    pointerId: 1,
+    clientY,
+    currentTarget: element,
+    stopPropagation: () => {},
+  });
+  const drag = canvasHookRuntime.value as LayerDrag;
+  drag.startLayerDrag(event(10), "n1");
+  drag.onLayerDragMove(event(20));
+  drag.endLayerDrag(event(30));
+  assert.equal(drag.layerDragged.current, true);
+  canvasHookRuntime.props = { readOnly: true };
+  canvasHookRuntime.render();
+  const next = canvasHookRuntime.value as LayerDrag;
+  next.startLayerDrag(event(10), "n1");
+  assert.equal(next.layerDragged.current, false, "the next press clears the flag before any refusal");
 });
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

@@ -43,18 +43,47 @@ export const propertiesVisibilityOf = (panel: ArtifactPanelState, modes: Propert
 };
 
 export type PropertiesTarget =
-  | { readonly kind: "none"; readonly key: "none"; readonly name: string }
-  | { readonly kind: "selection"; readonly key: string; readonly name: string; readonly count: number }
-  | { readonly kind: "text" | "path"; readonly key: string; readonly name: string; readonly node: SceneNode }
+  | {
+      readonly kind: "none";
+      readonly key: "none";
+      readonly name: string;
+      readonly title: string;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: "selection";
+      readonly key: string;
+      readonly name: string;
+      readonly title: string;
+      readonly detail: string;
+      readonly count: number;
+    }
+  | {
+      readonly kind: "text" | "path";
+      readonly key: string;
+      readonly name: string;
+      readonly title: string;
+      readonly detail: string;
+      readonly node: SceneNode;
+    }
   | {
       readonly kind: "element";
       readonly key: string;
       readonly name: string;
+      readonly title: string;
+      readonly detail: string;
       readonly frameId: string;
       readonly nodeId: string;
       readonly state: "ready" | "reading" | "missing";
     }
-  | { readonly kind: "artboard"; readonly key: string; readonly name: string; readonly frame: SceneFrame };
+  | {
+      readonly kind: "artboard";
+      readonly key: string;
+      readonly name: string;
+      readonly title: string;
+      readonly detail: string;
+      readonly frame: SceneFrame;
+    };
 
 export type PropertiesTargetInput = {
   readonly scene: Scene;
@@ -70,7 +99,16 @@ export type PropertiesTargetInput = {
 
 export const elementKeyOf = (frameId: string, nodeId: string): string => `element:${frameId}:${nodeId}`;
 
-const nameOf = (input: SelectionNameInput): string => selectionNameOf(input).title;
+const copyOf = (
+  input: SelectionNameInput,
+): { readonly name: string; readonly title: string; readonly detail: string } => {
+  const selection = selectionNameOf(input);
+  return {
+    name: selection.label,
+    title: selection.title,
+    detail: `${selection.type} · ${selection.container}`,
+  };
+};
 
 export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarget => {
   const scene = input.scene;
@@ -93,7 +131,7 @@ export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarg
   const first = shown[0];
   if (first !== undefined) {
     const selected = shown.map((entry) => entry.node.id);
-    const name = nameOf({
+    const copy = copyOf({
       scene,
       frames,
       notes,
@@ -105,13 +143,13 @@ export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarg
       pageName: pageNameOf(first.frame),
     });
     if (shown.length === 1 && first.node.type === "text")
-      return { kind: "text", key: `text:${first.node.id}`, name, node: first.node };
+      return { kind: "text", key: `text:${first.node.id}`, ...copy, node: first.node };
     if (shown.length === 1 && first.node.type === "path")
-      return { kind: "path", key: `path:${first.node.id}`, name, node: first.node };
+      return { kind: "path", key: `path:${first.node.id}`, ...copy, node: first.node };
     return {
       kind: "selection",
       key: `selection:${selected.join(",")}`,
-      name,
+      ...copy,
       count: shown.length,
     };
   }
@@ -121,7 +159,7 @@ export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarg
     return {
       kind: "element",
       key: elementKeyOf(element.frameId, element.hit.id),
-      name: nameOf({
+      ...copyOf({
         scene,
         frames,
         notes,
@@ -142,7 +180,7 @@ export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarg
     return {
       kind: "artboard",
       key: `artboard:${artboard.id}`,
-      name: nameOf({
+      ...copyOf({
         scene,
         frames,
         notes,
@@ -158,7 +196,7 @@ export const propertiesTargetOf = (input: PropertiesTargetInput): PropertiesTarg
   return {
     kind: "none",
     key: "none",
-    name: nameOf({
+    ...copyOf({
       scene,
       frames,
       notes,

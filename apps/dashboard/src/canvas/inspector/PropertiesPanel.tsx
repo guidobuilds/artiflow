@@ -62,7 +62,6 @@ function useAnnouncement(target: PropertiesTarget): string {
 
 export function PropertiesPanel({
   target,
-  detail,
   readError,
   reason,
   panelRef,
@@ -71,7 +70,6 @@ export function PropertiesPanel({
   children,
 }: {
   target: PropertiesTarget;
-  detail?: string;
   readError: string;
   reason: string | null;
   panelRef: RefObject<HTMLElement | null>;
@@ -93,8 +91,8 @@ export function PropertiesPanel({
     <ArtifactFloatingPanel
       id={PROPERTIES_PANEL_ID}
       label={PROPERTIES_LABEL}
-      title={target.name}
-      detail={reading || missing ? undefined : detail}
+      title={target.title}
+      detail={reading || missing ? undefined : target.detail}
       busy={reading}
       panelRef={panelRef}
       bodyRef={body}

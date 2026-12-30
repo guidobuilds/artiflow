@@ -857,11 +857,9 @@ export function CanvasWorkspace({
       buttonRef={propertiesToggleRef}
     />
   ) : null;
-  const elementText = (edits?.interiorAppearanceNode ?? elementNode)?.text.trim() ?? "";
   const propertiesPanel = properties.visible ? (
     <PropertiesPanel
       target={propertiesTarget}
-      detail={propertiesTarget.kind === "element" && elementText !== "" ? elementText.slice(0, 48) : undefined}
       readError={interiorReadNoticeOf(interior.interiorReadFailure?.reason ?? null)}
       reason={sceneWrites ? null : (writeReason ?? CANVAS_LOCKED_REASON)}
       panelRef={propertiesPanelRef}

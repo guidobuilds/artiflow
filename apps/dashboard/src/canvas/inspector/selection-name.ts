@@ -119,6 +119,7 @@ export type SelectionName = {
   readonly title: string;
   readonly type: string;
   readonly container: string;
+  readonly label: string;
 };
 
 export type HtmlSelectionName = {
@@ -142,6 +143,8 @@ export type SelectionNameInput = {
 };
 
 const collapse = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+const labelOf = (word: string, name: string | null): string => (name === null ? word : `${word} “${name}”`);
 
 export const selectionExcerptOf = (text: string): string => {
   const collapsed = collapse(text);
@@ -239,7 +242,7 @@ const htmlNameOfLocated = (located: LocatedHtmlNode, artboardName: string | null
     name,
     hidden,
     word,
-    text: name === null ? word : `${name}, ${word}`,
+    text: kind === "artboard" ? (name ?? word) : labelOf(word, name),
   };
 };
 
@@ -275,10 +278,13 @@ const sceneNameOf = (node: SceneNode): string | null => {
   return typeof named === "string" && named.trim() !== "" ? named.trim() : null;
 };
 
-const singleNodeTitleOf = (node: SceneNode, category: NativeCategory): string => {
-  if (node.type === "text") return selectionExcerptOf(node.text) || category.word;
-  return sceneNameOf(node) ?? category.word;
+const singleNodeNameOf = (node: SceneNode): string | null => {
+  if (node.type === "text") return selectionExcerptOf(node.text) || null;
+  return sceneNameOf(node);
 };
+
+const singleNodeTitleOf = (node: SceneNode, category: NativeCategory): string =>
+  singleNodeNameOf(node) ?? category.word;
 
 const containerOfNode = (frame: SceneFrame | null): string => (frame === null ? "Canvas" : frame.name);
 
@@ -349,6 +355,7 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
         title: singleNodeTitleOf(only.node, category),
         type: category.word,
         container: containerOfNode(only.frame),
+        label: labelOf(category.word, singleNodeNameOf(only.node)),
       };
     }
     if (shown.length > 1) {
@@ -357,10 +364,12 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
       const container = containerOfNodes(shown);
       if (ids.size === 1) {
         const category = categories[0] as NativeCategory;
+        const title = `${shown.length} ${category.plural}`;
         return {
-          title: `${shown.length} ${category.plural}`,
+          title,
           type: category.word,
           container,
+          label: title,
         };
       }
       const counts = new Map<string, { readonly category: NativeCategory; count: number }>();
@@ -372,10 +381,12 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
       const type = [...counts.values()]
         .map(({ category, count }) => `${count} ${count === 1 ? category.singular : category.plural}`)
         .join(" · ");
+      const title = `${shown.length} objects`;
       return {
-        title: `${shown.length} objects`,
+        title,
         type,
         container,
+        label: title,
       };
     }
   }
@@ -391,6 +402,7 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
         title: helper.name ?? helper.word,
         type: helper.word,
         container: elementContainerOf(located, artboardName),
+        label: helper.text,
       };
     }
     const kind = htmlKindOfElement({
@@ -404,6 +416,7 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
       title: word,
       type: word,
       container: artboardName ?? "Canvas",
+      label: word,
     };
   }
 
@@ -413,8 +426,9 @@ export const selectionNameOf = (input: SelectionNameInput): SelectionName => {
       title: artboard.name,
       type: frameHtmlOf(artboard) !== null ? WORDS.artboard : WORDS.frame,
       container: input.pageName,
+      label: artboard.name,
     };
   }
 
-  return { title: "Properties", type: "Properties", container: input.pageName };
+  return { title: "Properties", type: "Properties", container: input.pageName, label: "Properties" };
 };

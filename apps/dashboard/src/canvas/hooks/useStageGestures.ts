@@ -266,6 +266,7 @@ export function useStageGestures({
     if (readOnly || event.button !== 0) return;
     event.stopPropagation();
     nodeDragged.current = false;
+    frameDragged.current = false;
     endTextEdit();
     if (event.shiftKey) {
       event.preventDefault();
@@ -547,6 +548,8 @@ export function useStageGestures({
     return true;
   };
   const startStageGesture = (event: StagePointerEvent) => {
+    nodeDragged.current = false;
+    frameDragged.current = false;
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
       event.preventDefault();
       startPan(event);
@@ -727,6 +730,8 @@ export function useStageGestures({
     onLockedAttempt,
   });
   const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame, blockSelection = false) => {
+    nodeDragged.current = false;
+    frameDragged.current = false;
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
       event.stopPropagation();
       event.preventDefault();
