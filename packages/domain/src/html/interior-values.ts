@@ -3,6 +3,7 @@ import { interiorColorValueOf, interiorStyleDeclarationsOf, type InteriorPatchOp
 export type InteriorValueSource = {
   readonly styles: Readonly<Record<string, string>>;
   readonly inline: string;
+  readonly devicePixelRatio?: number;
 };
 
 export type InteriorValueOrigin = "override" | "authored" | "artboard";
@@ -275,6 +276,41 @@ const nonNegativePxOf = (raw: string): number | null => {
   return value !== null && value >= 0 ? value : null;
 };
 
+const resolveDevicePx = (value: number, ratio: number): number => {
+  if (!Number.isFinite(ratio) || ratio <= 0) return value;
+  const estimate = value * ratio;
+  const integerStart = Math.max(0, Math.floor(estimate) - 2);
+  const integerEnd = Math.floor(estimate) + 3;
+  for (let candidate = integerStart; candidate <= integerEnd; candidate += 1) {
+    if (Math.abs(Math.floor(candidate * ratio) / ratio - value) <= 0.001) return candidate;
+  }
+  const doubledEstimate = estimate * 2;
+  const halfStart = Math.max(1, Math.floor(doubledEstimate) - 4);
+  const halfEnd = Math.floor(doubledEstimate) + 4;
+  for (let doubled = halfStart; doubled <= halfEnd; doubled += 1) {
+    if (doubled % 2 === 0) continue;
+    const candidate = doubled / 2;
+    if (Math.abs(Math.floor(candidate * ratio) / ratio - value) <= 0.001) return candidate;
+  }
+  return Math.round(value * 100) / 100;
+};
+
+const resolvedPxOf = (raw: string, ratio?: number): number | null => {
+  const text = raw.trim();
+  if (text === "0") return 0;
+  const match = PX_TOKEN.exec(text);
+  if (match === null) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  if (ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) return value;
+  return resolveDevicePx(value, ratio);
+};
+
+const nonNegativeResolvedPxOf = (raw: string, ratio?: number): number | null => {
+  const value = resolvedPxOf(raw, ratio);
+  return value !== null && value >= 0 ? value : null;
+};
+
 export const interiorFillOf = (source: InteriorValueSource): InteriorValue<InteriorColor> => {
   const info = inlineInfoOf(source.inline);
   const origin = originOf(info, FILL_RULE);
@@ -295,10 +331,17 @@ export const interiorBorderOf = (source: InteriorValueSource): InteriorValue<Int
   const info = inlineInfoOf(source.inline);
   const origin = originOf(info, BORDER_RULE);
   const widthTokens = fourTokens(splitTokens(styleValueOf(source, "border-width", info)));
+  const inlineWidth = info.last.get("border-width");
+  const inlineWidthTokens = inlineWidth === undefined ? null : fourTokens(splitTokens(inlineWidth));
   const styleTokens = fourTokens(splitTokens(styleValueOf(source, "border-style", info)));
   const colorTokens = fourTokens(splitTokens(styleValueOf(source, "border-color", info)));
   const styles = styleTokens.map((token) => (token ?? "none").toLowerCase());
-  const widths = widthTokens.map((token) => nonNegativePxOf(token ?? "") ?? 0);
+  const widths = SIDES.map((side, index) => {
+    const writtenSide = info.last.get(`border-${side}-width`);
+    if (writtenSide !== undefined) return nonNegativeResolvedPxOf(writtenSide) ?? 0;
+    if (inlineWidthTokens !== null) return nonNegativeResolvedPxOf(inlineWidthTokens[index] ?? "") ?? 0;
+    return nonNegativeResolvedPxOf(widthTokens[index] ?? "", source.devicePixelRatio) ?? 0;
+  });
   const colors = colorTokens.map((token) => (token === undefined ? null : interiorColorValueOf(token)));
   const painted: ({ readonly width: number; readonly style: string; readonly color: InteriorColor } | null)[] =
     SIDES.map((side, index) => {

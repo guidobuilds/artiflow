@@ -15,6 +15,7 @@ import {
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
 import { frameIsLocked } from "../scene-api.ts";
+import { elementTargetNameOf } from "../inspector/selection-name.ts";
 
 export function useInteriorEdits({
   placementOf,
@@ -59,7 +60,12 @@ export function useInteriorEdits({
       : {
           frameId: interiorSelectedBox.frameId,
           nodeId: interiorSelectedBox.hit.id,
-          name: `<${interiorSelectedBox.hit.tag}> in ${artboardFrame.name}`,
+          name: elementTargetNameOf(
+            interiorSnapshot,
+            interiorSelectedBox.hit.id,
+            artboardFrame.name,
+            interiorSelectedBox.hit.tag,
+          ),
         };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null

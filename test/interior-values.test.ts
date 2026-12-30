@@ -32,7 +32,11 @@ import {
   type InteriorPatchOp,
 } from "../packages/domain/src/html/interior-edit.ts";
 
-const source = (styles: Record<string, string> = {}, inline = ""): InteriorValueSource => ({ styles, inline });
+const source = (styles: Record<string, string> = {}, inline = "", devicePixelRatio?: number): InteriorValueSource => ({
+  styles,
+  inline,
+  ...(devicePixelRatio === undefined ? {} : { devicePixelRatio }),
+});
 
 const red: InteriorColor = { hex: "#ff0000", alpha: 100 };
 const black: InteriorColor = { hex: "#000000", alpha: 100 };
@@ -228,6 +232,36 @@ test("border reads computed tokens, splits parentheses and reports painted sides
     interiorBorderOf(source({ "border-width": "2px", "border-style": "hidden", "border-color": "rgb(0, 0, 0)" })),
     { state: "none", origin: "artboard" },
   );
+});
+
+test("border width resolves device-pixel rounding and reads inline overrides as written", () => {
+  const blackStyle = { "border-style": "solid", "border-color": "rgb(0, 0, 0)" };
+  const rounded = interiorBorderOf(source({ "border-width": "2.77778px", ...blackStyle }, "", 1.8));
+  assert.equal(rounded.state, "value");
+  assert.equal(rounded.state === "value" ? rounded.value.width : null, 3);
+  assert.deepEqual(
+    interiorBorderChange(source({}, "", 1.8), {
+      width: rounded.state === "value" ? rounded.value.width : 0,
+      style: "dashed",
+      color: { hex: "#000000", alpha: 100 },
+      sides: ["top", "right", "bottom", "left"],
+    }),
+    [
+      { kind: "inline-style", name: "border-width", value: "3px" },
+      { kind: "inline-style", name: "border-style", value: "dashed" },
+      { kind: "inline-style", name: "border-color", value: "#000000" },
+    ],
+  );
+  const half = interiorBorderOf(source({ "border-width": "1.33333px", ...blackStyle }, "", 1.5));
+  assert.equal(half.state === "value" ? half.value.width : null, 1.5);
+  const plain = interiorBorderOf(source({ "border-width": "2.34567px", ...blackStyle }, "", 1.8));
+  assert.equal(plain.state === "value" ? plain.value.width : null, 2.35);
+  const written = interiorBorderOf(
+    source({ "border-width": "2.77778px", ...blackStyle }, "border-width: 2.77778px", 1.8),
+  );
+  assert.equal(written.state === "value" ? written.value.width : null, 2.77778);
+  const authored = interiorBorderOf(source({ "border-width": "2.77778px", ...blackStyle }, "border-width: 3px", 1.8));
+  assert.equal(authored.state === "value" ? authored.value.width : null, 3);
 });
 
 test("radius reads one to four corners and refuses percent or elliptical values", () => {

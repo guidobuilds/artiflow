@@ -5,6 +5,7 @@ import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-p
 import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
 
 import {
+  elementTargetNameOf,
   htmlSelectionNameOf,
   selectionNameOf,
   selectionExcerptOf,
@@ -388,6 +389,16 @@ test("the internal HTML helper returns the stable kind, name, hidden, word and f
   });
   assert.equal(htmlSelectionNameOf(null, "0/0"), null);
   assert.equal(htmlSelectionNameOf(snapshot, null), null);
+});
+
+test("element targets read as a full label in their artboard, never a tag", () => {
+  const heading = bodyWith(node("0/0/0", "h1", { text: "Ride the ridge" }));
+  assert.equal(elementTargetNameOf(heading, "0/0/0", "Trail landing"), "Heading “Ride the ridge” in Trail landing");
+  const button = bodyWith(node("0/0/0", "button", { text: "Book a ride" }));
+  assert.equal(elementTargetNameOf(button, "0/0/0", "Trail landing"), "Button “Book a ride” in Trail landing");
+  const empty = bodyWith(node("0/0/0", "img"));
+  assert.equal(elementTargetNameOf(empty, "0/0/0", "Trail landing"), "Image in Trail landing");
+  assert.equal(elementTargetNameOf(null, "0/0/0", "Trail landing", "h1"), "Heading in Trail landing");
 });
 
 test("native nodes use readable words and their excerpt or scene name", () => {

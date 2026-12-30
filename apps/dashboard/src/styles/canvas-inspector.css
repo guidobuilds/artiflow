@@ -1,6 +1,12 @@
+.inspector-row-head {
+  min-height: 30px;
+}
 @container frame (width < 681px) {
   [data-artifact-floating-panel] :is(button, input, select, textarea) {
     min-width: 44px;
+    min-height: 44px;
+  }
+  .inspector-row-head {
     min-height: 44px;
   }
 }
@@ -14,6 +20,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.inspector-property-grid > .inspector-row-pair {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 6px;
+  align-content: start;
 }
 @container (width < 18rem) {
   .inspector-property-grid {

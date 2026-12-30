@@ -49,9 +49,10 @@ export const HTML_DEFAULT_GAP = 0;
 export const HTML_DEFAULT_LAYOUT_ALIGN = "flex-start";
 export const HTML_DEFAULT_JUSTIFY = "flex-start";
 
-export const htmlValueSourceOf = (node: InteriorNode): InteriorValueSource => ({
+export const htmlValueSourceOf = (node: InteriorNode, devicePixelRatio?: number): InteriorValueSource => ({
   styles: node.styles,
   inline: node.inline,
+  ...(devicePixelRatio === undefined ? {} : { devicePixelRatio }),
 });
 
 export const htmlColorTextOf = (color: InteriorColor | null): string =>

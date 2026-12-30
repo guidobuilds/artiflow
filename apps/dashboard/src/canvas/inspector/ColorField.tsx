@@ -51,7 +51,7 @@ export const COLOR_SWATCHES = [
   "#8b5cf6",
 ] as const;
 
-const FIELD_CLASS = "h-auto min-h-10 min-w-0 flex-1 py-2 font-mono text-[12px] uppercase";
+const FIELD_CLASS = "h-auto min-h-10 min-w-0 flex-1 px-2 py-2 font-mono text-[12px] uppercase";
 const ERROR_CLASS = "mt-1 mb-0 text-[12px] leading-[1.4] text-danger-text";
 
 const parseHex = (raw: string): string | null => {

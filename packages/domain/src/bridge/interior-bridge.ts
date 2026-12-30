@@ -234,11 +234,52 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       return () => "";
     }
   };
-  const stylesOf = (element) => {
+  const deviceRatioOf = () => {
+    const ratio = Number(window.devicePixelRatio);
+    return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+  };
+  const resolvedPxToken = (value, ratio) => {
+    const estimate = value * ratio;
+    const integerStart = Math.max(0, Math.floor(estimate) - 2);
+    const integerEnd = Math.floor(estimate) + 3;
+    for (let candidate = integerStart; candidate <= integerEnd; candidate += 1) {
+      if (Math.abs(Math.floor(candidate * ratio) / ratio - value) <= 0.001) return candidate;
+    }
+    const doubledEstimate = estimate * 2;
+    const halfStart = Math.max(1, Math.floor(doubledEstimate) - 4);
+    const halfEnd = Math.floor(doubledEstimate) + 4;
+    for (let doubled = halfStart; doubled <= halfEnd; doubled += 1) {
+      if (doubled % 2 === 0) continue;
+      const candidate = doubled / 2;
+      if (Math.abs(Math.floor(candidate * ratio) / ratio - value) <= 0.001) return candidate;
+    }
+    return Math.round(value * 100) / 100;
+  };
+  const resolvedBorderWidth = (value, ratio) => value.replace(/(-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+))px/g, (token, raw) => {
+    const number = Number(raw);
+    return (Number.isFinite(number) ? String(resolvedPxToken(number, ratio)) : raw) + "px";
+  });
+  const BORDER_WIDTH_NAMES = ["border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width"];
+  const inlineDeclares = (element, names) => {
+    const raw = inlineOf(element);
+    if (raw === "") return false;
+    const parts = raw.split(";");
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index] || "";
+      const separator = part.indexOf(":");
+      if (separator <= 0) continue;
+      const name = part.slice(0, separator).trim().toLowerCase();
+      if (names.indexOf(name) !== -1) return true;
+    }
+    return false;
+  };
+  const stylesOf = (element, ratio) => {
     const read = computedOf(element);
     const styles = {};
+    const inlineBorderWidth = inlineDeclares(element, BORDER_WIDTH_NAMES);
     for (const property of STYLE_PROPERTIES) {
-      const value = String(read(property) || "").trim();
+      let value = String(read(property) || "").trim();
+      if (property === "border-width" && value !== "" && !inlineBorderWidth) value = resolvedBorderWidth(value, ratio);
       if (value !== "" && value.length <= STYLE_VALUE_LIMIT) styles[property] = value;
     }
     return styles;
@@ -283,9 +324,9 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     styles: node.styles,
     inline: node.inline,
   }));
-  const describe = (element, path, limits) => {
+  const describe = (element, path, limits, ratio) => {
     const tag = String(element.tagName || "").toLowerCase();
-    const styles = stylesOf(element);
+    const styles = stylesOf(element, ratio);
     return {
       id: idOf(path),
       tag,
@@ -342,6 +383,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   };
   const snapshot = (request) => {
     const limits = limitsOf(request);
+    const ratio = deviceRatioOf();
     const root = document.documentElement;
     const reasons = new Set();
     const budget = { nodes: 0, bytes: 0 };
@@ -354,7 +396,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         reasons.add("nodes");
         return null;
       }
-      const node = describe(element, path, limits);
+      const node = describe(element, path, limits, ratio);
       const measured = nodeBytesOf(node);
       if (budget.bytes + measured > limits.maxBytes) {
         reasons.add("bytes");
@@ -386,6 +428,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       bytes: budget.bytes,
       truncated: reasons.size > 0,
       truncation: Array.from(reasons),
+      devicePixelRatio: ratio,
     };
   };
   const textTargetIs = (element) =>

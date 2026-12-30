@@ -137,6 +137,7 @@ export type InteriorSnapshot = {
   readonly bytes: number;
   readonly truncated: boolean;
   readonly truncation: readonly InteriorTruncation[];
+  readonly devicePixelRatio?: number;
 };
 
 export type InteriorLimits = {
@@ -446,6 +447,7 @@ export const interiorClampSnapshot = (snapshot: InteriorSnapshot, limits?: Parti
       bytes,
       truncated: reasons.size > 0,
       truncation: [...reasons],
+      ...(snapshot.devicePixelRatio !== undefined ? { devicePixelRatio: snapshot.devicePixelRatio } : {}),
     },
     truncation: [...reasons],
   };
@@ -609,9 +611,22 @@ const validNode = (value: unknown, level: number, budget: { nodes: number }): bo
   return value.children.every((child) => validNode(child, level + 1, budget));
 };
 
+const SNAPSHOT_KEYS = new Set([
+  "root",
+  "digest",
+  "nodes",
+  "depth",
+  "bytes",
+  "truncated",
+  "truncation",
+  "devicePixelRatio",
+]);
+
 export const interiorSnapshotIsValid = (value: unknown): boolean =>
   isRecord(value) &&
-  Object.keys(value).length === 7 &&
+  Object.keys(value).every((key) => SNAPSHOT_KEYS.has(key)) &&
+  (Object.keys(value).length === 7 || (Object.keys(value).length === 8 && value.devicePixelRatio !== undefined)) &&
+  (value.devicePixelRatio === undefined || (isFiniteNumber(value.devicePixelRatio) && value.devicePixelRatio > 0)) &&
   interiorEditDigestIsValid(value.digest) &&
   ["nodes", "depth", "bytes"].every((key) => isCount(value[key]) && (value[key] as number) <= INTERIOR_MAX_BYTES) &&
   typeof value.truncated === "boolean" &&

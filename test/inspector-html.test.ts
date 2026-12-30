@@ -390,11 +390,56 @@ test("compound rows carry real aria-expanded buttons and radius shows Mixed with
     inline: "border-radius: 4px 8px 4px 4px",
   });
   const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"));
-  assert.match(tagBefore(html, 'aria-label="Border"', "button"), /aria-expanded="false"/);
-  assert.match(tagBefore(html, 'aria-label="Shadow"', "button"), /aria-expanded="false"/);
-  assert.match(tagBefore(html, 'aria-label="Edit each"', "button"), /aria-expanded="false"/);
+  assert.match(tagBefore(html, 'aria-label="Border details"', "button"), /aria-expanded="false"/);
+  assert.match(tagBefore(html, 'aria-label="Shadow details"', "button"), /aria-expanded="false"/);
+  assert.match(tagBefore(html, 'aria-label="Edit each corner"', "button"), /aria-expanded="false"/);
   assert.match(html, /placeholder="Mixed"/);
   assert.match(html, />Edit each</);
+  assert.match(html, />Expand</);
+});
+
+test("reset, remove, add and toggle buttons name the property they act on", () => {
+  const override = node("0/0/0", "div", {
+    styles: {
+      "background-color": "#ff0000",
+      opacity: "0.5",
+      "border-width": "2px",
+      "border-style": "solid",
+      "border-color": "#112233",
+      "border-radius": "4px",
+      "box-shadow": "0px 4px 12px #000000",
+    },
+    inline:
+      "background-color: #ff0000; opacity: 0.5; border-width: 2px; border-style: solid; border-color: #112233; border-radius: 4px; box-shadow: 0px 4px 12px #000000",
+  });
+  const html = renderPanel(elementSelection(bodyWith(override), "0/0/0"));
+  for (const label of [
+    "Remove fill",
+    "Remove border",
+    "Reset radius",
+    "Reset opacity",
+    "Remove shadow",
+    "Border details",
+    "Shadow details",
+    "Edit each corner",
+  ]) {
+    assert.equal(hasLabel(html, label), true, label);
+  }
+  for (const text of ["Remove", "Reset", "Expand", "Edit each"]) {
+    assert.equal(buttonTexts(html).includes(text), true, `${text} stays visible`);
+  }
+  const none = node("0/0/0", "div", {
+    styles: {
+      "background-color": "rgba(0, 0, 0, 0)",
+      "border-width": "0px",
+      "box-shadow": "none",
+    },
+  });
+  const noneHtml = renderPanel(elementSelection(bodyWith(none), "0/0/0"));
+  for (const label of ["Add fill", "Add border", "Add shadow"]) {
+    assert.equal(hasLabel(noneHtml, label), true, label);
+  }
+  assert.equal(buttonTexts(noneHtml).filter((text) => text === "Add").length, 3);
 });
 
 test("readers and old versions see text only while export, technical details and the graphic button stay", () => {
@@ -449,7 +494,7 @@ test("a refusal keeps the field invalid, names another selected element and offe
   const refusal = {
     frameId: "art-1",
     nodeId: "0/0/0",
-    targetName: "<p> in Home",
+    targetName: "Container in Home",
     property: "opacity",
     label: "Opacity",
     savedText: "100%",
@@ -472,11 +517,11 @@ test("a refusal keeps the field invalid, names another selected element and offe
   });
   assert.match(same, /Opacity was not saved\. The saved value is 100%\./);
   assert.match(tagBefore(same, 'aria-label="Opacity"', "input"), /aria-invalid="true"/);
-  assert.equal(same.includes("<p> in Home: Opacity"), false);
+  assert.equal(same.includes("Container in Home: Opacity"), false);
   assert.match(same, />Try again</);
   assert.match(same, />Use saved value</);
   const other = renderPanel(elementSelection(snapshot, "0/0/1"), {
     interior: { interiorWriteRefusal: refusal } as unknown as Partial<InteriorSession>,
   });
-  assert.match(other, /&lt;p&gt; in Home: Opacity was not saved\. The saved value is 100%\./);
+  assert.match(other, /Container in Home: Opacity was not saved\. The saved value is 100%\./);
 });

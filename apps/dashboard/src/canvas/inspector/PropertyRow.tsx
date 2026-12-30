@@ -34,6 +34,7 @@ export function PropertyRow({
   onReset,
   resetLabel = "Reset",
   resetDisabled = false,
+  wide = false,
   aside,
   className,
   children,
@@ -45,6 +46,7 @@ export function PropertyRow({
   readonly onReset?: () => void;
   readonly resetLabel?: string;
   readonly resetDisabled?: boolean;
+  readonly wide?: boolean;
   readonly aside?: ReactNode;
   readonly className?: string;
   readonly children: ReactNode;
@@ -56,14 +58,23 @@ export function PropertyRow({
   const describedBy = description.length > 0 ? descriptionId : undefined;
   return (
     <PropertyRowContext.Provider value={{ describedBy, mixed }}>
-      <div className={cn("flex min-w-0 flex-col gap-1.5", className)} data-inspector-row="">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 text-[12px] leading-[1.4] text-fg-muted">{label}</span>
-          <span className="flex shrink-0 items-center gap-1.5">
+      <div
+        className={cn("flex min-w-0 flex-col gap-1.5", wide ? "col-span-full" : "inspector-row-pair", className)}
+        data-inspector-row=""
+      >
+        <div className="inspector-row-head flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span className="min-w-0 text-[12px] leading-[1.4] break-words text-fg-muted">{label}</span>
+          <span className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             {aside}
             {origin ? <span className="text-[11px] text-fg-subtle">From artboard</span> : null}
             {readOnly ? null : onReset === undefined ? null : (
-              <Button variant="ghost" size="sm" disabled={resetDisabled} onClick={onReset}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${resetLabel} ${label.toLowerCase()}`}
+                disabled={resetDisabled}
+                onClick={onReset}
+              >
                 {resetLabel}
               </Button>
             )}

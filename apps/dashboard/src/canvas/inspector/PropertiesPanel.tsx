@@ -35,7 +35,10 @@ function useAnnouncement(target: PropertiesTarget): string {
   const announced = useRef(target.key);
   const name = propertiesAnnouncementOf(target);
   useEffect(() => {
-    if (announced.current === target.key) return;
+    if (announced.current === target.key) {
+      setText((current) => (current === name ? current : name));
+      return;
+    }
     setText("");
     const timer = setTimeout(() => {
       announced.current = target.key;
@@ -92,7 +95,7 @@ export function PropertiesPanel({
           {announcement}
         </p>
       )}
-      <div key={target.key} className="flex flex-col pb-2">
+      <div key={target.key} className="flex flex-col pt-4 pb-2">
         {target.kind === "none" ? <Empty /> : children}
       </div>
     </ArtifactFloatingPanel>

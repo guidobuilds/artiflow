@@ -21,6 +21,7 @@ import {
 } from "../interior-selection.ts";
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { interiorSnapshotTrustedOf } from "../interior-comments.ts";
+import { elementTargetNameOf } from "../inspector/selection-name.ts";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 import type {
   InteriorFailure,
@@ -82,8 +83,18 @@ const declaredValueOf = (inline: string, property: string): string | null => {
   return null;
 };
 
-const savedPropertyTextOf = (node: InteriorNode | null, inline: string, property: string, fallback = ""): string => {
-  const source: InteriorValueSource = { styles: node?.styles ?? {}, inline };
+const savedPropertyTextOf = (
+  node: InteriorNode | null,
+  inline: string,
+  property: string,
+  fallback = "",
+  devicePixelRatio?: number,
+): string => {
+  const source: InteriorValueSource = {
+    styles: node?.styles ?? {},
+    inline,
+    ...(devicePixelRatio === undefined ? {} : { devicePixelRatio }),
+  };
   if (property === "opacity") return savedValueText(interiorOpacityOf(source), (value) => `${value}%`, "100%");
   if (property === "background-color") return savedValueText(interiorFillOf(source), interiorColorText, "None");
   if (property === "border-width" || property === "border-style" || property === "border-color")
@@ -995,7 +1006,7 @@ export function useInteriorSession({
           : (() => {
               const name = inlineOps[0]?.name;
               if (name === undefined) return "";
-              return savedPropertyTextOf(node, inlineBefore, name);
+              return savedPropertyTextOf(node, inlineBefore, name, "", interiorSnapshotRef.current?.devicePixelRatio);
             })());
       const key = savedKeyOf(target.frameId, target.nodeId, property);
       let saved = savedRecordsRef.current.get(key);
@@ -1010,6 +1021,9 @@ export function useInteriorSession({
           savedInline,
           ops,
         };
+        savedRecordsRef.current.set(key, saved);
+      } else if (saved.targetName !== target.name) {
+        saved = { ...saved, targetName: target.name };
         savedRecordsRef.current.set(key, saved);
       }
       const tracking: WriteTracking = { saved, ops: [], discarded: false };
@@ -1224,10 +1238,16 @@ export function useInteriorSession({
               text: "This text is too large to keep its formatting. It is saved as plain text.",
             });
           if (ops.length > 0) {
+            const closingFrame = frameOfRef.current?.(closing.frameId) ?? frameRef.current;
             const target: InteriorEditTarget = {
               frameId: closing.frameId,
               nodeId: closing.nodeId,
-              name: `<${closing.tag}>`,
+              name: elementTargetNameOf(
+                interiorSnapshotRef.current,
+                closing.nodeId,
+                closingFrame !== null && closingFrame.id === closing.frameId ? closingFrame.name : null,
+                closing.tag,
+              ),
             };
             const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, closing.nodeId);
             const key = savedKeyOf(closing.frameId, closing.nodeId, "text");

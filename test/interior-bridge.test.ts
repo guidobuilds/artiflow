@@ -148,6 +148,37 @@ test("the snapshot counts nodes, depth and bytes on the wire", () => {
   assert.ok((snapshot.bytes as number) > 0);
 });
 
+test("a computed border width rounded by device pixels resolves and never reports the fraction", () => {
+  const frame = createFakeFrame({
+    tag: "html",
+    styles: { "border-width": "2.77778px", "border-style": "solid", "border-color": "rgb(0, 0, 0)" },
+    children: [],
+  });
+  frame.window.devicePixelRatio = 1.8;
+  runBridge(body, frame);
+  frame.send(envelope({ type: "artboard:snapshot", requestId: "r1" }));
+  const snapshot = repliesOf(frame, "artboard:snapshot:result")[0]?.snapshot as Record<string, unknown>;
+  assert.equal(interiorSnapshotIsValid(snapshot), true);
+  const styles = (snapshot.root as InteriorNode).styles;
+  assert.equal(styles["border-width"], "3px");
+  assert.equal(snapshot.devicePixelRatio, 1.8);
+});
+
+test("an inline border width override stays exactly as written", () => {
+  const frame = createFakeFrame({
+    tag: "html",
+    styles: { "border-width": "2.77778px", "border-style": "solid", "border-color": "rgb(0, 0, 0)" },
+    attrs: { style: "border-width: 2.77778px" },
+    children: [],
+  });
+  frame.window.devicePixelRatio = 1.8;
+  runBridge(body, frame);
+  frame.send(envelope({ type: "artboard:snapshot", requestId: "r1" }));
+  const snapshot = repliesOf(frame, "artboard:snapshot:result")[0]?.snapshot as Record<string, unknown>;
+  const styles = (snapshot.root as InteriorNode).styles;
+  assert.equal(styles["border-width"], "2.77778px");
+});
+
 test("a long box-shadow computed value is omitted from the snapshot instead of invalidating it", () => {
   const long = Array.from({ length: 40 }, (_, index) => `0px ${index}px 2px #000000`).join(", ");
   const frame = createFakeFrame({

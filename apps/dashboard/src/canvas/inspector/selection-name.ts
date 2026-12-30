@@ -256,6 +256,30 @@ export const htmlSelectionNameOf = (
   return htmlNameOfLocated(located, artboardName ?? null);
 };
 
+export const elementTargetNameOf = (
+  snapshot: InteriorSnapshot | null,
+  nodeId: string,
+  artboardName?: string | null,
+  tag?: string | null,
+): string => {
+  const helper = htmlSelectionNameOf(snapshot, nodeId, artboardName ?? undefined);
+  const fallback =
+    tag !== null && tag !== undefined && tag.trim() !== ""
+      ? WORDS[
+          htmlKindOfElement({
+            tag: tag.trim().toLowerCase(),
+            ancestorTags: [],
+            layout: null,
+            inputType: null,
+          })
+        ]
+      : "Element";
+  const name = helper !== null ? helper.text : fallback;
+  const place =
+    artboardName !== null && artboardName !== undefined && artboardName.trim() !== "" ? artboardName : "artboard";
+  return `${name} in ${place}`;
+};
+
 type NativeCategory = {
   readonly id: string;
   readonly singular: string;

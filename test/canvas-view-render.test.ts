@@ -2072,6 +2072,7 @@ type HarnessPage = {
     readonly evaluate: <T>(fn: () => T | Promise<T>) => Promise<T>;
   }[];
   readonly close: () => Promise<void>;
+  readonly setViewportSize: (viewport: { readonly width: number; readonly height: number }) => Promise<void>;
   readonly goto: (url: string, options?: { waitUntil?: string }) => Promise<unknown>;
   readonly locator: (selector: string) => HarnessLocator;
   readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
@@ -2158,6 +2159,181 @@ function App() {
 }
 const root = createRoot(document.getElementById("root"));
 root.render(createElement(App));
+`;
+
+const INSPECTOR_PANEL_HARNESS_SOURCE = String.raw`
+import { act, createElement, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { PropertiesPanel } from "/src/canvas/inspector/PropertiesPanel.tsx";
+import { InspectorPanel } from "/src/canvas/inspector/InspectorPanel.tsx";
+import { PropertyEditsProvider, createPropertyEdits } from "/src/canvas/property-edits.ts";
+import { propertiesTargetOf } from "/src/canvas/properties-target.ts";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+
+const enabled = { kind: "enabled" };
+const frame = {
+  id: "art-1",
+  name: "Trail landing",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 320,
+  page: "page-1",
+  html: "<!doctype html><html><body><button>Book a ride</button></body></html>",
+  mode: "fixed",
+};
+const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [frame], nodes: [] };
+const box = { x: 0, y: 0, width: 120, height: 40 };
+const styles = {
+  width: "120px",
+  "font-size": "16px",
+  "font-weight": "700",
+  color: "rgb(17, 34, 51)",
+  "text-align": "left",
+  "padding-top": "4px",
+  "padding-right": "8px",
+  "padding-bottom": "12px",
+  "padding-left": "16px",
+  "background-color": "#ff0000",
+  "border-width": "2.77778px",
+  "border-style": "solid",
+  "border-color": "#112233",
+  "border-radius": "4px 8px 4px 4px",
+  "box-shadow": "rgb(0, 0, 0) 0px 4px 12px 0px",
+  opacity: "0.5",
+};
+const inline =
+  "width: 120px; padding-top: 4px; background-color: #ff0000; border-style: solid; border-color: #112233; border-radius: 4px 8px 4px 4px; box-shadow: 0px 4px 12px #000000; opacity: 0.5";
+const snapshotFor = (text) => ({
+  root: {
+    id: "0",
+    tag: "html",
+    role: "column",
+    box: { x: 0, y: 0, width: 390, height: 320 },
+    text: "",
+    styles: {},
+    inline: "",
+    children: [
+      {
+        id: "0/0",
+        tag: "body",
+        role: "column",
+        box: { x: 0, y: 0, width: 390, height: 320 },
+        text: "",
+        styles: {},
+        inline: "",
+        children: [
+          {
+            id: "0/0/0",
+            tag: "button",
+            role: "button",
+            box,
+            text,
+            styles,
+            inline,
+            children: [],
+          },
+        ],
+      },
+    ],
+  },
+  digest: "0123456789abcdef",
+  nodes: 3,
+  depth: 3,
+  bytes: 256,
+  truncated: false,
+  truncation: [],
+  devicePixelRatio: 1.8,
+});
+const elementFor = () => ({
+  frameId: "art-1",
+  pageId: "page-1",
+  hit: { id: "0/0/0", ancestors: ["0", "0/0"], tag: "button", box },
+});
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => {
+      fn();
+    });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+const patches = [];
+function App() {
+  const [selected, setSelected] = useState(false);
+  const [text, setText] = useState("Book a ride");
+  const [propertyEdits] = useState(createPropertyEdits);
+  const panelRef = useRef(null);
+  const snapshot = snapshotFor(text);
+  const element = selected ? elementFor() : null;
+  const target = propertiesTargetOf({
+    scene,
+    frames: scene.frames,
+    notes: [],
+    selected: [],
+    element,
+    elementRead: "ready",
+    artboardSelected: selected ? null : "art-1",
+    snapshot: selected ? snapshot : null,
+    artboardName: selected ? "Trail landing" : null,
+  });
+  const selection = selected
+    ? { kind: "element", snapshot, nodeId: "0/0/0" }
+    : { kind: "artboard", frame };
+  const commands = {
+    frameId: "art-1",
+    lock: { control: enabled, pressed: false, run: () => {} },
+    move: { control: enabled, pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], run: () => {} },
+    copyLink: { control: enabled, notice: null, run: async () => {} },
+    download: { control: enabled, pending: false, notice: null, error: null, run: () => {} },
+  };
+  globalThis.__inspectorPanelApi = {
+    selectElement: () => runAct(() => setSelected(true)),
+    setText: (next) => runAct(() => setText(next)),
+    patches: () => patches.slice(),
+  };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      "div",
+      { "data-artifact-frame": "", style: { position: "relative", width: "100vw", height: "100vh" } },
+      createElement(
+        PropertyEditsProvider,
+        { value: propertyEdits },
+        createElement(
+          PropertiesPanel,
+          { target, panelRef, onClose: () => {}, onLeave: () => {} },
+          createElement(InspectorPanel, {
+            selection,
+            scene,
+            access: "edit",
+            oldVersion: false,
+            locked: false,
+            load: { status: "ready" },
+            commands,
+            arrange: enabled,
+            elementSize: null,
+            elementFrameId: selected ? "art-1" : null,
+            editScene: () => {},
+            liveScene: () => scene,
+            interior: {
+              requestInteriorPatch: (editTarget, ops, meta) => {
+                patches.push({ target: editTarget, ops, meta });
+              },
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+await runAct(() => root.render(createElement(App)));
 `;
 
 const STAGE_HARNESS_SOURCE = String.raw`
@@ -2403,6 +2579,7 @@ const harnessOf = () => {
         if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "/__canvas_inspector_harness__.ts") return "\0inspector-panel-harness.ts";
         if (id === "/__artboard_pick_helper__.ts") return "\0artboard-pick-helper.ts";
         if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
         return null;
@@ -2413,6 +2590,7 @@ const harnessOf = () => {
         if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0inspector-panel-harness.ts") return INSPECTOR_PANEL_HARNESS_SOURCE;
         if (id === "\0artboard-pick-helper.ts") {
           return [
             "const pickBodyOf = async (input) => {",
@@ -2471,7 +2649,8 @@ const harnessOf = () => {
             pathname !== "/__canvas_card_harness__" &&
             pathname !== "/__canvas_reading_harness__" &&
             pathname !== "/__canvas_stage_harness__" &&
-            pathname !== "/__canvas_style_harness__"
+            pathname !== "/__canvas_style_harness__" &&
+            pathname !== "/__canvas_inspector_harness__"
           )
             return next();
           res.setHeader("content-type", "text/html");
@@ -2479,11 +2658,12 @@ const harnessOf = () => {
           const reading = pathname === "/__canvas_reading_harness__";
           const stageHarness = pathname === "/__canvas_stage_harness__";
           const styleHarness = pathname === "/__canvas_style_harness__";
+          const inspectorHarness = pathname === "/__canvas_inspector_harness__";
           const style = reading
             ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
             : stageHarness
               ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
-              : styleHarness
+              : styleHarness || inspectorHarness
                 ? "html,body{margin:0;padding:0}"
                 : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
           const script = card
@@ -2494,7 +2674,9 @@ const harnessOf = () => {
                 ? "/__canvas_stage_harness__.ts"
                 : styleHarness
                   ? "/__canvas_style_harness__.ts"
-                  : "/__canvas_harness__.ts";
+                  : inspectorHarness
+                    ? "/__canvas_inspector_harness__.ts"
+                    : "/__canvas_harness__.ts";
           const html =
             "<!doctype html><html><head><style>" +
             style +
@@ -2671,6 +2853,212 @@ const openStyleHarness = async (run: (page: HarnessPage) => Promise<void>) => {
     await page.close();
   }
 };
+
+const openInspectorPanelHarness = async (
+  run: (page: HarnessPage) => Promise<void>,
+  viewport: { readonly width: number; readonly height: number } = { width: 390, height: 1600 },
+) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  await page.setViewportSize(viewport);
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_inspector_harness__`);
+    await page.locator("[data-artifact-frame] section[aria-label='Properties']").waitFor({ timeout: 90_000 });
+    await until(
+      () =>
+        page.evaluate(
+          () => typeof (globalThis as unknown as { __inspectorPanelApi?: unknown }).__inspectorPanelApi === "object",
+        ),
+      (ready) => ready,
+      "the inspector harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const selectInspectorElement = async (page: HarnessPage) => {
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as { __inspectorPanelApi: { selectElement: () => Promise<void> } }
+    ).__inspectorPanelApi.selectElement(),
+  );
+  await page.locator('section[aria-label="Properties"] [data-inspector-section="appearance"]').waitFor({
+    timeout: 10_000,
+  });
+};
+
+const openAllAppearanceRows = async (page: HarnessPage) => {
+  await page.getByRole("button", { name: "Edit each corner" }).click();
+  await page.getByRole("button", { name: "Border details" }).click();
+  await page.getByRole("button", { name: "Shadow details" }).click();
+};
+
+const evaluateScript = <T>(page: HarnessPage, script: string): Promise<T> =>
+  (page.evaluate as unknown as (expression: string) => Promise<T>)(script);
+
+type PanelLayout = {
+  readonly panel: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly headerBottom: number;
+  readonly firstSectionTop: number;
+  readonly bodyScrollWidth: number;
+  readonly bodyClientWidth: number;
+  readonly gridWidth: number;
+  readonly border: CompoundLayout | null;
+  readonly radius: CompoundLayout | null;
+  readonly shadow: CompoundLayout | null;
+  readonly pairs: {
+    readonly width: number | null;
+    readonly height: number | null;
+    readonly top: number | null;
+    readonly right: number | null;
+  };
+  readonly outOfBounds: readonly string[];
+  readonly overlaps: readonly string[];
+  readonly cutInputs: readonly string[];
+};
+
+type CompoundLayout = {
+  readonly width: number;
+  readonly right: number;
+  readonly left: number;
+  readonly innerWidth: number | null;
+  readonly innerLeft: number | null;
+  readonly innerRight: number | null;
+  readonly firstTop: number | null;
+  readonly secondTop: number | null;
+  readonly firstLeft: number | null;
+  readonly secondLeft: number | null;
+  readonly cornerLabels: readonly string[];
+  readonly cornerLabelRects: readonly ({ readonly width: number; readonly height: number } | null)[];
+};
+
+const panelLayoutOf = (page: HarnessPage) =>
+  evaluateScript<PanelLayout>(
+    page,
+    String.raw`(() => {
+      const boxOf = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height });
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const panelRect = panel.getBoundingClientRect();
+      const header = panel.firstElementChild;
+      const firstSection = panel.querySelector("[data-inspector-section]");
+      if (header === null || firstSection === null) throw new Error("Properties header or section is missing");
+      const body = panel.lastElementChild;
+      if (body !== null) body.scrollTop = 0;
+      const grid = panel.querySelector(".inspector-property-grid");
+      if (grid === null) throw new Error("property grid is missing");
+      const gridRect = grid.getBoundingClientRect();
+      const rows = Array.from(panel.querySelectorAll("[data-inspector-row]"));
+      const rowByLabel = (label) =>
+        rows.find((row) => row.querySelector(":scope > div:first-child > span:first-child")?.textContent?.trim() === label) ?? null;
+      const compoundOf = (label) => {
+        const row = rowByLabel(label);
+        if (row === null) return null;
+        const rect = row.getBoundingClientRect();
+        const inner = row.querySelector(".inspector-property-grid");
+        const innerRows = inner === null ? [] : Array.from(inner.querySelectorAll("[data-inspector-row]"));
+        const first = innerRows[0]?.getBoundingClientRect() ?? null;
+        const second = innerRows[1]?.getBoundingClientRect() ?? null;
+        return {
+          width: rect.width,
+          right: rect.right,
+          left: rect.left,
+          innerWidth: inner?.getBoundingClientRect().width ?? null,
+          innerLeft: inner?.getBoundingClientRect().left ?? null,
+          innerRight: inner?.getBoundingClientRect().right ?? null,
+          firstTop: first?.top ?? null,
+          secondTop: second?.top ?? null,
+          firstLeft: first?.left ?? null,
+          secondLeft: second?.left ?? null,
+          cornerLabels: innerRows.map((entry) => entry.querySelector(":scope > div:first-child > span:first-child")?.textContent?.trim() ?? ""),
+          cornerLabelRects: innerRows.map((entry) => {
+            const label = entry.querySelector(":scope > div:first-child > span:first-child");
+            if (label === null) return null;
+            const labelRect = label.getBoundingClientRect();
+            return { width: labelRect.width, height: labelRect.height };
+          }),
+        };
+      };
+      const inputBox = (label) => {
+        const input = panel.querySelector('input[aria-label="' + label + '"]');
+        if (input === null) return null;
+        return boxOf(input.getBoundingClientRect());
+      };
+      const outOfBounds = [];
+      for (const element of Array.from(panel.querySelectorAll("*"))) {
+        if (!(element instanceof HTMLElement) || element.closest(".sr-only") !== null) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const label = element.getAttribute("aria-label") ?? element.textContent?.slice(0, 24) ?? element.tagName;
+        if (rect.left < panelRect.left - 0.5 || rect.right > panelRect.right + 0.5)
+          outOfBounds.push(label + ": " + rect.left + "-" + rect.right + " outside " + panelRect.left + "-" + panelRect.right);
+      }
+      const textRects = [];
+      const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const text = node.textContent?.trim() ?? "";
+        if (text === "") continue;
+        const parent = node.parentElement;
+        if (parent === null || parent.closest(".sr-only") !== null) continue;
+        const style = getComputedStyle(parent);
+        if (style.visibility === "hidden" || style.display === "none") continue;
+        if (parent.closest("option") !== null) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        textRects.push({ text, box: boxOf(rect) });
+      }
+      const overlaps = [];
+      for (let first = 0; first < textRects.length; first += 1) {
+        const a = textRects[first];
+        for (let second = first + 1; second < textRects.length; second += 1) {
+          const b = textRects[second];
+          const overlapX = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+          const overlapY = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+          if (overlapX > 1 && overlapY > 1)
+            overlaps.push(a.text + " overlaps " + b.text + " (" + overlapX.toFixed(1) + "x" + overlapY.toFixed(1) + ")");
+        }
+      }
+      const cutInputs = [];
+      for (const input of Array.from(panel.querySelectorAll("input"))) {
+        if (input.scrollWidth > input.clientWidth + 1)
+          cutInputs.push((input.getAttribute("aria-label") ?? "input") + ": " + input.scrollWidth + " > " + input.clientWidth);
+      }
+      return {
+        panel: boxOf(panelRect),
+        headerBottom: header.getBoundingClientRect().bottom,
+        firstSectionTop: firstSection.getBoundingClientRect().top,
+        bodyScrollWidth: body?.scrollWidth ?? 0,
+        bodyClientWidth: body?.clientWidth ?? 0,
+        gridWidth: gridRect.width,
+        border: compoundOf("Border"),
+        radius: compoundOf("Radius"),
+        shadow: compoundOf("Shadow"),
+        pairs: {
+          width: inputBox("W")?.top ?? null,
+          height: inputBox("H")?.top ?? null,
+          top: inputBox("Top")?.top ?? null,
+          right: inputBox("Right")?.top ?? null,
+        },
+        outOfBounds,
+        overlaps,
+        cutInputs,
+      };
+    })()`,
+  );
 
 const dockField = '.canvas-comment-dock textarea[aria-label="Comment"]';
 
@@ -4791,6 +5179,169 @@ testBrowser("Design pins follow the theme while Deck keeps its original pin colo
         assert.equal(pins.design.color, "rgb(255, 255, 255)");
       }
     }
+  });
+});
+
+testBrowser(
+  "inspector appearance rows stay inside the panel with aligned pairs at 320, 390 and 200% text",
+  async () => {
+    const scenarios = [
+      { name: "320 px", width: 320, textScale: false },
+      { name: "390 px", width: 390, textScale: false },
+      { name: "200% text", width: 390, textScale: true },
+    ] as const;
+    for (const scenario of scenarios) {
+      await openInspectorPanelHarness(
+        async (page) => {
+          await selectInspectorElement(page);
+          await openAllAppearanceRows(page);
+          if (scenario.textScale) {
+            await evaluateScript<void>(
+              page,
+              String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              if (panel === null) throw new Error("Properties panel is missing");
+              const elements = Array.from(panel.querySelectorAll("*")).filter((element) => element instanceof HTMLElement);
+              const sizes = elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+              elements.forEach((element, index) => {
+                const size = sizes[index] ?? 0;
+                if (Number.isFinite(size) && size > 0) element.style.fontSize = (size * 2) + "px";
+              });
+            })()`,
+            );
+          }
+          const layout = await panelLayoutOf(page);
+          assert.ok(
+            layout.bodyScrollWidth <= layout.bodyClientWidth + 1,
+            `${scenario.name}: body scrolls horizontally ${layout.bodyScrollWidth} > ${layout.bodyClientWidth}`,
+          );
+          assert.deepEqual(layout.outOfBounds, [], `${scenario.name}: nothing leaves the panel`);
+          assert.deepEqual(layout.overlaps, [], `${scenario.name}: no text overlaps`);
+          assert.deepEqual(layout.cutInputs, [], `${scenario.name}: no input text is cut`);
+          assert.ok(
+            layout.firstSectionTop - layout.headerBottom >= 12,
+            `${scenario.name}: header gap is ${layout.firstSectionTop - layout.headerBottom}`,
+          );
+          for (const [name, row] of [
+            ["Border", layout.border],
+            ["Radius", layout.radius],
+            ["Shadow", layout.shadow],
+          ] as const) {
+            assert.ok(row !== null, `${scenario.name}: ${name} row exists`);
+            assert.ok(
+              Math.abs(row.width - layout.gridWidth) <= 1,
+              `${scenario.name}: ${name} takes the full grid width (${row.width} vs ${layout.gridWidth})`,
+            );
+            assert.ok(
+              row.innerWidth !== null && Math.abs(row.innerWidth - row.width) <= 1,
+              `${scenario.name}: ${name} expanded fields take the full row width`,
+            );
+            assert.ok(
+              row.innerLeft !== null &&
+                row.innerRight !== null &&
+                row.innerLeft >= row.left - 1 &&
+                row.innerRight <= row.right + 1,
+              `${scenario.name}: ${name} expanded fields stay inside its row`,
+            );
+            assert.ok(
+              row.firstTop !== null && row.secondTop !== null && Math.abs(row.firstTop - row.secondTop) <= 0.5,
+              `${scenario.name}: ${name} expanded fields share a top`,
+            );
+            assert.ok(
+              row.firstLeft !== null && row.secondLeft !== null && row.secondLeft > row.firstLeft,
+              `${scenario.name}: ${name} expanded fields sit in two columns`,
+            );
+          }
+          assert.deepEqual(layout.radius?.cornerLabels, ["Top left", "Top right", "Bottom right", "Bottom left"]);
+          for (const label of layout.radius?.cornerLabelRects ?? []) {
+            assert.ok(
+              label !== null && label.width > 0 && label.height > 0,
+              `${scenario.name}: corner label is visible`,
+            );
+          }
+          assert.ok(
+            layout.pairs.width !== null &&
+              layout.pairs.height !== null &&
+              Math.abs(layout.pairs.width - layout.pairs.height) <= 0.5,
+            `${scenario.name}: W (${layout.pairs.width}) and H (${layout.pairs.height}) fields share a top`,
+          );
+          assert.ok(
+            layout.pairs.top !== null &&
+              layout.pairs.right !== null &&
+              Math.abs(layout.pairs.top - layout.pairs.right) <= 0.5,
+            `${scenario.name}: Top (${layout.pairs.top}) and Right (${layout.pairs.right}) fields share a top`,
+          );
+        },
+        { width: scenario.width, height: 1600 },
+      );
+    }
+  },
+);
+
+testBrowser(
+  "a changed element reading updates the header and status without a new selection announcement",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      assert.equal(await page.getByRole("switch", { name: "Lock artboard" }).count(), 1);
+      await selectInspectorElement(page);
+      const status = () =>
+        evaluateScript<string>(
+          page,
+          `document.querySelector('section[aria-label="Properties"] p[role="status"].sr-only')?.textContent ?? ""`,
+        );
+      await until(status, (text) => text === "Button “Book a ride”", "the first reading announces");
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __inspectorPanelApi: { setText: (text: string) => Promise<void> } }
+        ).__inspectorPanelApi.setText("Book a tour"),
+      );
+      const after = await evaluateScript<{ readonly heading: string; readonly status: string }>(
+        page,
+        `(() => ({
+        heading: document.querySelector('section[aria-label="Properties"] h2')?.textContent ?? "",
+        status: document.querySelector('section[aria-label="Properties"] p[role="status"].sr-only')?.textContent ?? "",
+      }))()`,
+      );
+      assert.equal(after.heading, "Book a tour");
+      assert.equal(after.status, "Button “Book a tour”");
+    });
+  },
+);
+
+testBrowser("changing another border part writes the resolved width and never names a tag", async () => {
+  await openInspectorPanelHarness(async (page) => {
+    await selectInspectorElement(page);
+    await page.getByText("3px solid #112233").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Border details" }).click();
+    await page.getByRole("combobox", { name: "Style" }).click();
+    await page.getByRole("option", { name: "dashed" }).click();
+    const patches = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __inspectorPanelApi: {
+            patches: () => {
+              readonly target: { readonly name: string };
+              readonly ops: readonly {
+                readonly kind: string;
+                readonly name?: string;
+                readonly value?: string | null;
+              }[];
+            }[];
+          };
+        }
+      ).__inspectorPanelApi.patches(),
+    );
+    const last = patches.at(-1);
+    assert.ok(last !== undefined, "the border edit reached the interior session");
+    assert.equal(last.target.name, "Button “Book a ride” in Trail landing");
+    assert.deepEqual(
+      last.ops.filter((op) => op.kind === "inline-style"),
+      [
+        { kind: "inline-style", name: "border-width", value: "3px" },
+        { kind: "inline-style", name: "border-style", value: "dashed" },
+        { kind: "inline-style", name: "border-color", value: "#112233" },
+      ],
+    );
   });
 });
 

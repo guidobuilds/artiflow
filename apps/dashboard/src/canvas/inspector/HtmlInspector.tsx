@@ -45,7 +45,7 @@ import {
 import type { CanvasAccess } from "../canvas-access.ts";
 import type { InteriorHistoryQueue } from "../interior-edit-history.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { htmlSelectionNameOf } from "./selection-name.ts";
+import { elementTargetNameOf, htmlSelectionNameOf } from "./selection-name.ts";
 import type { InspectorLayoutCode, InspectorSectionId, InspectorState, LocatedHtmlNode } from "./inspector-layout.ts";
 import { InspectorSection } from "./InspectorSection.tsx";
 import { ColorField } from "./ColorField.tsx";
@@ -170,9 +170,17 @@ type EditContext = {
 
 const originLabel = (origin: InteriorValueOrigin): boolean => origin !== "override";
 
-function AddButton({ disabled, onAdd }: { readonly disabled: boolean; readonly onAdd: () => void }) {
+function AddButton({
+  label,
+  disabled,
+  onAdd,
+}: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly onAdd: () => void;
+}) {
   return (
-    <Button variant="secondary" size="sm" disabled={disabled} onClick={onAdd}>
+    <Button variant="secondary" size="sm" aria-label={`Add ${label.toLowerCase()}`} disabled={disabled} onClick={onAdd}>
       Add
     </Button>
   );
@@ -183,32 +191,42 @@ function NoneRow({
   label,
   onAdd,
   disabled,
+  wide = false,
 }: {
   readonly ctx: EditContext;
   readonly label: string;
   readonly onAdd: () => void;
   readonly disabled?: boolean;
+  readonly wide?: boolean;
 }) {
   if (ctx.readOnly) {
     return (
-      <PropertyRow label={label} readOnly>
+      <PropertyRow label={label} readOnly wide={wide}>
         <ReadOnlyValue value="None" />
       </PropertyRow>
     );
   }
   return (
-    <PropertyRow label={label}>
-      <div className="flex items-center justify-between gap-2">
+    <PropertyRow label={label} wide={wide}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <ReadOnlyValue value="None" />
-        <AddButton disabled={ctx.disabled || disabled === true} onAdd={onAdd} />
+        <AddButton label={label} disabled={ctx.disabled || disabled === true} onAdd={onAdd} />
       </div>
     </PropertyRow>
   );
 }
 
-function UnsupportedRow({ label, value }: { readonly label: string; readonly value: string }) {
+function UnsupportedRow({
+  label,
+  value,
+  wide = false,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly wide?: boolean;
+}) {
   return (
-    <PropertyRow label={label} readOnly>
+    <PropertyRow label={label} readOnly wide={wide}>
       <ReadOnlyValue value={value} />
     </PropertyRow>
   );
@@ -759,11 +777,11 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorBorderOf(ctx.source);
   const [open, setOpen] = useState(false);
   const attempted = asBorderAttempt(ctx.attempted.border);
-  if (value.state === "unsupported") return <UnsupportedRow label="Border" value={value.label} />;
+  if (value.state === "unsupported") return <UnsupportedRow label="Border" value={value.label} wide />;
   if (value.state === "none") {
     if (ctx.readOnly) {
       return (
-        <PropertyRow label="Border" readOnly origin={originLabel(value.origin)}>
+        <PropertyRow label="Border" readOnly wide origin={originLabel(value.origin)}>
           <ReadOnlyValue value="None" />
         </PropertyRow>
       );
@@ -772,6 +790,7 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
       <NoneRow
         ctx={ctx}
         label="Border"
+        wide
         onAdd={() => ctx.commit("border", "Border", "None", undefined, htmlBorderOps(ctx.node, HTML_DEFAULT_BORDER))}
       />
     );
@@ -779,7 +798,7 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
   const real = value.value;
   if (ctx.readOnly) {
     return (
-      <PropertyRow label="Border" readOnly origin={originLabel(value.origin)}>
+      <PropertyRow label="Border" readOnly wide origin={originLabel(value.origin)}>
         <ReadOnlyValue value={htmlBorderTextOf(real)} />
       </PropertyRow>
     );
@@ -789,87 +808,88 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
   const update = (next: InteriorBorderValue) =>
     ctx.commit("border", "Border", savedText, next, htmlBorderOps(ctx.node, next));
   return (
-    <>
-      <PropertyRow
-        label="Border"
-        origin={originLabel(value.origin)}
-        onReset={
-          value.origin === "override"
-            ? () => ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"))
-            : undefined
-        }
-        resetLabel="Remove"
-        resetDisabled={ctx.disabled}
-        aside={
-          <ToggleButton label="Border" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
-            {open ? "Hide" : "Expand"}
-          </ToggleButton>
-        }
-      >
+    <PropertyRow
+      label="Border"
+      wide
+      origin={originLabel(value.origin)}
+      onReset={
+        value.origin === "override"
+          ? () => ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"))
+          : undefined
+      }
+      resetLabel="Remove"
+      resetDisabled={ctx.disabled}
+      aside={
+        <ToggleButton label="Border details" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
+          {open ? "Hide" : "Expand"}
+        </ToggleButton>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-2">
         <ReadOnlyValue value={htmlBorderTextOf(current)} />
-      </PropertyRow>
-      {open ? (
-        <div className="flex flex-col gap-2 pl-2">
-          <PropertyRow label="Color">
-            <ColorField
-              name={`${ctx.node.id}:border:color`}
-              label="Color"
-              value={interiorColorText(current.color)}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("border")}
-              onChange={(next) => {
-                const parsed = interiorColorOf(next);
-                if (parsed === null) return;
-                update({ ...current, color: parsed });
-              }}
-            />
-          </PropertyRow>
-          <PropertyRow label="Width">
-            <NumberField
-              fieldKey={`html:${ctx.node.id}:border:width`}
-              label="Width"
-              value={current.width}
-              min={0}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("border")}
-              onCommit={(next) => update({ ...current, width: next })}
-            />
-          </PropertyRow>
-          <PropertyRow label="Style">
-            <Select
-              label="Style"
-              value={current.style}
-              options={[
-                { value: "", label: "From artboard", separated: true, muted: true },
-                ...BORDER_STYLE_OPTIONS.map((style) => ({ value: style, label: style })),
-              ]}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("border")}
-              onChange={(next) => {
-                if (next === "") {
-                  ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"));
-                  return;
-                }
-                update({ ...current, style: next });
-              }}
-            />
-          </PropertyRow>
-          <PropertyRow label="Sides">
-            <MultiSelect
-              label="Sides"
-              values={[...current.sides]}
-              options={BORDER_SIDES.map((side) => ({ value: side, label: BORDER_SIDE_LABELS[side] }))}
-              allLabel="All sides"
-              emptyLabel="No sides"
-              minSelected={1}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("border")}
-              onChange={(next) => update({ ...current, sides: BORDER_SIDES.filter((side) => next.includes(side)) })}
-            />
-          </PropertyRow>
-        </div>
-      ) : null}
-    </>
+        {open ? (
+          <PropertyGrid>
+            <PropertyRow label="Color">
+              <ColorField
+                name={`${ctx.node.id}:border:color`}
+                label="Color"
+                value={interiorColorText(current.color)}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("border")}
+                onChange={(next) => {
+                  const parsed = interiorColorOf(next);
+                  if (parsed === null) return;
+                  update({ ...current, color: parsed });
+                }}
+              />
+            </PropertyRow>
+            <PropertyRow label="Width">
+              <NumberField
+                fieldKey={`html:${ctx.node.id}:border:width`}
+                label="Width"
+                value={current.width}
+                min={0}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("border")}
+                onCommit={(next) => update({ ...current, width: next })}
+              />
+            </PropertyRow>
+            <PropertyRow label="Style">
+              <Select
+                label="Style"
+                value={current.style}
+                options={[
+                  { value: "", label: "From artboard", separated: true, muted: true },
+                  ...BORDER_STYLE_OPTIONS.map((style) => ({ value: style, label: style })),
+                ]}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("border")}
+                onChange={(next) => {
+                  if (next === "") {
+                    ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"));
+                    return;
+                  }
+                  update({ ...current, style: next });
+                }}
+              />
+            </PropertyRow>
+            <PropertyRow label="Sides">
+              <MultiSelect
+                label="Sides"
+                values={[...current.sides]}
+                options={BORDER_SIDES.map((side) => ({ value: side, label: BORDER_SIDE_LABELS[side] }))}
+                allLabel="All sides"
+                emptyLabel="No sides"
+                minSelected={1}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("border")}
+                onChange={(next) => update({ ...current, sides: BORDER_SIDES.filter((side) => next.includes(side)) })}
+              />
+            </PropertyRow>
+          </PropertyGrid>
+        ) : null}
+      </div>
+    </PropertyRow>
   );
 }
 
@@ -877,11 +897,11 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorRadiusOf(ctx.source);
   const [editEach, setEditEach] = useState(false);
   const attempted = asRadiusAttempt(ctx.attempted.radius);
-  if (value.state === "unsupported") return <UnsupportedRow label="Radius" value={value.label} />;
+  if (value.state === "unsupported") return <UnsupportedRow label="Radius" value={value.label} wide />;
   const real = value.state === "value" ? value.value : HTML_DEFAULT_RADIUS;
   if (ctx.readOnly) {
     return (
-      <PropertyRow label="Radius" readOnly origin={originLabel(value.origin)}>
+      <PropertyRow label="Radius" readOnly wide origin={originLabel(value.origin)}>
         <ReadOnlyValue value={htmlRadiusTextOf(real)} />
       </PropertyRow>
     );
@@ -899,32 +919,32 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
     { key: "bottomLeft", label: "Bottom left" },
   ];
   return (
-    <>
-      <PropertyRow
-        label="Radius"
-        mixed={!uniform && !editEach}
-        origin={originLabel(value.origin)}
-        onReset={
-          value.origin === "override"
-            ? () => ctx.commit("radius", "Radius", savedText, undefined, htmlResetOps(ctx.node, "radius"))
-            : undefined
-        }
-        resetDisabled={ctx.disabled}
-        aside={
-          <ToggleButton
-            label="Edit each"
-            expanded={editEach}
-            onToggle={() => setEditEach((currentEach) => !currentEach)}
-          >
-            Edit each
-          </ToggleButton>
-        }
-      >
-        {editEach ? (
-          <PropertyGrid>
-            {corners.map((corner) => (
+    <PropertyRow
+      label="Radius"
+      wide
+      mixed={!uniform && !editEach}
+      origin={originLabel(value.origin)}
+      onReset={
+        value.origin === "override"
+          ? () => ctx.commit("radius", "Radius", savedText, undefined, htmlResetOps(ctx.node, "radius"))
+          : undefined
+      }
+      resetDisabled={ctx.disabled}
+      aside={
+        <ToggleButton
+          label="Edit each corner"
+          expanded={editEach}
+          onToggle={() => setEditEach((currentEach) => !currentEach)}
+        >
+          Edit each
+        </ToggleButton>
+      }
+    >
+      {editEach ? (
+        <PropertyGrid>
+          {corners.map((corner) => (
+            <PropertyRow key={corner.key} label={corner.label}>
               <NumberField
-                key={corner.key}
                 fieldKey={`html:${ctx.node.id}:radius:${corner.key}`}
                 label={corner.label}
                 value={current[corner.key]}
@@ -933,21 +953,21 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
                 invalid={ctx.refusalFor("radius")}
                 onCommit={(next) => update({ ...current, [corner.key]: next })}
               />
-            ))}
-          </PropertyGrid>
-        ) : (
-          <NumberField
-            fieldKey={`html:${ctx.node.id}:radius`}
-            label="Radius"
-            value={uniform ? current.topLeft : 0}
-            min={0}
-            disabled={ctx.disabled}
-            invalid={ctx.refusalFor("radius")}
-            onCommit={(next) => update({ topLeft: next, topRight: next, bottomRight: next, bottomLeft: next })}
-          />
-        )}
-      </PropertyRow>
-    </>
+            </PropertyRow>
+          ))}
+        </PropertyGrid>
+      ) : (
+        <NumberField
+          fieldKey={`html:${ctx.node.id}:radius`}
+          label="Radius"
+          value={uniform ? current.topLeft : 0}
+          min={0}
+          disabled={ctx.disabled}
+          invalid={ctx.refusalFor("radius")}
+          onCommit={(next) => update({ topLeft: next, topRight: next, bottomRight: next, bottomLeft: next })}
+        />
+      )}
+    </PropertyRow>
   );
 }
 
@@ -955,11 +975,11 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorShadowOf(ctx.source);
   const [open, setOpen] = useState(false);
   const attempted = asShadowAttempt(ctx.attempted.shadow);
-  if (value.state === "unsupported") return <UnsupportedRow label="Shadow" value={value.label} />;
+  if (value.state === "unsupported") return <UnsupportedRow label="Shadow" value={value.label} wide />;
   if (value.state === "none") {
     if (ctx.readOnly) {
       return (
-        <PropertyRow label="Shadow" readOnly origin={originLabel(value.origin)}>
+        <PropertyRow label="Shadow" readOnly wide origin={originLabel(value.origin)}>
           <ReadOnlyValue value="None" />
         </PropertyRow>
       );
@@ -968,6 +988,7 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
       <NoneRow
         ctx={ctx}
         label="Shadow"
+        wide
         onAdd={() => ctx.commit("shadow", "Shadow", "None", undefined, htmlShadowOps(HTML_DEFAULT_SHADOW))}
       />
     );
@@ -975,7 +996,7 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
   const real = value.value;
   if (ctx.readOnly) {
     return (
-      <PropertyRow label="Shadow" readOnly origin={originLabel(value.origin)}>
+      <PropertyRow label="Shadow" readOnly wide origin={originLabel(value.origin)}>
         <ReadOnlyValue value={htmlShadowTextOf(real)} />
       </PropertyRow>
     );
@@ -984,80 +1005,81 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
   const savedText = htmlShadowTextOf(real);
   const update = (next: InteriorShadowValue) => ctx.commit("shadow", "Shadow", savedText, next, htmlShadowOps(next));
   return (
-    <>
-      <PropertyRow
-        label="Shadow"
-        origin={originLabel(value.origin)}
-        onReset={
-          value.origin === "override"
-            ? () => ctx.commit("shadow", "Shadow", savedText, undefined, htmlResetOps(ctx.node, "shadow"))
-            : undefined
-        }
-        resetLabel="Remove"
-        resetDisabled={ctx.disabled}
-        aside={
-          <ToggleButton label="Shadow" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
-            {open ? "Hide" : "Expand"}
-          </ToggleButton>
-        }
-      >
+    <PropertyRow
+      label="Shadow"
+      wide
+      origin={originLabel(value.origin)}
+      onReset={
+        value.origin === "override"
+          ? () => ctx.commit("shadow", "Shadow", savedText, undefined, htmlResetOps(ctx.node, "shadow"))
+          : undefined
+      }
+      resetLabel="Remove"
+      resetDisabled={ctx.disabled}
+      aside={
+        <ToggleButton label="Shadow details" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
+          {open ? "Hide" : "Expand"}
+        </ToggleButton>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-2">
         <ReadOnlyValue value={htmlShadowTextOf(current)} />
-      </PropertyRow>
-      {open ? (
-        <div className="flex flex-col gap-2 pl-2">
-          <PropertyRow label="Color">
-            <ColorField
-              name={`${ctx.node.id}:shadow:color`}
-              label="Color"
-              value={interiorColorText(current.color)}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("shadow")}
-              onChange={(next) => {
-                const parsed = interiorColorOf(next);
-                if (parsed === null) return;
-                update({ ...current, color: parsed });
-              }}
-            />
-          </PropertyRow>
-          <PropertyRow label="X">
-            <NumberField
-              fieldKey={`html:${ctx.node.id}:shadow:x`}
-              label="X"
-              value={current.x}
-              min={-512}
-              max={512}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("shadow")}
-              onCommit={(next) => update({ ...current, x: next })}
-            />
-          </PropertyRow>
-          <PropertyRow label="Y">
-            <NumberField
-              fieldKey={`html:${ctx.node.id}:shadow:y`}
-              label="Y"
-              value={current.y}
-              min={-512}
-              max={512}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("shadow")}
-              onCommit={(next) => update({ ...current, y: next })}
-            />
-          </PropertyRow>
-          <PropertyRow label="Blur">
-            <NumberField
-              fieldKey={`html:${ctx.node.id}:shadow:blur`}
-              label="Blur"
-              value={current.blur}
-              min={0}
-              max={512}
-              disabled={ctx.disabled}
-              invalid={ctx.refusalFor("shadow")}
-              onCommit={(next) => update({ ...current, blur: next })}
-            />
-          </PropertyRow>
-        </div>
-      ) : null}
-    </>
+        {open ? (
+          <PropertyGrid>
+            <PropertyRow label="Color">
+              <ColorField
+                name={`${ctx.node.id}:shadow:color`}
+                label="Color"
+                value={interiorColorText(current.color)}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("shadow")}
+                onChange={(next) => {
+                  const parsed = interiorColorOf(next);
+                  if (parsed === null) return;
+                  update({ ...current, color: parsed });
+                }}
+              />
+            </PropertyRow>
+            <PropertyRow label="X">
+              <NumberField
+                fieldKey={`html:${ctx.node.id}:shadow:x`}
+                label="X"
+                value={current.x}
+                min={-512}
+                max={512}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("shadow")}
+                onCommit={(next) => update({ ...current, x: next })}
+              />
+            </PropertyRow>
+            <PropertyRow label="Y">
+              <NumberField
+                fieldKey={`html:${ctx.node.id}:shadow:y`}
+                label="Y"
+                value={current.y}
+                min={-512}
+                max={512}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("shadow")}
+                onCommit={(next) => update({ ...current, y: next })}
+              />
+            </PropertyRow>
+            <PropertyRow label="Blur">
+              <NumberField
+                fieldKey={`html:${ctx.node.id}:shadow:blur`}
+                label="Blur"
+                value={current.blur}
+                min={0}
+                max={512}
+                disabled={ctx.disabled}
+                invalid={ctx.refusalFor("shadow")}
+                onCommit={(next) => update({ ...current, blur: next })}
+              />
+            </PropertyRow>
+          </PropertyGrid>
+        ) : null}
+      </div>
+    </PropertyRow>
   );
 }
 
@@ -1306,12 +1328,12 @@ export function HtmlInspector({
 }: HtmlInspectorProps) {
   const readOnly = access !== "edit" || oldVersion || state === "read-only" || state === "old-version";
   const disabled = locked || state === "locked" || access !== "edit";
-  const source = htmlValueSourceOf(node);
+  const source = htmlValueSourceOf(node, snapshot?.devicePixelRatio);
   const frameId = elementFrameId ?? "";
   const target: Target = {
     frameId,
     nodeId: node.id,
-    name: `<${node.tag}> in ${frameName ?? "artboard"}`,
+    name: elementTargetNameOf(snapshot, node.id, frameName ?? artboardName ?? null, node.tag),
   };
   const refusal = interior?.interiorWriteRefusal ?? null;
   const hereRefusal = refusal !== null && refusal.nodeId === node.id && (frameId === "" || refusal.frameId === frameId);
