@@ -1050,11 +1050,38 @@ test("the css keeps type muted, name cut, focus inside, hidden subtle and select
 
 test("the css uses the 681px container layout, coarse wrapping, reduced motion and no touch tooltip", () => {
   const css = dashboardCss();
-  assert.match(css, /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;/);
-  assert.match(
-    css,
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;/,
-  );
+  const blocks = (condition: string): string[] => {
+    const found: string[] = [];
+    let cursor = 0;
+    for (;;) {
+      const start = css.indexOf(`@container ${condition}`, cursor);
+      if (start < 0) break;
+      const open = css.indexOf("{", start);
+      let depth = 0;
+      let end = open;
+      for (; end < css.length; end += 1) {
+        if (css[end] === "{") depth += 1;
+        else if (css[end] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            end += 1;
+            break;
+          }
+        }
+      }
+      found.push(css.slice(start, end));
+      cursor = end;
+    }
+    return found;
+  };
+  const inclusive = blocks("(width <= 681px)");
+  assert.equal(inclusive.length, 1);
+  assert.match(inclusive[0] ?? "", /\.canvas-interior-row \{/);
+  const exclusive = blocks("(width < 681px)");
+  assert.equal(exclusive.length, 1);
+  assert.equal(exclusive[0]?.includes(".canvas-interior-"), false);
+  assert.match(inclusive[0] ?? "", /\.canvas-interior-row \{[^}]*min-height: 44px;/);
+  assert.match(inclusive[0] ?? "", /\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;/);
   assert.match(
     css,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*canvas-interior-item-selected[\s\S]*canvas-interior-name[\s\S]*\}/,
@@ -1079,22 +1106,22 @@ test("the css keeps the chevron 14px, rows 26px inside the border, a 5px icon ga
   assert.match(css, /\.canvas-interior-chev \{[^}]*width: 14px;[^}]*height: 14px;/s);
   assert.match(
     css,
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;[^}]*padding-left: calc\(var\(--canvas-interior-indent, 4px\) - 4px\);/,
+    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;[^}]*padding-left: calc\(var\(--canvas-interior-indent, 4px\) - 4px\);/,
   );
   assert.match(
     css,
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;[^}]*margin-right: -14px;/,
+    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;[^}]*margin-right: -14px;/,
   );
 });
 
 test("selected labels flow inline in narrow and coarse layouts and break words only when needed", () => {
   const css = dashboardCss();
   const inline = [
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
+    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
+    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
-    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
+    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
   ];
   for (const pattern of inline) assert.match(css, pattern);

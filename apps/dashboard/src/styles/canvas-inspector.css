@@ -602,7 +602,7 @@
   font-size: 11px;
   font-weight: 500;
 }
-@container (width < 681px) {
+@container (width <= 681px) {
   .canvas-interior-row {
     min-height: 44px;
     padding-left: calc(var(--canvas-interior-indent, 4px) - 4px);
