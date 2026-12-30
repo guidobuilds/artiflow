@@ -213,10 +213,10 @@ test("guides render as an overlay without touching node geometry", () => {
   assert.equal(play.includes('id="guides"'), false, "Play offers no guides toggle");
 });
 
-test("a locked artboard refuses moves and removals while its words stay editable", () => {
+test("a locked artboard refuses moves, removals and content edits", () => {
   const scene = apply(base(), [
-    { op: "update_frame", id: "c", props: { locked: true } },
     { op: "add_node", frameId: "c", node: { id: "c1", type: "text", x: 0, y: 0, w: 100, h: 20, text: "C" } },
+    { op: "update_frame", id: "c", props: { locked: true } },
   ]);
   assert.equal(scene.frames[2]?.locked, true);
 
@@ -237,7 +237,8 @@ test("a locked artboard refuses moves and removals while its words stay editable
     { op: "update_node", id: "c1", props: { fill: "#e8f0ff" } },
     { op: "update_node", id: "c1", props: { style: { fontSize: 18, color: "#112233" } } },
   ]);
-  assert.equal(editWords.ok, true, "words and colours stay editable while the artboard is locked");
+  assert.equal(editWords.ok, false, "words and colours stay locked with the artboard");
+  if (!editWords.ok) assert.equal(editWords.reason, "frame_locked");
 
   const rename = applySceneOperations(scene, [{ op: "update_frame", id: "c", props: { name: "Approved B" } }]);
   assert.equal(rename.ok, false, "renaming the locked artboard is a structural change");

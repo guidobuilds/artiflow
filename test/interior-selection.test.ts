@@ -49,7 +49,7 @@ const envelope = (message: Record<string, unknown>) => ({
 test("the injected document carries one interior bridge and no second copy", () => {
   const document = interiorDocumentOf("<html><body>hi</body></html>", nonce);
   assert.equal(document.split('data-artiflow-interior="').length - 1, 1);
-  assert.equal(document.split('data-artiflow-appearance="').length - 1, 1);
+  assert.equal(document.split('data-artiflow-appearance="').length - 1, 0);
   assert.equal(document.split('data-artiflow-insert="').length - 1, 1);
 });
 

@@ -109,6 +109,27 @@ test("the link editor closes before an open comment draft on Escape", () => {
   assert.ok(DISMISS_LEVEL[level] > DISMISS_LEVEL.commentField, `${String(level)} sits above an open comment draft`);
 });
 
+test("an inspector field closes after an open popover and before the panel", () => {
+  assert.ok(DISMISS_LEVEL.inspectorField > DISMISS_LEVEL.panel);
+  assert.ok(DISMISS_LEVEL.inspectorField < DISMISS_LEVEL.popover);
+  const stack = createDismissStack();
+  const closed: string[] = [];
+  for (const [name, level] of [
+    ["panel", DISMISS_LEVEL.panel],
+    ["field", DISMISS_LEVEL.inspectorField],
+    ["popover", DISMISS_LEVEL.popover],
+  ] as const) {
+    let release: () => void = () => {};
+    const unregister = stack.register(level, () => {
+      closed.push(name);
+      release();
+    });
+    release = unregister;
+  }
+  for (let index = 0; index < 3; index += 1) assert.equal(stack.handleKey(keyEvent("Escape").event), true);
+  assert.deepEqual(closed, ["popover", "field", "panel"]);
+});
+
 test("with nothing open escape passes through untouched", () => {
   const stack = createDismissStack();
   const { event, seen } = keyEvent("Escape");

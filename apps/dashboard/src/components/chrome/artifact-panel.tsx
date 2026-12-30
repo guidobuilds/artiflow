@@ -15,8 +15,8 @@ const FLOATING = cn(
   "absolute top-[124px] right-4 z-16 flex max-h-[min(calc(100%-200px),calc(100%-132px-var(--artifact-keyboard,0px)))] w-[320px] touch-pan-y flex-col overflow-hidden overscroll-contain",
   "rounded-[12px] border border-line-strong bg-bg-raised px-[14px] py-2 shadow-floating outline-none animate-pop-in motion-reduce:animate-none",
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-  "@max-[681px]:top-[max(min(45%,calc(100%-var(--artifact-keyboard,0px)-200px)),128px)] @max-[681px]:right-0 @max-[681px]:bottom-[var(--artifact-keyboard,0px)] @max-[681px]:left-0 @max-[681px]:z-26 @max-[681px]:max-h-none @max-[681px]:w-auto",
-  "@max-[681px]:rounded-b-none @max-[681px]:border-x-0 @max-[681px]:border-b-0",
+  "@max-[682px]:top-[max(min(45%,calc(100%-var(--artifact-keyboard,0px)-200px)),128px)] @max-[682px]:right-0 @max-[682px]:bottom-[var(--artifact-keyboard,0px)] @max-[682px]:left-0 @max-[682px]:z-26 @max-[682px]:max-h-none @max-[682px]:w-auto",
+  "@max-[682px]:rounded-b-none @max-[682px]:border-x-0 @max-[682px]:border-b-0",
 );
 
 const KEYBOARD_VARIABLE = "--artifact-keyboard";
@@ -73,6 +73,7 @@ function PanelHeader({
   onClose,
   titleRef,
   sticky = false,
+  closeClassName = "@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3",
 }: {
   title: string;
   detail?: string;
@@ -80,6 +81,7 @@ function PanelHeader({
   onClose: () => void;
   titleRef?: Ref<HTMLHeadingElement>;
   sticky?: boolean;
+  closeClassName?: string;
 }) {
   return (
     <div
@@ -106,7 +108,7 @@ function PanelHeader({
           shortcut="Esc"
           tooltipAlign="end"
           onClick={onClose}
-          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          className={closeClassName}
         />
       </div>
     </div>
@@ -139,7 +141,12 @@ export function ArtifactFloatingPanel({
       className={FLOATING}
       onBlur={onBlur}
     >
-      <PanelHeader title={title} detail={detail} onClose={onClose} />
+      <PanelHeader
+        title={title}
+        detail={detail}
+        onClose={onClose}
+        closeClassName="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
+      />
       <div
         ref={bodyRef}
         className="mr-[-14px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-[14px]"

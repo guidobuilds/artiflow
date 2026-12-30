@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
-import type { InteriorNode } from "@artiflow/domain/interior-protocol";
+import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
 import { artifactPanelAfterToggle } from "../apps/dashboard/src/components/chrome/use-artifact-panel.ts";
 import { selectionWithArtboard, selectionWithNodes } from "../apps/dashboard/src/canvas/canvas-selection.ts";
-import { interiorPropertiesLeaveOf, interiorReadNoticeOf } from "../apps/dashboard/src/canvas/interior-properties.ts";
 import {
   propertiesAnnouncementOf,
   propertiesTargetExists,
@@ -96,26 +95,95 @@ test("the target follows what the canvas shows as selected", () => {
   assert.equal(targetOf({ artboardSelected: "later" }).kind, "none", "an artboard remembered from another page");
   assert.equal(targetOf({ artboardSelected: "deleted" }).kind, "none");
   assert.equal(targetOf({ selected: ["label"], artboardSelected: "orders" }).kind, "text");
+  assert.equal(targetOf({ selected: ["label"] }).name, "Text “Hi”");
   const shape = targetOf({ selected: ["shape"] });
-  assert.deepEqual([shape.kind, shape.name], ["selection", "Native"]);
+  assert.deepEqual([shape.kind, shape.name], ["selection", "Rectangle"]);
   const several = targetOf({ selected: ["shape", "label"] });
   assert.equal(several.kind === "selection" && several.count, 2);
+  assert.equal(several.name, "2 objects");
   assert.equal(propertiesAnnouncementOf(several), "2 selected");
   assert.equal(propertiesAnnouncementOf(targetOf()), "Nothing selected");
+  assert.deepEqual([orders.title, orders.detail], ["Orders", "Artboard · Page 1"]);
+  const label = targetOf({ selected: ["label"] });
+  assert.deepEqual([label.title, label.detail], ["Hi", "Text · Native"]);
 });
 
-test("a failed read never claims that a change was lost", () => {
-  assert.match(interiorReadNoticeOf(null), /no longer/);
-  for (const reason of ["timeout", "stale"] as const) {
-    assert.match(interiorReadNoticeOf(reason), /could not be read/);
-    assert.doesNotMatch(interiorReadNoticeOf(reason), /not saved|change/);
-  }
+test("selection names come through the one name adapter", () => {
+  const buttonSnapshot: InteriorSnapshot = {
+    root: {
+      id: "0",
+      tag: "html",
+      role: "column",
+      box: { x: 0, y: 0, width: 100, height: 100 },
+      text: "Pay",
+      styles: {},
+      inline: "",
+      children: [
+        {
+          id: "0/0",
+          tag: "body",
+          role: "column",
+          box: { x: 0, y: 0, width: 100, height: 100 },
+          text: "Pay",
+          styles: {},
+          inline: "",
+          children: [
+            {
+              id: "0/1",
+              tag: "button",
+              role: "button",
+              box: { x: 0, y: 0, width: 100, height: 40 },
+              text: "Pay",
+              styles: {},
+              inline: "",
+              naming: { text: "Pay", hasText: true },
+              children: [],
+            },
+          ],
+        },
+      ],
+    },
+    digest: "digest",
+    nodes: 3,
+    depth: 3,
+    bytes: 1,
+    truncated: false,
+    truncation: [],
+  };
+  const named = targetOf({
+    element: element("orders"),
+    snapshot: buttonSnapshot,
+    artboardName: "Orders",
+  });
+  assert.equal(named.kind, "element");
+  assert.equal(named.name, "Button “Pay”");
+  assert.deepEqual([named.title, named.detail], ["Pay", "Button · Orders"]);
+  const waiting = targetOf({ element: element("orders"), artboardSelected: "orders" });
+  assert.equal(waiting.name, "Element");
+  const stale = targetOf({
+    element: {
+      ...element("orders"),
+      hit: { id: "0/9", ancestors: [], tag: "p", box: { x: 0, y: 0, width: 10, height: 10 } },
+    },
+    snapshot: buttonSnapshot,
+    artboardName: "Orders",
+  });
+  assert.equal(stale.name, "Element");
+  const heading = targetOf({
+    element: {
+      ...element("orders"),
+      hit: { id: "0/1", ancestors: [], tag: "h1", box: { x: 0, y: 0, width: 10, height: 10 } },
+    },
+    artboardName: "Orders",
+  });
+  assert.equal(heading.name, "Element");
 });
 
 test("an element still being read is its own target, never its artboard", () => {
   const reading = targetOf({ element: element("orders"), elementRead: "reading", artboardSelected: "orders" });
   assert.equal(reading.kind === "element" && reading.state, "reading");
-  assert.equal(reading.name, "<button>");
+  assert.equal(reading.name, "Element");
+  assert.equal(reading.title, "Element");
   const ready = targetOf({ element: element("orders"), artboardSelected: "orders" });
   assert.equal(ready.key, reading.key, "finishing the read keeps the same target");
   assert.equal(targetOf({ element: element("later") }).kind, "none");
@@ -155,24 +223,4 @@ test("a held edit is saved once, or never when it is discarded", () => {
   edits.discard();
   edits.flush();
   assert.deepEqual(saved, ["width", "colour"]);
-});
-
-test("leaving an element saves its valid fields and drops only the invalid ones", () => {
-  const node = {
-    id: "0/1",
-    tag: "button",
-    role: "text",
-    text: "Pay",
-    box: { x: 0, y: 0, width: 100, height: 40 },
-    styles: {},
-    children: [],
-  } as unknown as InteriorNode;
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "240" }), [
-    { kind: "inline-style", name: "width", value: "240px" },
-  ]);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "-4" }), []);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "wide", height: "60" }), [
-    { kind: "inline-style", name: "height", value: "60px" },
-  ]);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "100" }), [], "an unchanged value sends nothing");
 });

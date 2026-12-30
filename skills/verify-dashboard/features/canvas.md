@@ -16,6 +16,19 @@ the top bar.
 - `canvas-undo` reverts the last edit from the Undo button or `Ctrl+Z`, and `Redo` reapplies it.
 - `canvas-properties` opens and closes the floating Properties panel; it starts closed and follows the
   selection while it is open.
+- `canvas-properties-by-type` shows the sections and values Properties offers for each kind of
+  selection: an artboard, a rectangle, text or a note, an image, a line, several objects, an element
+  of a screen, a form field and a vector part.
+- `canvas-properties-edit` saves a value from Properties and Undo and Redo change the field, the
+  preview and the stored Design.
+- `canvas-properties-lock` locks and unlocks an artboard from Properties, keeps its values visible
+  while locked and shows the fields disabled.
+- `canvas-properties-reader` shows readers and commenters the values of an element and a native
+  rectangle with no edit controls.
+- `canvas-properties-old-version` shows the old-version notice, read-only values and
+  `Go to current version`.
+- `canvas-properties-refusal` keeps a refused save beside its field with `Try again` and
+  `Use saved value`.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
 - `canvas-layers` lists the selected artboard's layers in **Pages and layers**, names each layer from its
   visible content, numbers repeated names, marks hidden layers, and selects, navigates or moves layers
@@ -31,6 +44,16 @@ the top bar.
 - Choose `Undo` or `Redo` in the `Edit` toolbar, or press `Ctrl+Z`.
 - Choose `Properties` at the top right of the canvas, or press `I` while the canvas has focus, to open
   or close the settings of whatever is selected.
+- Select an artboard, a native object or an element of a screen and read the sections Properties
+  shows for it.
+- Change a value in Properties and press Enter, or Ctrl or Cmd + Enter in Content; use `Undo` and
+  `Redo` in the `Edit` toolbar to change it back and forward.
+- In an artboard's `Arrange` section turn on `Lock artboard`, and while it is locked choose
+  `Unlock artboard` in Properties.
+- As a reader or commenter, select an element or a native rectangle and open Properties to read the
+  values.
+- Open an old version, select an artboard and choose `Go to current version` in Properties.
+- When a save is refused, choose `Try again` or `Use saved value` beside the field.
 - Choose a page in the `Design pages` list to switch pages.
 - Choose **Pages and layers** at the bottom left, open the **Layers** section and choose a row in the
   `Element layers` tree to select that layer.
@@ -42,6 +65,9 @@ Preconditions:
 - Doctor reports `ok` and the driver is signed in as the owner.
 - The seeded `Canvas boards` Design exists with two artboards and one note; resolve its id with
   `node scripts/verify-dashboard.mjs id "Canvas boards"`.
+- The native-object, form-field and graphic recipes need a Design with those frames; the
+  old-version recipe needs at least two published versions and the refused-save recipe needs a write
+  the server refuses. Use a disposable Design for them.
 
 - **Open the canvas.** Run `node scripts/verify-dashboard.mjs goto /canvas/<Canvas boards id>`. The
   ARIA snapshot shows the `Canvas zoom` group, the `Edit` toolbar, the `Design pages` list and the
@@ -65,6 +91,65 @@ Preconditions:
   appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
   before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
   goes away and the artboard stays selected.
+- **Properties by type.** With `Canvas boards` open, select `Artboard 1` and open `Properties`: the
+  region holds heading `Artboard 1`, groups `Size` (`W` `1280`, `H` `800`, `Read only`), `Arrange`
+  (combobox `Page`, switch `Lock artboard`), `Export` (group `Export scale`, button `Download PNG`)
+  and `Actions` (buttons `Copy link`, `Play`). Select
+  `Note: A sticky note from the seed pass.`: the heading is the note text and the groups are
+  `Content` (textarea `Content`), `Typography` (`Size`, `Weight`, `Color`, `Align`), `Annotation`
+  (`Kind`, `Artboards`), `Position and size` (read-only `X`, `Y`, `W`, `H`) and `Actions`
+  (`Bring to front`, `Send to back`, `Delete`). Open `Pages and layers` and choose `Heading Board one`:
+  the heading is `Board one` and the groups are
+  `Content`, `Typography`, `Size`, `Padding`, `Appearance`, `Export` and `Technical details`. On a
+  Design with a native frame, the frame shows `Size` and `Arrange`; a rectangle shows read-only
+  `Position and size`, `Appearance` (`Fill hex`, `Fill alpha`, button `Fill`, textbox `Radius`) and
+  `Actions`; text adds `Content` and `Typography`, a note adds `Annotation`, an image shows `Image`
+  (`Asset`), a line shows `Stroke` (`Stroke color`, `Stroke width`), and several objects show their
+  shared settings or `Summary` (`These objects have no properties in common.`) with `Actions`. On a
+  screen with a form field and an SVG graphic, the form field shows `Size`, `Padding`, `Appearance`,
+  `Export` and `Technical details`, and a vector part is headed `Vector part`, its detail names the
+  graphic it belongs to, and it shows `Size`, `Explanation` and `Technical details` with
+  `Select whole graphic` or `Select <name>`.
+- **Properties edit and undo.** On `Canvas boards`, select `Artboard 1`, open `Pages and layers`
+  and choose `Heading Board one`, then open `Properties`. Fill
+  `Opacity` with `50` and press Enter: the field reads
+  `50`, `From artboard` disappears, the button `Reset opacity` appears, and the frame heading has
+  opacity `0.5`; a reload keeps `50`. Choose `Undo`: the field returns to `100` and the heading to
+  opacity `1`; choose `Redo`: back to `50` and `0.5`; choose `Reset opacity`: back to `100`, opacity
+  `1`, and the button goes away. On a native rectangle, fill `Radius` with `16`, press Enter, and
+  `Undo` returns `8`. While a value is a gradient, `Appearance` shows `Gradient` read-only and the
+  gradient stays after an edit, undo, redo or `Reset`.
+- **Properties lock round trip.** On `Canvas boards`, select `Artboard 1`, open `Properties` and turn
+  on the switch `Lock artboard` in `Arrange`. The panel shows `This artboard is locked.` with the
+  button `Unlock artboard`, and `Page` is disabled with `This artboard is locked`. Open
+  `Pages and layers` and choose `Heading Board one`: `W`,
+  `Opacity` and the `Content` textarea are disabled and still show their
+  values. Choose `Unlock artboard`: the fields are enabled and the banner goes away; edit `Opacity`
+  to `50` and press Enter. Select `Artboard 1` again and turn on `Lock artboard`: the banner returns
+  and the switch is checked. On a Design with a native frame, lock it, select its rectangle and see
+  `Fill hex` and `Radius` disabled with their values; choose `Unlock artboard`, change `Radius` and
+  lock the frame again.
+- **Properties reader and commenter.** Invite `e2e-reader@example.test` with `Can view` and sign in
+  with `node scripts/verify-dashboard.mjs login --email e2e-reader@example.test --password E2e-reader-password-1`.
+  Open the Design, select `Artboard 1`, open `Pages and layers`, choose `Heading Board one` and open
+  `Properties`: the heading is `Board one`, the
+  `Content` and `Size` values are visible, and the region has no textbox, textarea, combobox, switch
+  or `Delete` and `Bring to front` buttons. Select a rectangle on a Design with a native frame:
+  `Position and size` and `Appearance` show values with no edit controls. Change the share to
+  `Can comment`, sign in again and repeat. Sign in as the owner again and remove the share.
+- **Properties old version.** On a Design with two published versions, open an older version from
+  the history, select `Artboard 1` and open `Properties`: the panel shows
+  `You’re viewing an old version.` with the button `Go to current version`, `Size` and `Arrange`
+  show values only (`Page` and `Lock artboard` as text, with no combobox or switch), and
+  `Download PNG`, `Copy link` and `Play` stay available. Choose `Go to current version`: the URL
+  drops `revision` and `Back to the current version` disappears.
+- **Properties refused save.** When the server refuses a save of an element field, Properties shows
+  `<Field> was not saved. The saved value is <value>.` beside the field with `Try again` and
+  `Use saved value`; the field keeps the attempted value and is marked invalid. Choose
+  `Use saved value`: the field returns to the saved value and the message clears. Edit again, refuse
+  the save and choose `Try again` once the server accepts: the value saves and the message clears.
+  When another element is selected, the same notice stays at the top of Properties and names its
+  element.
 - **Layer names and selection.** Open `Canvas boards` and run
   `node scripts/verify-dashboard.mjs click --role button --name "Pages and layers"`. Wait for
   `node scripts/verify-dashboard.mjs wait --role treeitem --name "Heading Board one"`. The
@@ -111,6 +196,17 @@ Preconditions:
 - `Properties` floats over the right side of the canvas and covers what is under it, so close it before
   a pointer press on that area. On a narrow screen it covers the lower part.
 - `I` does nothing while focus is in the top bar, in Comments or in `Properties` itself.
+- In Properties the size fields are `W` and `H`; `Width` is only the border-width field inside
+  `Border details`.
+- Enter saves a number, color or single-line field and adds a line in `Content`; Ctrl or Cmd + Enter
+  saves `Content`. Escape in a focused field discards the value being typed and leaves Properties
+  open; Escape outside a field closes Properties or the next layer above the canvas.
+- `From artboard`, `Mixed`, `Reset` and `Remove` belong to screen elements; native objects show
+  `Position and size` as values only, and `Gradient` is a read-only fill value.
+- A reader, commenter or old version shows values, not disabled edit fields, in a screen element;
+  do not look for `This design is read only` inside Properties.
+- After `Unlock artboard`, wait for the scene to save before editing; an edit that races the unlock
+  is still refused with `frame_locked`.
 - When someone else deletes the element whose save was refused, `Properties` empties, the canvas loads
   the server version and `Someone changed the same part` stays until the next edit or `Reload`.
 - The zoom level lives in the button's accessible name (`Zoom level, 47%`), so read it with `text`

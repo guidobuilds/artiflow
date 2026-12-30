@@ -16,6 +16,7 @@ import {
 import { manageRequest, type LocationTarget } from "../lib/auth-client.ts";
 import { scenePageContent } from "@artiflow/domain/scene-pages";
 import type { CanvasAccess } from "./canvas-access.ts";
+import { NOTE_COLOR, NOTE_FONT_SIZE } from "./text-defaults.ts";
 
 export type SceneDraft = {
   artifactId: string;
@@ -486,11 +487,11 @@ const placedWithin = (scene: Scene, frameId: string, offset: number): { x: numbe
   return { x: 24 + offset + room * 16, y: 24 + offset + room * 16 };
 };
 
+export { NOTE_COLOR, NOTE_FONT_SIZE };
+
 export const NOTE_W = 200;
 export const NOTE_H = 120;
 export const NOTE_TEXT = "Note";
-export const NOTE_FONT_SIZE = 14;
-export const NOTE_COLOR = "#1f2937";
 
 export type NoteCanvasNode = TextNode & { annotation: SceneAnnotation; page?: string };
 

@@ -1,4 +1,5 @@
 import type { InteriorEditTarget, InteriorSession } from "./useInteriorSession.ts";
+import type { InteriorHistoryStep } from "./useSceneHistory.ts";
 import {
   interiorInsertRequestOf,
   interiorOverlayOf,
@@ -9,29 +10,27 @@ import {
   interiorTextToolbarOf,
 } from "../interior-selection.ts";
 import {
-  interiorAppearanceOf,
-  interiorAppearancePatchOf,
-  interiorStylePatchIsValid,
-  type InteriorAppearance,
-} from "@artiflow/domain/interior-appearance";
-import { interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
-import {
   interiorInsertPositionOf,
   type InteriorInsertKind,
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
-import { interiorPropertiesNodeOf } from "../interior-properties.ts";
+import { frameIsLocked } from "../scene-api.ts";
+import { elementTargetNameOf } from "../inspector/selection-name.ts";
 
 export function useInteriorEdits({
   placementOf,
   scale,
   sceneWrites,
   interior,
+  onLockedAttempt,
 }: {
   placementOf: (id: string) => { readonly x: number; readonly y: number };
   scale: number;
   sceneWrites: boolean;
   interior: InteriorSession;
+  onLockedAttempt?: () => void;
+  recordInteriorStep?: (step: InteriorHistoryStep) => void;
+  canEditFrame?: (frameId: string) => boolean;
 }) {
   const {
     interiorHover,
@@ -40,7 +39,6 @@ export function useInteriorEdits({
     interiorSnapshot,
     interiorChannel,
     interiorSeq,
-    requestInteriorStyle,
     beforeInteriorStructure,
     interiorEditing,
     interiorView,
@@ -55,24 +53,15 @@ export function useInteriorEdits({
     interiorSelection !== null && interiorSelection.frameId === artboardFrame?.id ? interiorSelection : null;
   const interiorFocusBox = interiorSelectedBox ?? interiorHoverBox;
   const interiorPanelNode =
-    interiorSelectedBox !== null ? interiorPropertiesNodeOf(interiorSnapshot, interiorSelectedBox.hit.id) : null;
-  const interiorAppearanceNode =
-    interiorSelectedBox === null ? null : interiorSnapshotNodeOf(interiorSnapshot, interiorSelectedBox.hit.id);
-  const interiorAppearance = interiorAppearanceNode === null ? null : interiorAppearanceOf(interiorAppearanceNode);
+    interiorSelectedBox !== null ? interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id) : null;
   const interiorEditTarget: InteriorEditTarget | null =
     interiorSelectedBox === null || artboardFrame === null
       ? null
       : {
           frameId: interiorSelectedBox.frameId,
           nodeId: interiorSelectedBox.hit.id,
-          name: `<${interiorSelectedBox.hit.tag}> in ${artboardFrame.name}`,
+          name: elementTargetNameOf(interiorSnapshot, interiorSelectedBox.hit.id, artboardFrame.name),
         };
-  const applyInteriorAppearance = (next: InteriorAppearance) => {
-    if (!sceneWrites || interiorEditTarget === null) return;
-    const patch = interiorAppearancePatchOf(next);
-    if (!interiorStylePatchIsValid(patch)) return;
-    requestInteriorStyle(interiorEditTarget, patch);
-  };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
@@ -80,6 +69,10 @@ export function useInteriorEdits({
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
   const applyInteriorInsert = (kind: InteriorInsertKind) => {
     if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
     if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
@@ -101,9 +94,14 @@ export function useInteriorEdits({
     channel.insert(requestId, request);
   };
   const applyInteriorStructure = (op: InteriorStructureOp) => {
+    if (!sceneWrites) return;
+    if (frameIsLocked(artboardFrame)) {
+      onLockedAttempt?.();
+      return;
+    }
     const channel = interiorChannel.current;
     const view = interiorView.current;
-    if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
     beforeInteriorStructure(op);
     interiorSeq.current += 1;
@@ -135,9 +133,6 @@ export function useInteriorEdits({
     interiorSelectedBox,
     interiorFocusBox,
     interiorPanelNode,
-    interiorAppearanceNode,
-    interiorAppearance,
-    applyInteriorAppearance,
     interiorGeometry,
     interiorUnit,
     applyInteriorInsert,

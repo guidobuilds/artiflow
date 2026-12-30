@@ -97,9 +97,8 @@ export function SelectionOverlay({
               },
         )}
       />
-      {showHandles && controls.dragResize ? (
-        <>
-          {geometry.handles.map((handle) => (
+      {showHandles && controls.dragResize
+        ? geometry.handles.map((handle) => (
             <span
               key={handle.corner}
               className="canvas-interior-handle"
@@ -107,10 +106,9 @@ export function SelectionOverlay({
               aria-hidden="true"
               style={interiorRectStyle(handle.rect)}
             />
-          ))}
-          {children}
-        </>
-      ) : null}
+          ))
+        : null}
+      {controls.elementBar ? children : null}
     </div>
   );
 }

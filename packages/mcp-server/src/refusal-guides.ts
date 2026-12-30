@@ -298,9 +298,9 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   },
   {
     code: "frame_locked",
-    meaning: "The frame is locked, so its content does not change.",
-    when: "An operation moves, resizes or removes a locked frame or a node inside it.",
-    fix: "Do not force it: ask the person whether the frame should be unlocked, and leave the scene as it is.",
+    meaning: "The frame is locked, so its position, content and page do not change.",
+    when: "An operation changes a locked frame's name, geometry, page, html, mode, source, nodes, node properties or overrides, or removes it.",
+    fix: "Do not force it: ask the person whether the frame should be unlocked, then unlock it in one batch and edit in a later one.",
   },
   {
     code: "not_an_artboard",

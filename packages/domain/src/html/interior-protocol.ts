@@ -1,3 +1,5 @@
+import { ARTBOARD_OP_CONTENT_MAX_BYTES } from "@artiflow/contracts/scene-vocabulary";
+
 import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "../bridge/html-bridge.ts";
 import { interiorMoveFailureOf, interiorMoveIndexIsValid } from "./interior-move.ts";
 import {
@@ -36,6 +38,7 @@ export const INTERIOR_MAX_BYTES = 512 * 1024;
 export const INTERIOR_TEXT_LIMIT = 400;
 export const INTERIOR_MAX_REQUEST_ID = 128;
 export const INTERIOR_MAX_COORDINATE = 10_000_000;
+export const INTERIOR_STYLE_VALUE_LIMIT = 512;
 export const INTERIOR_NAMING_TEXT_LIMIT = 80;
 export const INTERIOR_NAMING_MAX_LENGTH = 1024;
 export const INTERIOR_NAMING_MAX_INPUT_TYPE = 32;
@@ -107,10 +110,13 @@ export const INTERIOR_STYLE_PROPERTIES = [
   "color",
   "font-family",
   "font-size",
+  "font-weight",
+  "text-align",
   "border-width",
   "border-style",
   "border-color",
   "border-radius",
+  "box-shadow",
   "opacity",
   "overflow-x",
   "overflow-y",
@@ -167,6 +173,7 @@ export type InteriorSnapshot = {
   readonly bytes: number;
   readonly truncated: boolean;
   readonly truncation: readonly InteriorTruncation[];
+  readonly devicePixelRatio?: number;
 };
 
 export type InteriorLimits = {
@@ -201,6 +208,13 @@ export type InteriorCommand =
       readonly nodeId: string;
       readonly digest: string;
       readonly ops: readonly InteriorPatchOp[];
+    }
+  | {
+      readonly type: "artboard:content";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly digest: string;
+      readonly html: string;
     }
   | {
       readonly type: "artboard:move";
@@ -538,6 +552,7 @@ export const interiorClampSnapshot = (snapshot: InteriorSnapshot, limits?: Parti
       bytes,
       truncated: reasons.size > 0,
       truncation: [...reasons],
+      ...(snapshot.devicePixelRatio !== undefined ? { devicePixelRatio: snapshot.devicePixelRatio } : {}),
     },
     truncation: [...reasons],
   };
@@ -577,6 +592,7 @@ const COMMAND_KEYS = new Set([
   "nodeId",
   "digest",
   "ops",
+  "html",
   "id",
   "format",
   "parentId",
@@ -602,7 +618,8 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.x === undefined &&
         raw.y === undefined &&
         raw.id === undefined &&
-        raw.format === undefined
+        raw.format === undefined &&
+        raw.html === undefined
       );
     case "artboard:hit-test":
       return (
@@ -610,7 +627,8 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         validCoordinate(raw.y) &&
         raw.limits === undefined &&
         raw.id === undefined &&
-        raw.format === undefined
+        raw.format === undefined &&
+        raw.html === undefined
       );
     case "artboard:patch":
       return (
@@ -619,7 +637,23 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.y === undefined &&
         raw.id === undefined &&
         raw.format === undefined &&
+        raw.html === undefined &&
         interiorPatchFailureOf({ nodeId: raw.nodeId, digest: raw.digest, ops: raw.ops }) === null
+      );
+    case "artboard:content":
+      return (
+        raw.limits === undefined &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined &&
+        raw.ops === undefined &&
+        raw.parentId === undefined &&
+        raw.index === undefined &&
+        validNodeId(raw.nodeId) &&
+        interiorEditDigestIsValid(raw.digest) &&
+        typeof raw.html === "string" &&
+        interiorByteLength(raw.html) <= ARTBOARD_OP_CONTENT_MAX_BYTES
       );
     case "artboard:move":
       return (
@@ -628,6 +662,7 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.y === undefined &&
         raw.id === undefined &&
         raw.format === undefined &&
+        raw.html === undefined &&
         raw.digest === undefined &&
         raw.ops === undefined &&
         interiorMoveFailureOf({ nodeId: raw.nodeId, parentId: raw.parentId, index: raw.index }) === null
@@ -636,14 +671,15 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
       return (
         idle &&
         raw.format === undefined &&
+        raw.html === undefined &&
         validNodeId(raw.id) &&
         (raw.x === undefined || typeof raw.x === "number") &&
         (raw.y === undefined || typeof raw.y === "number")
       );
     case "artboard:edit-text:stop":
-      return idle && raw.format === undefined && raw.id === undefined;
+      return idle && raw.format === undefined && raw.html === undefined && raw.id === undefined;
     case "artboard:format":
-      return idle && raw.id === undefined && interiorTextFormatIsValid(raw.format);
+      return idle && raw.html === undefined && raw.id === undefined && interiorTextFormatIsValid(raw.format);
     default:
       return false;
   }
@@ -713,7 +749,7 @@ const validBox = (value: unknown): boolean =>
 const validStyles = (value: unknown): boolean =>
   isRecord(value) &&
   Object.keys(value).every((key) => key.length <= 64) &&
-  Object.values(value).every((entry) => isString(entry) && entry.length <= 512);
+  Object.values(value).every((entry) => isString(entry) && entry.length <= INTERIOR_STYLE_VALUE_LIMIT);
 
 const validNode = (value: unknown, level: number, budget: { nodes: number }): boolean => {
   if (!isRecord(value)) return false;
@@ -733,9 +769,22 @@ const validNode = (value: unknown, level: number, budget: { nodes: number }): bo
   return value.children.every((child) => validNode(child, level + 1, budget));
 };
 
+const SNAPSHOT_KEYS = new Set([
+  "root",
+  "digest",
+  "nodes",
+  "depth",
+  "bytes",
+  "truncated",
+  "truncation",
+  "devicePixelRatio",
+]);
+
 export const interiorSnapshotIsValid = (value: unknown): boolean =>
   isRecord(value) &&
-  Object.keys(value).length === 7 &&
+  Object.keys(value).every((key) => SNAPSHOT_KEYS.has(key)) &&
+  (Object.keys(value).length === 7 || (Object.keys(value).length === 8 && value.devicePixelRatio !== undefined)) &&
+  (value.devicePixelRatio === undefined || (isFiniteNumber(value.devicePixelRatio) && value.devicePixelRatio > 0)) &&
   interiorEditDigestIsValid(value.digest) &&
   ["nodes", "depth", "bytes"].every((key) => isCount(value[key]) && (value[key] as number) <= INTERIOR_MAX_BYTES) &&
   typeof value.truncated === "boolean" &&

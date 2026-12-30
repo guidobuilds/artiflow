@@ -263,6 +263,7 @@ export function ReadingCanvas({
         <CanvasWorkspace
           route={route}
           panel={panel}
+          access={access}
           controls={controls}
           topControls={topControls}
           sceneWrites={sceneWrites}
@@ -283,6 +284,7 @@ export function ReadingCanvas({
           selectArtboard={selectArtboard}
           session={noSession}
           update={noScene}
+          editScene={noScene}
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}

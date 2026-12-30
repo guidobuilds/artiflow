@@ -151,7 +151,25 @@ test("the style allowlist covers the interior spec groups and nothing else", () 
     assert.ok(keys.includes(expected), expected);
   }
   for (const inherited of ["font-family", "font-size"]) assert.ok(keys.includes(inherited), inherited);
+  for (const added of ["box-shadow", "font-weight", "text-align"]) assert.ok(keys.includes(added), added);
   assert.ok(!keys.includes("transform"));
+});
+
+test("a long multi-shadow style value over the snapshot style limit is rejected like any other style", () => {
+  const long = Array.from({ length: 40 }, (_, index) => `0px ${index}px 2px #000000`).join(", ");
+  assert.ok(long.length > 512);
+  const root = node("0", [], "root");
+  const snapshot = snapshotOf(root);
+  const withShadow = {
+    ...snapshot,
+    root: { ...snapshot.root, styles: { "box-shadow": long } },
+  };
+  assert.equal(interiorSnapshotIsValid(withShadow), false);
+  const withLongDisplay = {
+    ...snapshot,
+    root: { ...snapshot.root, styles: { display: "x".repeat(513) } },
+  };
+  assert.equal(interiorSnapshotIsValid(withLongDisplay), false);
 });
 
 test("node text collapses whitespace and stops at 400 characters", () => {

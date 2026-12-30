@@ -25,6 +25,9 @@ import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Select } from "@/components/ui/select.tsx";
 
+import { ARTBOARD_LOCKED_REASON } from "./canvas-lock.ts";
+import { frameIsLocked } from "./scene-api.ts";
+
 import {
   KIND_LABEL,
   STARTER_SYSTEM_NOTE,
@@ -60,6 +63,7 @@ export function DesignSystemPanel({
   const [componentName, setComponentName] = useState("");
   const [componentError, setComponentError] = useState<string | null>(null);
   const localEntries = frame?.overrides?.entries.length ?? 0;
+  const overrideReason = frameIsLocked(frame) ? ARTBOARD_LOCKED_REASON : null;
 
   const addToken = () => {
     if (name.trim() === "") {
@@ -226,6 +230,11 @@ export function DesignSystemPanel({
             </p>
           )}
           <h3 className="caps">Components</h3>
+          {overrideReason === null ? null : (
+            <p className="canvas-system-note" role="status">
+              {overrideReason}
+            </p>
+          )}
           {components.length === 0 ? (
             <p className="canvas-system-note">
               No components yet. Edit elements on a proposal, then save those edits as a component and apply it to the
@@ -240,6 +249,7 @@ export function DesignSystemPanel({
                 frame={frame}
                 tokens={tokens}
                 disabled={disabled}
+                overrideDisabledReason={overrideReason}
                 onChange={onChange}
               />
             ))

@@ -12,18 +12,18 @@ export const resolveReconnect = async (input: {
   readonly answer: SceneRefetchAnswer;
 }): Promise<ReconnectDecision> => {
   const { channels, answer } = input;
-  if (answer.kind !== "scene")
-    return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
-  if (answer.draft.seq <= channels.scene.state.seq)
-    return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
+  const decide = () =>
+    reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
+  if (answer.kind !== "scene") return decide();
+  if (answer.draft.seq <= channels.scene.state.seenSeq) return decide();
+  if (answer.draft.seq <= channels.scene.state.seq) return decide();
 
   const scene = await channels.scene.resolveUncertain();
   if (scene === "unresolved") return { kind: "offline", code: channels.scene.state.code ?? "network" };
-  if (scene === "refused")
-    return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
+  if (scene === "refused") return decide();
 
   const interior = channels.interiorPending() ? await channels.interiorResolve() : "none";
   if (interior === "unresolved") return { kind: "offline", code: "network" };
 
-  return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
+  return decide();
 };

@@ -41,6 +41,7 @@ import {
   type SurfaceLayout,
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
+import { createSceneSaver } from "../apps/dashboard/src/canvas/scene-html-sync.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import {
   SCENE_FORMAT_VERSION,
@@ -1161,6 +1162,7 @@ test("a save sends the sequence it read and adopts the sequence the save reports
     await flush();
     assert.deepEqual(calls, [[moved, 4]], "the save carries the sequence that was read and the whole scene");
     assert.equal(session.state.seq, 5, "the save response advances the remembered sequence");
+    assert.equal(session.state.seenSeq, 5, "the save response marks the next version as seen");
     assert.equal(session.state.status, "saved");
     assert.equal(session.state.dirty, false);
 
@@ -1187,17 +1189,181 @@ test("an interior artboard write adopts its sequence so the next scene save does
     () => {},
   );
   try {
-    session.adoptSeq(9);
-    assert.equal(session.state.seq, 9, "the sequence another writer committed is the one the editor holds");
+    session.adoptSeq(5);
+    assert.equal(session.state.seq, 5, "the next sequence is the one the editor holds");
     assert.equal(session.state.status, "saved");
     const moved = moveNode(scene(), "rect-1", 6, 0);
     session.change(moved);
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
-    assert.deepEqual(calls, [[moved, 9]], "the scene save carries the adopted sequence");
-    session.adoptSeq(9);
+    assert.deepEqual(calls, [[moved, 5]], "the scene save carries the adopted sequence");
+    session.adoptSeq(6);
     session.adoptSeq(3);
     assert.equal(session.state.seq, 10, "a sequence never moves backwards");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("an interior write advances the write base over a gap and marks only the next version as seen", async () => {
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq) => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    assert.equal(session.state.seenSeq, 4, "the seen version starts at the document");
+    session.adoptSeq(5);
+    assert.equal(session.state.seq, 5, "the next own write moves the write base");
+    assert.equal(session.state.seenSeq, 5, "a next own write is seen");
+    session.adoptSeq(7);
+    assert.equal(session.state.seq, 7, "an own write over a gap moves the write base");
+    assert.equal(session.state.seenSeq, 5, "a write over a gap is not a seen whole version");
+    session.adoptSeq(6);
+    session.adoptSeq(3);
+    assert.equal(session.state.seq, 7, "an older or equal sequence does not move the write base");
+    assert.equal(session.state.seenSeq, 5, "an older or equal sequence does not move the seen version");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a scene save after a gap moves the write base and keeps the version unseen", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new SceneAutosave(
+    draft(),
+    async (next, expectedSeq) => {
+      calls.push([next, expectedSeq]);
+      return { ok: true, value: { ...saved, seq: expectedSeq + 1 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.adoptSeq(6);
+    assert.equal(session.state.seq, 6);
+    assert.equal(session.state.seenSeq, 4);
+    const moved = moveNode(scene(), "rect-1", 5, 0);
+    session.change(moved);
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [[moved, 6]], "the scene save uses the write base");
+    assert.equal(session.state.seq, 7, "the confirmed save moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a save over a gap does not mark the unseen versions as seen");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("replace and absorb set the seen version to the document they take", () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    const replaced = { ...draft(), seq: 9, scene: moveNode(scene(), "rect-1", 7, 0) };
+    session.replace(replaced);
+    assert.equal(session.state.seq, 9);
+    assert.equal(session.state.seenSeq, 9);
+    const absorbed = { ...draft(), seq: 12, scene: moveNode(scene(), "rect-1", 8, 0) };
+    assert.equal(session.absorb(absorbed, absorbed.scene), true);
+    assert.equal(session.state.seq, 12);
+    assert.equal(session.state.seenSeq, 12);
+  } finally {
+    session.dispose();
+  }
+});
+
+test("raiseWriteBase moves the write base and leaves the seen version alone", () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    assert.equal(session.state.seenSeq, 4, "the seen version starts at the document");
+    session.raiseWriteBase(5);
+    assert.equal(session.state.seq, 5, "a remote version that is next moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a remote version that is next is not marked seen");
+    session.raiseWriteBase(7);
+    assert.equal(session.state.seq, 7, "a remote version over a gap moves the write base");
+    assert.equal(session.state.seenSeq, 4, "a remote version over a gap does not move the seen version");
+    session.raiseWriteBase(6);
+    session.raiseWriteBase(7);
+    session.raiseWriteBase(3);
+    assert.equal(session.state.seq, 7, "an older or equal sequence does not move the write base");
+    assert.equal(session.state.seenSeq, 4, "an older or equal sequence does not move the seen version");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("raiseWriteBase leaves a conflicting or read-only writer where it is", () => {
+  const conflicting = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  const readOnly = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    conflicting.reject("concurrent_edit");
+    conflicting.raiseWriteBase(5);
+    assert.deepEqual(
+      [conflicting.state.status, conflicting.state.seq, conflicting.state.seenSeq],
+      ["conflict", 4, 4],
+      "a conflicting writer keeps the position the person has to reconcile",
+    );
+    readOnly.withdraw("forbidden");
+    readOnly.raiseWriteBase(5);
+    assert.deepEqual(
+      [readOnly.state.status, readOnly.state.seq, readOnly.state.seenSeq],
+      ["readonly", 4, 4],
+      "a read-only writer does not take a remote version",
+    );
+  } finally {
+    conflicting.dispose();
+    readOnly.dispose();
+  }
+});
+
+test("the scene saver sees the gap that raiseWriteBase leaves behind", async () => {
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  let saves = 0;
+  const saver = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => session.state.seenSeq,
+    savedBase: () => session.savedBase,
+    read: async () => ({
+      ok: true as const,
+      value: { ...draft(), seq: 5, scene: { ...scene(), nodes: [textNode("note-2", 280, 520)] } },
+    }),
+    save: async () => {
+      saves += 1;
+      return { ok: true as const, value: saved };
+    },
+  });
+  try {
+    session.raiseWriteBase(5);
+    const result = await saver(scene(), session.state.seq, "save-1");
+    assert.equal(result.ok, false);
+    assert.equal(result.ok ? "" : result.code, "concurrent_edit", "the save sees the unseen version");
+    assert.equal(saves, 0, "the conflicting save is not sent");
   } finally {
     session.dispose();
   }
@@ -1216,7 +1382,7 @@ test("an interior write does not adopt a sequence over a conflict the person sti
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
     assert.equal(session.state.status, "conflict");
-    session.adoptSeq(12);
+    session.adoptSeq(5);
     assert.equal(session.state.seq, 4, "the conflicting draft keeps the sequence the person has to reconcile");
     assert.equal(session.state.status, "conflict");
   } finally {
@@ -1278,10 +1444,10 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.key === "ArrowRight"/);
   assert.match(page, /event\.key === "ArrowLeft"/);
   assert.match(page, /event\.key === "Delete"/);
-  assert.match(page, /aria-label="Text content"/);
-  assert.match(page, /aria-label="Font size"/);
-  assert.match(page, /aria-label="Font weight"/);
-  assert.match(page, /aria-label="Text colour"/);
+  assert.match(page, /label="Content"/);
+  assert.match(page, /label="Size"/);
+  assert.match(page, /label="Weight"/);
+  assert.match(page, /label="Color"/);
   assert.match(page, /useState<CanvasSelection>\(NO_SELECTION\)/);
   assert.match(page, /selectNodesInRect\(frame/);
   assert.match(page, /MARQUEE_THRESHOLD/);
@@ -1291,9 +1457,9 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /const startGroupDrag =/);
   assert.match(page, /bringToFront\(/);
   assert.match(page, /sendToBack\(/);
-  assert.match(page, /label="Bring selection to front"/);
-  assert.match(page, /label="Send selection to back"/);
-  assert.match(page, /label="Delete selection"/);
+  assert.match(page, /label="Bring to front"/);
+  assert.match(page, /label="Send to back"/);
+  assert.match(page, /label="Delete"/);
   assert.match(page, /canvas-marquee/);
   assert.match(page, /event\.shiftKey/);
   assert.match(page, /reorderNodeTo\(/);
@@ -1377,8 +1543,8 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   assert.ok(startDrag, "the node pointer path is still one function");
   assert.match(
     startDrag,
-    /if \(readOnly \|\| event\.button !== 0\) return;/,
-    "a read-only canvas and a non-left button still end the gesture before anything else",
+    /if \(readOnly \|\| !allowEdits\) \{[\s\S]*?if \(event\.button === 1 \|\| \(event\.button === 0 && spaceHeld\.current\)\) return;[\s\S]*?event\.stopPropagation\(\);/,
+    "a read-only press still selects the node while middle and space presses pan first",
   );
   assert.match(startDrag, /event\.stopPropagation\(\);/, "a node press never reaches the stage marquee");
   const shiftBranch = /if \(event\.shiftKey\) \{[\s\S]*?\}/.exec(startDrag)?.[0];
@@ -1484,19 +1650,27 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   assert.match(region, /export const undoHistory =/, "the undo step lives in one pure helper");
   assert.match(region, /export const redoHistory =/, "the redo step lives in one pure helper");
 
-  assert.match(page, /const undoStack = useRef<Scene\[\]>\(\[\]\);/, "the undo history is a stack of whole scenes");
-  assert.match(page, /const redoStack = useRef<Scene\[\]>\(\[\]\);/, "the redo history is a stack of whole scenes");
-  const commit = between(page, "const commitEdit =", "\n  const editScene =");
-  assert.match(commit, /commitHistory\(undoStack\.current, redoStack\.current, before\)/);
-  assert.match(commit, /undoStack\.current = next\.undo;/);
-  assert.match(commit, /redoStack\.current = next\.redo;/);
-  const discrete = between(page, "const editScene =", "\n  const endTextEdit =");
+  assert.match(
+    page,
+    /const undoStack = useRef<HistoryStep\[\]>\(\[\]\);/,
+    "the undo history is a stack of shared steps",
+  );
+  assert.match(
+    page,
+    /const redoStack = useRef<HistoryStep\[\]>\(\[\]\);/,
+    "the redo history is a stack of shared steps",
+  );
+  const commit = between(page, "const commitEdit = useCallback(", "\n  const editScene = useCallback(");
+  assert.match(commit, /const entry: HistoryStep = \{ kind: "scene", scene: before \};/);
+  assert.match(commit, /undoStack\.current = \[\.\.\.undoStack\.current, entry\]\.slice\(-HISTORY_LIMIT\);/);
+  assert.match(commit, /redoStack\.current = \[\];/);
+  const discrete = between(page, "const editScene = useCallback(", "\n  const endTextEdit =");
   assert.match(
     discrete,
     /if \(next !== current\) commitEdit\(current\);/,
     "an edit commits the scene it replaces, and only when it replaces it",
   );
-  assert.match(discrete, /update\(next\);/, "an edit still goes through the single update funnel");
+  assert.match(discrete, /updateRef\.current\(next\);/, "an edit still goes through the single update funnel");
 
   const add = between(page, "const add =", "\n  const removeSelected =");
   assert.match(
@@ -1563,11 +1737,15 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   );
   assert.match(endTextEdit, /commitEdit\(pending\.snapshot\)/, "the snapshot taken at the burst start is the entry");
   assert.match(
-    between(page, "const trackTextEdit =", "\n  const undo = useCallback("),
-    /textEdit\.current = \{ id: selectedNode\.id, snapshot: session\.current\?\.state\.scene \?\? scene \}/,
+    between(page, "const trackTextEdit = useCallback(", "\n  const moveAfterSuccess = useCallback("),
+    /textEdit\.current = \{ id: selected\.id, snapshot: liveScene\(\) \}/,
     "the burst snapshots the scene before its first keystroke",
   );
-  assert.match(page, /trackTextEdit\(\);\s*update\(updateTextNode\(/, "the inspector tracks a burst before it writes");
+  assert.match(
+    page,
+    /setTextContent\(sc, ids, value, editControl\)/,
+    "the text inspector writes through the guarded scene edit",
+  );
   assert.match(page, /onLeave=\{endTextEdit\}/, "focus leaving Properties closes the burst on the canvas screen");
   assert.match(
     between(page, "export function PropertiesPanel(", "\n}\n"),
@@ -1579,7 +1757,7 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   assert.match(adopt, /forgetHistory\(\);/, "replacing the document forgets the history");
   const reload = between(page, "const reload = async", "\n  const retry =");
   assert.match(reload, /discardToServer\(/, "a reload goes through the same confirmed discard");
-  const forget = between(page, "const forgetHistory = () => {", "\n  };");
+  const forget = between(page, "const forgetHistory = useCallback(", "\n\n  return {");
   assert.match(forget, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
   assert.match(forget, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");
 });
@@ -1607,30 +1785,45 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
   assert.match(modifiers, /if \(event\.shiftKey\) redo\(\);/, "the shifted form redoes");
   assert.match(modifiers, /undo\(\);/, "the plain form undoes");
 
-  const undo = between(page, "const undo = useCallback(", "\n  const redo = useCallback(");
-  assert.match(undo, /undoHistory\(undoStack\.current, redoStack\.current,/, "undo asks the pure step for the scene");
-  assert.match(undo, /undoStack\.current = step\.undo;/, "undo adopts the stack the step returns");
-  assert.match(undo, /redoStack\.current = step\.redo;/, "undo hands the scene it replaces to redo");
-  assert.match(undo, /update\(step\.scene\);/, "undo writes through the same funnel as every other edit");
-  assert.match(undo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
+  const undo = between(page, "const runSection = useCallback(", "\n  const undo = useCallback(");
+  assert.match(
+    undo,
+    /if \(!sceneWritesRef\.current\) return Promise\.resolve\(false\);/,
+    "a canvas without scene writes never walks its history",
+  );
+  assert.match(
+    undo,
+    /if \(historyBusy\.current\) return Promise\.resolve\(false\);/,
+    "one history action runs at a time",
+  );
+  assert.match(undo, /updateRef\.current\(step\.scene\);/, "undo writes through the same funnel as every other edit");
+  assert.match(
+    undo,
+    /moveAfterSuccess\(step, direction, beforeScene\);/,
+    "undo moves the step by identity after it succeeds",
+  );
+  assert.doesNotMatch(undo, /mergeSceneHtml\(/, "scene undo leaves artboard html to the autosave sync");
   assert.doesNotMatch(undo, /saveScene\(/, "undo never reaches around the funnel to the server");
+  assert.match(
+    between(page, "const undo = useCallback(", "\n  const redo = useCallback("),
+    /runSection\("undo"\)/,
+    "undo enters the shared history path",
+  );
 
-  const redo = between(page, "const redo = useCallback(", "\n  const forgetHistory =");
-  assert.match(redo, /redoHistory\(undoStack\.current, redoStack\.current,/, "redo asks the pure step for the scene");
-  assert.match(redo, /update\(step\.scene\);/, "redo writes through the same funnel as every other edit");
-  assert.match(redo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
+  const redo = between(page, "const redo = useCallback(", "\n  const discardHistoryStep =");
+  assert.match(redo, /runSection\("redo"\)/, "redo enters the shared history path");
   assert.doesNotMatch(redo, /saveScene\(/, "redo never reaches around the funnel to the server");
 
   assert.equal((page.match(/\.change\(/g) ?? []).length, 1, "one funnel still writes the scene");
   assert.equal(
     (page.match(/undoStack\.current =/g) ?? []).length,
-    5,
-    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
+    9,
+    "only the shared history helpers and the delivered Agent rebase touch the stack",
   );
   assert.equal(
     (page.match(/redoStack\.current =/g) ?? []).length,
-    5,
-    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
+    8,
+    "only the shared history helpers and the delivered Agent rebase touch the stack",
   );
 });
 

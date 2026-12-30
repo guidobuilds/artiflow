@@ -9,6 +9,7 @@
   },
   "exports": {
     "./artboard-serialize": "./src/scene/artboard-serialize.ts",
+    "./artboard-markup": "./src/scene/artboard-markup.ts",
     "./artboard-edits": "./src/scene/artboard-edits.ts",
     "./artboard-frame-edit": "./src/scene/artboard-frame-edit.ts",
     "./artboard-ops": "./src/scene/artboard-ops.ts",
@@ -63,7 +64,6 @@
     "./generation-projection": "./src/generation-projection.ts",
     "./html-bridge": "./src/bridge/html-bridge.ts",
     "./html-locator": "./src/html/html-locator.ts",
-    "./interior-appearance": "./src/bridge/interior-appearance.ts",
     "./interior-bridge": "./src/bridge/interior-bridge.ts",
     "./interior-edit": "./src/html/interior-edit.ts",
     "./interior-insert": "./src/bridge/interior-insert.ts",
@@ -71,6 +71,7 @@
     "./interior-names": "./src/html/interior-names.ts",
     "./interior-protocol": "./src/html/interior-protocol.ts",
     "./interior-text": "./src/html/interior-text.ts",
+    "./interior-values": "./src/html/interior-values.ts",
     "./kinds": "./src/kinds.ts",
     "./markdown": "./src/render/markdown.ts",
     "./manual-artifacts": "./src/manual-artifacts.ts",

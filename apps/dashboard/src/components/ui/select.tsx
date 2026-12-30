@@ -72,6 +72,7 @@ type SelectCommonProps<V extends string> = {
   invalid?: boolean;
   busy?: boolean;
   id?: string;
+  describedBy?: string;
   className?: string;
   align?: "start" | "center" | "end";
   portalContainer?: HTMLElement | null;
@@ -164,6 +165,7 @@ function SelectControl<V extends string>({
   invalid = false,
   busy = false,
   id,
+  describedBy,
   className,
   align = "start",
   portalContainer,
@@ -497,6 +499,7 @@ function SelectControl<V extends string>({
       id={id}
       role="combobox"
       aria-label={triggerLabel ?? label}
+      aria-describedby={describedBy}
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-controls={open ? listId : undefined}

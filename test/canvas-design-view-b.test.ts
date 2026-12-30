@@ -3,6 +3,8 @@ import { afterEach, test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, surfaceLayout, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
+import { pickBodyOf } from "./helpers/artboard-pick.ts";
+
 await import("./helpers/register-hook-runtime.ts");
 
 const RUNTIME = new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href;
@@ -680,16 +682,10 @@ const withExportDom = (options: { readonly deferRaster?: boolean } = {}): Export
 };
 
 const pickResponse = (html = "<!doctype html><html><body><p>One</p></body></html>") =>
-  new Response(
-    JSON.stringify({
-      frameId: "frame-1",
-      revisionId: REVISION_OLD,
-      htmlSha256: "a".repeat(64),
-      nonce: "nonce-1",
-      html,
-    }),
-    { status: 200, headers: { "content-type": "application/json" } },
-  );
+  new Response(JSON.stringify(pickBodyOf({ frameId: "frame-1", revisionId: REVISION_OLD, html })), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
 
 const errorResponse = () =>
   new Response(JSON.stringify({ error: "not_found" }), {

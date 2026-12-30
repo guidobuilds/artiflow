@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import type { InteriorMoveFailure, InteriorMoveRequest } from "@artiflow/domain/interior-move";
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
+import { Icon } from "@/components/ui/icon.tsx";
+
 import { InteriorLayers } from "../interior-layers.ts";
 import {
   interiorInsertedSelectionOf,
@@ -18,6 +20,7 @@ export function LayersPanel({
   layerRowList,
   looseRowList,
   layerRow,
+  artboard = null,
   interiorMoveRefusal,
   interiorLayersShown,
   interiorKey,
@@ -36,6 +39,12 @@ export function LayersPanel({
   layerRowList: readonly LayerRow[];
   looseRowList: readonly LayerRow[];
   layerRow: (row: LayerRow) => ReactNode;
+  artboard?: {
+    readonly id: string;
+    readonly name: string;
+    readonly selected: boolean;
+    readonly onSelect: () => void;
+  } | null;
   interiorMoveRefusal: string | null;
   interiorLayersShown: boolean;
   interiorKey: string | null;
@@ -50,10 +59,23 @@ export function LayersPanel({
   setInteriorMoveRefusal: (reason: string | null) => void;
   setInteriorSelection: (selection: InteriorSelection | null) => void;
 }) {
+  const showArtboard = artboard !== null || layerRowList.length > 0;
   return (
     <>
-      {layerRowList.length === 0 ? null : (
+      {!showArtboard ? null : (
         <div role="group" aria-label="Artboard layers" className="canvas-layers-list">
+          {artboard === null ? null : (
+            <button
+              type="button"
+              aria-label={`Select ${artboard.name}`}
+              aria-pressed={artboard.selected}
+              className={`canvas-layer-row${artboard.selected ? " canvas-layer-row-selected" : ""} w-full border-0 bg-transparent text-left`}
+              onClick={artboard.onSelect}
+            >
+              <Icon name="artboard" className="size-3.5 shrink-0" />
+              <span>{artboard.name}</span>
+            </button>
+          )}
           {layerRowList.map(layerRow)}
         </div>
       )}

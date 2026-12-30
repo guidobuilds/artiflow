@@ -16,7 +16,8 @@
     "test/doc-link-destination.test.ts",
     "test/doc-link-panel-layout.test.ts",
     "test/doc-link-target-marks.test.ts",
-    "test/doc-link-editor-browser.integration.test.ts"
+    "test/doc-link-editor-browser.integration.test.ts",
+    "test/inspector-panel.test.ts"
   ],
   "exclude": []
 }

@@ -17,6 +17,9 @@ const shortcutModule = (await shortcutServer.ssrLoadModule("/src/canvas/hooks/us
   editableTarget: (target: EventTarget | null) => boolean;
   shortcutBlocked: (target: EventTarget | null) => boolean;
 };
+const layoutModule = (await shortcutServer.ssrLoadModule("/src/canvas/inspector/inspector-layout.ts")) as {
+  inspectorActionsOf: (layout: string, state?: string) => readonly string[];
+};
 after(async () => {
   await shortcutServer.close();
 });
@@ -244,6 +247,107 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
   assert.equal(toggleEnd > toggleStart, true, "the slice covers the toggle and the close");
   const toggle = interactionFocus.slice(toggleStart, toggleEnd);
   assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
+});
+
+test("R11 readers select an HTML element by press and see only its outline", () => {
+  const gestures = read("hooks/useStageGestures.ts");
+  const start = gestures.slice(gestures.indexOf("const startFrameDrag ="), gestures.indexOf("const onFrameDragMove"));
+  assert.match(start, /const interiorHere = entry\.id === frame\?\.id && entry\.id === artboardSelected;/);
+  assert.match(
+    start,
+    /if \(!allowEdits \|\| readOnly\) \{[\s\S]*?startInteriorPress\(event, entry\);[\s\S]*?selectArtboard\(entry\.id\);/,
+  );
+  assert.match(
+    start,
+    /if \(!sceneWrites\) \{[\s\S]*?startInteriorPress\(event, entry\);[\s\S]*?selectArtboard\(entry\.id\);/,
+  );
+  const stage = read("stage/CanvasStage.tsx");
+  assert.match(stage, /const readOnlyOverlay = edits === undefined;/);
+  assert.match(stage, /interiorOverlayOf\(\{/);
+  assert.match(stage, /overlaySelectedBox === null \|\| textEditingHere \|\| !controls\.elementBar \? null :/);
+  assert.match(
+    stage,
+    /showHandles=\{overlaySelectedBox !== null && !textEditingHere && !selectionLocked\}/,
+    "locked artboards hide the HTML element handles while keeping its outline",
+  );
+  assert.match(
+    stage,
+    /const selectionLocked =[\s\S]*?frameIsLocked\(entry\)/,
+    "the locked state comes from the selected element's artboard",
+  );
+  assert.match(
+    stage,
+    /const readSelectedBox =[\s\S]*?interior\.interiorSelection\.frameId === interior\.artboardFrame\?\.id/,
+  );
+  const overlay = read("stage/SelectionOverlay.tsx");
+  assert.match(overlay, /showHandles && controls\.dragResize/, "handles stay behind dragResize");
+  assert.match(overlay, /\{controls\.elementBar \? children : null\}/, "the element bar follows elementBar");
+  const readingSource = read("canvas-reading.tsx");
+  assert.match(readingSource, /access=\{access\}/);
+});
+
+test("R11b inspection clicks select the pressed node without starting a drag and keep panning first", () => {
+  const gestures = read("hooks/useStageGestures.ts");
+  const startDrag = gestures.slice(gestures.indexOf("const startDrag ="), gestures.indexOf("const onPointerMove"));
+  assert.match(
+    startDrag,
+    /if \(readOnly \|\| !allowEdits\) \{[\s\S]*?if \(event\.button === 1 \|\| \(event\.button === 0 && spaceHeld\.current\)\) return;[\s\S]*?if \(event\.button !== 0\) return;[\s\S]*?event\.stopPropagation\(\);[\s\S]*?if \(event\.shiftKey\) \{[\s\S]*?event\.preventDefault\(\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?setSelected\(\[node\.id\]\);[\s\S]*?return;[\s\S]*?\}/,
+    "a read-only press selects the node, keeps Shift toggling and never reaches the frame press",
+  );
+  const inspection =
+    /if \(readOnly \|\| !allowEdits\) \{[\s\S]*?setSelected\(\[node\.id\]\);[\s\S]*?return;[\s\S]*?\}/.exec(
+      startDrag,
+    )?.[0];
+  assert.ok(inspection, "the inspection branch is still one block");
+  assert.doesNotMatch(inspection, /drag\.current =|openGesture|setPointerCapture/, "inspection never starts a drag");
+});
+
+test("R11c old version native objects hide order and delete while artboards keep copy link and play", () => {
+  for (const layout of ["N2", "N3", "N3a", "N4", "N5", "N6", "N7"]) {
+    assert.deepEqual(layoutModule.inspectorActionsOf(layout, "old-version"), [], `${layout} hides order and delete`);
+  }
+  assert.deepEqual(layoutModule.inspectorActionsOf("A1", "old-version"), ["copy-link", "play"]);
+  const panel = read("inspector/InspectorPanel.tsx");
+  assert.match(panel, /label="Page"[\s\S]{0,160}<ReadOnlyValue value=\{pageName\}/);
+  assert.match(panel, /label="Lock artboard"[\s\S]{0,160}<ReadOnlyValue value=\{lockValue\}/);
+  assert.match(panel, /const readOnlySectionOf =[\s\S]*?state === "old-version"/);
+});
+
+test("R16 a locked artboard keeps the outline and hides handles for HTML and native selections", () => {
+  const stage = read("stage/CanvasStage.tsx");
+  const nodes = read("stage/useNodeRenderers.tsx");
+  const overlay = read("stage/SelectionOverlay.tsx");
+  assert.match(stage, /showHandles=\{overlaySelectedBox !== null && !textEditingHere && !selectionLocked\}/);
+  assert.match(nodes, /controls\.dragResize && !nodeLockedOf\(node\.id\) && selectedNode\?\.id === node\.id/);
+  assert.match(overlay, /selectedBox === null \? "canvas-interior-hover" : "canvas-interior-outline"/);
+});
+
+test("R13 workspace access is required and the element bar follows its own control", () => {
+  const workspace = read("canvas-workspace.tsx");
+  assert.match(workspace, /readonly access: CanvasAccess;/);
+  assert.doesNotMatch(workspace, /access = "edit"/, "a forgotten prop never grants editing");
+  const stage = read("stage/CanvasStage.tsx");
+  assert.match(stage, /!controls\.elementBar \? null :/);
+  assert.doesNotMatch(stage, /\|\| !controls\.dragResize \? null :/);
+});
+
+test("R12 element read comes from the interior session and artboard commands are built once", () => {
+  const workspace = read("canvas-workspace.tsx");
+  const elementBlock = workspace.slice(
+    workspace.indexOf("const elementSnapshot ="),
+    workspace.indexOf("const elementFrameName"),
+  );
+  const elementRead = elementBlock.slice(elementBlock.indexOf("const elementRead ="));
+  assert.doesNotMatch(elementRead, /\bedits\b/);
+  assert.match(elementBlock, /interiorSnapshotNodeAt\(elementSnapshot, element\.hit\.id\)/);
+  assert.match(elementRead, /elementNode !== null/);
+  assert.equal(workspace.match(/useArtboardCommands\(/g)?.length, 1);
+  assert.match(workspace, /const commands = useArtboardCommands\(\{/);
+  const inspector = read("inspector/CanvasInspector.tsx");
+  assert.match(inspector, /<InspectorPanel/);
+  assert.match(inspector, /interior=\{interior\}/);
+  const readingSource = read("canvas-reading.tsx");
+  assert.doesNotMatch(readingSource, /\bedits=/);
 });
 
 test("R10 the page picks its container from the published answer, and the route asks for it first", () => {

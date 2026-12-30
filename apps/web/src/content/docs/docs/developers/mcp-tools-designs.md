@@ -226,6 +226,12 @@ level.
 Pages, frame locking, annotations, delivery marks, guides and the design system are described in
 [Design and Deck scene format](/docs/developers/scene-format/).
 
+While a frame is `locked`, `scene_apply` refuses any change to its name, geometry, `page`, `source`,
+`html`, `mode`, node set or node order, node properties or `overrides`, and removing it, with
+`frame_locked`. That covers `edit_artboard` on its HTML and `props.page` moving it to another page.
+`delivery`, `isInteractive`, `locked` and `reorder_frame` stay allowed, and unlocking and editing or
+moving take separate batches.
+
 ```json
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",

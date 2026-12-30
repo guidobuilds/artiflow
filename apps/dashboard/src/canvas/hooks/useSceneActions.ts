@@ -1,5 +1,5 @@
 import type { ScenePage, Scene, SceneFrame, SceneGuideKind } from "@artiflow/domain/scene";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { withoutNodes } from "./useCanvasShortcuts.ts";
 import {
   DEFAULT_SCENE_GUIDES,
@@ -12,6 +12,7 @@ import {
   canRemoveScenePage,
   frameIsLocked,
   locateNode,
+  lockedArtboardHolds,
   removeScenePage,
   renameScenePage,
   reorderScenePage,
@@ -39,6 +40,8 @@ export function useSceneActions({
   frames,
   activeFrame,
   leaveTarget,
+  onLockedAttempt,
+  prepareFrameLock,
 }: {
   setActivePage: React.Dispatch<React.SetStateAction<string | null>>;
   setSelected: React.Dispatch<React.SetStateAction<string[]>>;
@@ -57,7 +60,16 @@ export function useSceneActions({
   frames: SceneFrame[];
   activeFrame: string | null;
   leaveTarget?: () => void;
+  onLockedAttempt?: () => void;
+  prepareFrameLock?: (frameId: string) => Promise<boolean>;
 }) {
+  const currentScene = (): Scene => session.current?.state.scene ?? scene;
+  const lockBusy = useRef(false);
+  const lockedSelectionOf = (base: Scene): boolean => {
+    if (!selected.some((id) => lockedArtboardHolds(base, id))) return false;
+    onLockedAttempt?.();
+    return true;
+  };
   const leaveSelection = () => {
     setSelected([]);
     setArtboardSelected(null);
@@ -103,17 +115,42 @@ export function useSceneActions({
         ? "A design keeps at least one page."
         : "Move or delete what is on this page first.";
   const assignSelectionToPage = (id: string, frameId: string | null = frame?.id ?? null) => {
-    let next = scene;
+    const base = currentScene();
+    if (frameId !== null && frameIsLocked(base.frames.find((entry) => entry.id === frameId) ?? null)) {
+      onLockedAttempt?.();
+      return;
+    }
+    let next = base;
     const target = id === "" ? null : id;
     if (frameId !== null) next = assignFramePage(next, frameId, target);
     for (const nodeId of selected)
-      if (locateNode(scene, nodeId)?.frame === null) next = assignNotePage(next, nodeId, target);
-    if (next !== scene) editScene(next);
+      if (locateNode(base, nodeId)?.frame === null) next = assignNotePage(next, nodeId, target);
+    if (next !== base) editScene(next);
   };
   const toggleFrameLock = (frameId: string | null = frame?.id ?? null) => {
-    const target = scene.frames.find((entry) => entry.id === frameId);
+    if (readOnly || !sceneWrites || lockBusy.current) return;
+    const base = currentScene();
+    const target = base.frames.find((entry) => entry.id === frameId);
     if (target === undefined) return;
-    editScene(setFrameLocked(scene, target.id, !frameIsLocked(target)));
+    const locked = frameIsLocked(target);
+    if (!locked && prepareFrameLock !== undefined) {
+      lockBusy.current = true;
+      void (async () => {
+        let ready = false;
+        try {
+          ready = await prepareFrameLock(target.id);
+        } finally {
+          lockBusy.current = false;
+        }
+        if (!ready) return;
+        const latest = currentScene();
+        const current = latest.frames.find((entry) => entry.id === target.id);
+        if (current === undefined || frameIsLocked(current)) return;
+        editScene(setFrameLocked(latest, current.id, true));
+      })();
+      return;
+    }
+    editScene(setFrameLocked(base, target.id, !locked));
   };
   const chooseGuides = (kind: string) => {
     if (!sceneWrites) return;
@@ -125,24 +162,35 @@ export function useSceneActions({
   const add = (kind: "text" | "rect") => {
     if (frame === null || readOnly) return;
     const base = session.current?.state.scene ?? scene;
+    const target = base.frames.find((entry) => entry.id === frame.id) ?? frame;
+    if (frameIsLocked(target)) {
+      onLockedAttempt?.();
+      return;
+    }
     const id = crypto.randomUUID();
-    const next = kind === "text" ? addTextNode(base, frame.id, id) : addRectNode(base, frame.id, id);
+    const next = kind === "text" ? addTextNode(base, target.id, id) : addRectNode(base, target.id, id);
     if (next === base) return;
     editScene(next);
     setSelected([id]);
   };
   const removeSelected = () => {
     if (selected.length === 0 || readOnly) return;
-    editScene(withoutNodes(session.current?.state.scene ?? scene, selected));
+    const base = currentScene();
+    if (lockedSelectionOf(base)) return;
+    editScene(withoutNodes(base, selected));
     setSelected([]);
   };
   const bringSelectedToFront = () => {
     if (selected.length === 0 || readOnly) return;
-    editScene(bringToFront(session.current?.state.scene ?? scene, selected));
+    const base = currentScene();
+    if (lockedSelectionOf(base)) return;
+    editScene(bringToFront(base, selected));
   };
   const sendSelectedToBack = () => {
     if (selected.length === 0 || readOnly) return;
-    editScene(sendToBack(session.current?.state.scene ?? scene, selected));
+    const base = currentScene();
+    if (lockedSelectionOf(base)) return;
+    editScene(sendToBack(base, selected));
   };
   const showFrame = (id: string) => {
     leaveTarget?.();

@@ -362,25 +362,23 @@ test("clearing the overrides is an explicit operation", () => {
   assert.equal(canonicalScene(applied(operations, before)), canonicalScene(after));
 });
 
-test("a locked proposal keeps its words and colour editable and still refuses geometry", () => {
+test("a locked proposal refuses its override edits and its geometry", () => {
   const start = scene([artboard({ overrides: frameOverrides(), locked: true })]);
-  const edited = applied(
-    [
-      {
-        op: "update_frame",
-        id: "a",
-        props: {
-          overrides: frameOverrides({
-            entries: [overrideEntry({ text: "Approved words", style: { color: "#2f6fed" } })],
-          }),
-        },
+  const edited = applySceneOperations(start, [
+    {
+      op: "update_frame",
+      id: "a",
+      props: {
+        overrides: frameOverrides({
+          entries: [overrideEntry({ text: "Approved words", style: { color: "#2f6fed" } })],
+        }),
       },
-    ],
-    start,
-  );
-  assert.equal(storedOverridesOf(edited).entries[0]?.text, "Approved words");
-  assert.equal(storedOverridesOf(edited).entries[0]?.style?.color, "#2f6fed");
-  assert.equal(edited.frames[0]?.locked, true);
+    },
+  ]);
+  assert.equal(edited.ok, false, "a locked proposal refuses its override edits");
+  if (edited.ok) throw new Error("unreachable");
+  assert.equal(edited.reason, "frame_locked");
+  assert.notEqual(storedOverridesOf(start).entries[0]?.text, "Approved words");
   const moved = applySceneOperations(start, [{ op: "update_frame", id: "a", props: { x: 40 } }]);
   assert.equal(moved.ok, false, "lock still protects geometry");
   if (moved.ok) throw new Error("unreachable");

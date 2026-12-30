@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { interiorElementHasTextOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
+import { interiorElementHasTextOf, interiorOverlayOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -30,6 +30,7 @@ import { useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";
+import { ARTBOARD_LOCKED_REASON } from "../canvas-lock.ts";
 import {
   CANVAS_COMMENT_DRAFT_REASON,
   CANVAS_NOTHING_TO_SHOW_REASON,
@@ -93,6 +94,7 @@ export function CanvasStage({
   systemSignature,
   suppressedReload,
   savedVersion,
+  reloadVersion,
   publishedArtboards = false,
   publishedRevision = null,
   liveShareable = false,
@@ -130,6 +132,7 @@ export function CanvasStage({
   systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
   savedVersion?: (frameId: string) => string | null;
+  reloadVersion?: (frameId: string) => string | null;
   publishedArtboards?: boolean;
   publishedRevision?: string | null;
   liveShareable?: boolean;
@@ -156,6 +159,31 @@ export function CanvasStage({
     applyInteriorInsert = noop,
     applyInteriorStructure = noop,
   } = editSource;
+  const readOnlyOverlay = edits === undefined;
+  const readSelectedBox =
+    interior.interiorSelection !== null &&
+    interior.interiorSelection !== undefined &&
+    interior.interiorSelection.frameId === interior.artboardFrame?.id
+      ? interior.interiorSelection
+      : null;
+  const readHoverBox =
+    interior.interiorHover !== null &&
+    interior.interiorHover !== undefined &&
+    interior.interiorHover.frameId === interior.artboardFrame?.id
+      ? interior.interiorHover
+      : null;
+  const readFocusBox = readSelectedBox ?? readHoverBox;
+  const readGeometry =
+    interior.interiorEditing === true && readFocusBox !== null && interior.artboardFrame !== null
+      ? interiorOverlayOf({
+          box: readFocusBox.hit.box,
+          placement: placementOf(interior.artboardFrame.id),
+          scale,
+        })
+      : null;
+  const overlaySelectedBox = readOnlyOverlay ? readSelectedBox : interiorSelectedBox;
+  const overlayFocusBox = readOnlyOverlay ? readFocusBox : interiorFocusBox;
+  const overlayGeometry = readOnlyOverlay ? readGeometry : interiorGeometry;
   const {
     startStageGesture,
     onStagePointerMove,
@@ -183,6 +211,9 @@ export function CanvasStage({
     interiorSnapshot,
     beginTextEdit,
   } = interior;
+  const selectionFrameId = overlaySelectedBox?.frameId ?? artboardFrame?.id ?? null;
+  const selectionLocked =
+    selectionFrameId !== null && frames.some((entry) => entry.id === selectionFrameId && frameIsLocked(entry));
   const held = usePointerHold();
   const scenePins = useScenePins();
   const commentSerial = useRef(0);
@@ -425,6 +456,7 @@ export function CanvasStage({
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
                     savedVersion={savedVersion?.(entry.id) ?? null}
+                    reloadVersion={reloadVersion?.(entry.id) ?? null}
                     published={publishedArtboards}
                     publishedRevision={publishedRevision}
                     replaceWhileLoading
@@ -473,33 +505,33 @@ export function CanvasStage({
               onPickPoint={requestCommentAt}
             />
           )}
-          {interiorGeometry === null ? null : (
+          {overlayGeometry === null ? null : (
             <SelectionOverlay
               controls={controls}
               frameId={artboardFrame?.id}
-              geometry={interiorGeometry}
+              geometry={overlayGeometry}
               inverse={1 / interiorUnit}
-              selectedBox={interiorSelectedBox}
-              focusBox={interiorFocusBox}
+              selectedBox={overlaySelectedBox}
+              focusBox={overlayFocusBox}
               moveOffset={interiorMoveOffset}
-              showHandles={interiorSelectedBox !== null && !textEditingHere}
+              showHandles={overlaySelectedBox !== null && !textEditingHere && !selectionLocked}
             >
-              {interiorSelectedBox === null || textEditingHere ? null : (
+              {overlaySelectedBox === null || textEditingHere || !controls.elementBar ? null : (
                 <ElementBar
                   controls={controls}
-                  tag={interiorSelectedBox.hit.tag}
-                  left={interiorGeometry.quickBar.left}
-                  top={interiorGeometry.quickBar.top}
-                  anchor={interiorGeometry.quickBar.anchor}
+                  tag={overlaySelectedBox.hit.tag}
+                  left={overlayGeometry.quickBar.left}
+                  top={overlayGeometry.quickBar.top}
+                  anchor={overlayGeometry.quickBar.anchor}
                   inverse={1 / interiorUnit}
                   busy={interiorInsertPending}
-                  writeReason={writeReason ?? null}
+                  writeReason={frameIsLocked(artboardFrame) ? ARTBOARD_LOCKED_REASON : (writeReason ?? null)}
                   canSelectParent={interiorParent !== null}
                   canEditText={interiorElementHasTextOf(
-                    interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
+                    interiorSnapshotNodeAt(interiorSnapshot, overlaySelectedBox.hit.id),
                   )}
                   onSelectParent={selectInteriorParent}
-                  onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
+                  onEditText={() => beginTextEdit(overlaySelectedBox.hit)}
                   onInsert={applyInteriorInsert}
                   onStructure={applyInteriorStructure}
                 />
