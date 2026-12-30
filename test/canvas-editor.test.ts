@@ -1187,17 +1187,37 @@ test("an interior artboard write adopts its sequence so the next scene save does
     () => {},
   );
   try {
-    session.adoptSeq(9);
-    assert.equal(session.state.seq, 9, "the sequence another writer committed is the one the editor holds");
+    session.adoptSeq(5);
+    assert.equal(session.state.seq, 5, "the next sequence is the one the editor holds");
     assert.equal(session.state.status, "saved");
     const moved = moveNode(scene(), "rect-1", 6, 0);
     session.change(moved);
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
-    assert.deepEqual(calls, [[moved, 9]], "the scene save carries the adopted sequence");
-    session.adoptSeq(9);
+    assert.deepEqual(calls, [[moved, 5]], "the scene save carries the adopted sequence");
+    session.adoptSeq(6);
     session.adoptSeq(3);
     assert.equal(session.state.seq, 10, "a sequence never moves backwards");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("an interior write with a gap does not advance the scene sequence", async () => {
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq) => ({ ok: true, value: saved }),
+    () => {},
+    () => {},
+  );
+  try {
+    session.adoptSeq(6);
+    assert.equal(session.state.seq, 4, "a sequence with a gap is not adopted");
+    session.adoptSeq(5);
+    assert.equal(session.state.seq, 5, "the next sequence still advances");
+    session.adoptSeq(5);
+    session.adoptSeq(3);
+    assert.equal(session.state.seq, 5, "an older or equal sequence does not move the sequence");
   } finally {
     session.dispose();
   }
@@ -1216,7 +1236,7 @@ test("an interior write does not adopt a sequence over a conflict the person sti
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
     assert.equal(session.state.status, "conflict");
-    session.adoptSeq(12);
+    session.adoptSeq(5);
     assert.equal(session.state.seq, 4, "the conflicting draft keeps the sequence the person has to reconcile");
     assert.equal(session.state.status, "conflict");
   } finally {

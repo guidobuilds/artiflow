@@ -2260,6 +2260,204 @@ test("a late first read answer never replaces a newer digest and the waiting edi
   assert.equal(events.at(-1)?.reason, "conflict");
 });
 
+test("a foreign pick after an own write keeps the shown base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const channel = interiorChannel(run.artifactId);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+    reloadVersions: [...channel.reloadVersions.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1, "the remote scene is asked once for the foreign digest");
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.deepEqual([...channel.reloadVersions.entries()], before.reloadVersions);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, "the next edit keeps the shown base");
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, run.state.seq);
+  probe.puts[1]?.reply.resolve(json({ error: "stale_artboard", currentSeq: 4, currentHtmlDigest: foreignDigest }, 409));
+  await waitFor(() => probe.states.length === 1, "next edit reads state");
+  probe.states[0]?.reply.resolve(json({ seq: 4, htmlDigest: foreignDigest, opApplied: false }));
+  assert.equal((await resultOf(next, "next edit conflicts")).outcome, "conflict");
+});
+
+test("a foreign pick without an own write leaves the base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const channel = interiorChannel(run.artifactId);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1);
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const next = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "edit sent");
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST, "the edit uses the shown base");
+  probe.puts[0]?.reply.resolve(json({ error: "stale_artboard", currentSeq: 3, currentHtmlDigest: foreignDigest }, 409));
+  await waitFor(() => probe.states.length === 1, "edit reads state");
+  probe.states[0]?.reply.resolve(json({ seq: 3, htmlDigest: foreignDigest, opApplied: false }));
+  assert.equal((await resultOf(next, "edit conflicts")).outcome, "conflict");
+});
+
+test("a foreign pick while a write is pending leaves the pending base and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const channel = interiorChannel(run.artifactId);
+  const pending = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "pending write sent");
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const pick = pickBodyOf({ frameId: run.frameId, html: foreignHtml });
+  const before = {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+  };
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 1);
+  assert.deepEqual([...channel.written.entries()], before.written);
+  assert.deepEqual([...channel.sources.entries()], before.sources);
+  assert.deepEqual([...channel.exact.entries()], before.exact);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  const edited = applyTo(HTML, [patchOp()]);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(pending, "pending write settled")).outcome, "saved");
+  assert.equal(probe.puts.length, 1);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+});
+
+test("a pick with the own written digest binds that version", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const pick = pickBodyOf({ frameId: run.frameId, html: edited.html });
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 0);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  assert.equal(interiorChannel(run.artifactId).sources.get(edited.digest), pick.html);
+  const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest);
+  const nextEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: nextEdited.digest, applied: 1 }));
+  assert.equal((await resultOf(next, "next edit settled")).outcome, "saved");
+});
+
+test("a pick after the session scene changes the html is accepted as the new base", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "own write sent");
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  assert.equal((await resultOf(first, "own write settled")).outcome, "saved");
+  const changedHtml = HTML.replace("width: 10px", "width: 30px");
+  const changedDigest = sceneArtboardDigest(changedHtml);
+  const changedFrame = { ...run.frame, html: changedHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [changedFrame] };
+  run.update({ frame: changedFrame, frameOf: (id: string) => (id === run.frameId ? changedFrame : null) });
+  const pick = pickBodyOf({ frameId: run.frameId, html: changedHtml });
+  run.writes().bindPick(run.frameId, pick.htmlSha256, pick.html);
+  assert.equal(remote, 0);
+  assert.equal(run.writes().bound?.(run.frameId), true);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null, "the old written version is cleared");
+  assert.equal(exactOf(run.artifactId, run.frameId, changedDigest), changedHtml);
+  assert.equal(interiorChannel(run.artifactId).sources.get(changedDigest), pick.html);
+  const next = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 2, "next edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, changedDigest, "the edit uses the new shown base");
+  const nextEdited = applyTo(changedHtml, [patchOp()]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: nextEdited.digest, applied: 1 }));
+  assert.equal((await resultOf(next, "next edit settled")).outcome, "saved");
+});
+
+test("a first pick read with a foreign digest conflicts without binding and asks for the remote scene once", async () => {
+  let remote = 0;
+  const run = mountWrites({
+    bind: false,
+    retryRemote: () => {
+      remote += 1;
+    },
+  });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  const foreignHtml = HTML.replace("Hi", "Theirs");
+  const foreignDigest = sceneArtboardDigest(foreignHtml);
+  probe.picks[0]?.reply.resolve(json(pickBodyOf({ frameId: run.frameId, html: foreignHtml })));
+  const done = await resultOf(result, "foreign first read edit settled");
+  assert.equal(done.settled, false);
+  assert.equal(done.outcome, "conflict");
+  assert.equal(probe.puts.length, 0);
+  assert.equal(remote, 1);
+  assert.equal(run.writes().bound?.(run.frameId), false);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), null);
+  assert.equal(interiorChannel(run.artifactId).sources.has(foreignDigest), false);
+  assert.equal(exactOf(run.artifactId, run.frameId, foreignDigest), null);
+});
+
 test("a remote change during the wait keeps the edit in conflict without sending it", async () => {
   const events: BatchEvent[] = [];
   const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
@@ -3783,6 +3981,9 @@ test("a recorded step whose page rebinds to a remote change ends undo in conflic
   });
   const remoteHtml = HTML.replace("width: 10px", "width: 40px");
   const remoteDigest = sceneArtboardDigest(remoteHtml);
+  const remoteFrame = { ...run.frame, html: remoteHtml } as SceneFrame;
+  run.state.scene = { ...run.state.scene, frames: [remoteFrame] };
+  run.update({ frame: remoteFrame, frameOf: (id: string) => (id === run.frameId ? remoteFrame : null) });
   const remotePick = pickBodyOf({ frameId: run.frameId, html: remoteHtml });
   run.writes().bindPick(run.frameId, remoteDigest, remotePick.html);
   const putsBefore = probe.puts.length;

@@ -506,6 +506,7 @@ export function useInteriorWrites({
   frameOf,
   canEdit,
   onBatchSettled,
+  retryRemote,
   previewWrite,
   onWriteLanded,
 }: {
@@ -538,11 +539,14 @@ export function useInteriorWrites({
   frameOfRef.current = frameOf;
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const retryRemoteRef = useRef(retryRemote);
+  retryRemoteRef.current = retryRemote;
   const canEditRef = useRef(canEdit);
   canEditRef.current = canEdit;
   const transport = useRef<InteriorWriteTransport | null>(null);
   const boundDigests = useRef(new Map<string, string>());
   const outdatedDigests = useRef(new Set<string>());
+  const remoteAsked = useRef(new Map<string, string | null>());
   const reads = useRef(new Map<string, SharedRead>());
   const waiting = useRef<WaitingEdit[]>([]);
   const unboundName = useRef<string | null>(null);
@@ -1142,11 +1146,33 @@ export function useInteriorWrites({
     }
   }, [attempt, baseOf, channel, flushFrameWaiters, prepareFixed, publishStatus]);
 
+  const shownSceneDigestOf = useCallback((frameId: string): string | null => {
+    const sessionNow = sessionRef.current?.current ?? null;
+    const scene = (sessionNow?.state as { scene?: Scene } | undefined)?.scene;
+    const fromSession = scene?.frames.find((entry) => entry.id === frameId) ?? null;
+    if (fromSession !== null) return digestOfFrame(fromSession)?.digest ?? null;
+    const fromFrameOf = frameOfRef.current?.(frameId) ?? null;
+    if (fromFrameOf !== null) return digestOfFrame(fromFrameOf)?.digest ?? null;
+    return frameRef.current?.id === frameId ? (digestOfFrame(frameRef.current)?.digest ?? null) : null;
+  }, []);
+
+  const requestRemoteScene = useCallback((frameId: string, digest: string | null) => {
+    if (remoteAsked.current.has(frameId) && remoteAsked.current.get(frameId) === digest) return;
+    remoteAsked.current.set(frameId, digest);
+    retryRemoteRef.current?.();
+  }, []);
+
   const bindPick = useCallback(
     (frameId: string, htmlSha256: string | null, html: string | null) => {
       if (htmlSha256 === null) return;
-      const previous = boundDigests.current.get(frameId) ?? null;
       const writtenDigest = channel.written.get(frameId)?.to ?? null;
+      const sceneDigest = shownSceneDigestOf(frameId);
+      if (htmlSha256 !== writtenDigest && htmlSha256 !== sceneDigest) {
+        requestRemoteScene(frameId, htmlSha256);
+        return;
+      }
+      remoteAsked.current.delete(frameId);
+      const previous = boundDigests.current.get(frameId) ?? null;
       if ((previous !== null && previous !== htmlSha256) || (writtenDigest !== null && writtenDigest !== htmlSha256)) {
         breakFrameSequence(channel, frameId);
         if (writtenDigest !== null && writtenDigest !== htmlSha256) {
@@ -1171,7 +1197,7 @@ export function useInteriorWrites({
       if (html !== null) keepSource(htmlSha256, html);
       rememberFrameExact(frameId, htmlSha256);
     },
-    [channel, keepSource, rememberFrameExact],
+    [channel, keepSource, rememberFrameExact, requestRemoteScene, shownSceneDigestOf],
   );
 
   const bound = useCallback((frameId: string): boolean => boundDigests.current.has(frameId), []);
@@ -1233,6 +1259,8 @@ export function useInteriorWrites({
       const needsRead = (): boolean =>
         !channel.written.has(frameId) && (outdatedDigests.current.has(frameId) || !boundDigests.current.has(frameId));
       const known = (): string | null => channel.written.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null;
+      const shown = (digest: string): boolean =>
+        channel.written.get(frameId)?.to === digest || shownSceneDigestOf(frameId) === digest;
       if (needsRead()) {
         const epoch = channel.resetEpoch;
         const current = reads.current.get(frameId);
@@ -1249,8 +1277,10 @@ export function useInteriorWrites({
         if (channel.resetEpoch !== epoch) return { kind: "ready", digest: known() };
         if (needsRead()) {
           if (pick === null) return { kind: "waiting" };
-          if (pick.htmlSha256 === null || pick.htmlSha256 !== expectedDigest)
+          if (pick.htmlSha256 === null || !shown(pick.htmlSha256)) {
+            requestRemoteScene(frameId, pick.htmlSha256);
             return { kind: "conflict", currentDigest: pick.htmlSha256 };
+          }
           bindPick(frameId, pick.htmlSha256, pick.html);
         } else {
           const digest = known();
@@ -1259,7 +1289,7 @@ export function useInteriorWrites({
       }
       return { kind: "ready", digest: known() };
     },
-    [artifactId, bindPick, channel],
+    [artifactId, bindPick, channel, requestRemoteScene, shownSceneDigestOf],
   );
 
   const frameFor = useCallback((frameId: string | undefined): SceneFrame | null => {
@@ -1773,6 +1803,7 @@ export function useInteriorWrites({
     for (const group of Array.from(channel.groups.values())) cancelPendingGroup(channel, transportNow, group);
     waiting.current = [];
     reads.current.clear();
+    remoteAsked.current.clear();
     channel.sources = new Map();
     channel.exact = new Map();
     channel.lineage = new Map();

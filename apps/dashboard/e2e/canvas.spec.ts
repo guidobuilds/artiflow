@@ -2325,7 +2325,13 @@ test.describe("canvas editor", () => {
   const closeStatusWindow = async (page: Page) => {
     if ((await conflictTitle(page).count()) === 0) return;
     await expect(conflictTitle(page)).not.toContainText("Someone changed the same part");
-    await closeConflict(page);
+    const close = conflictTitle(page).getByRole("button", { name: "Close" });
+    await Promise.race([
+      close.click().catch(() => {}),
+      conflictTitle(page)
+        .waitFor({ state: "detached" })
+        .catch(() => {}),
+    ]);
   };
 
   const cutOrdersAnswer = async (page: Page, id: string, options: { readonly abortOpIdGets?: () => boolean } = {}) => {
@@ -2390,9 +2396,7 @@ test.describe("canvas editor", () => {
       await route.continue().catch(() => {});
     };
     const scenePattern = `**/api/artifacts/${id}/scene`;
-    const pickPattern = `**/api/artifacts/${id}/frames/*/pick**`;
     await page.route(scenePattern, holdRead);
-    await page.route(pickPattern, holdRead);
     return {
       hold: () => {
         holding = true;
@@ -2401,7 +2405,6 @@ test.describe("canvas editor", () => {
       release,
       unroute: async () => {
         await page.unroute(scenePattern);
-        await page.unroute(pickPattern);
       },
     };
   };
@@ -2488,12 +2491,12 @@ test.describe("canvas editor", () => {
     await expect(ordersElement(page, "p")).toContainText("Orders text from B", { timeout: 20_000 });
   };
 
-  test("a lost or slow first-element answer shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes", async ({
-    page,
-  }) => {
-    test.slow();
-    for (const mode of ANSWER_MODES) {
-      for (const kind of FIRST_EDIT_KINDS) {
+  for (const mode of ANSWER_MODES) {
+    for (const kind of FIRST_EDIT_KINDS) {
+      test(`a lost or slow first-element answer shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes (${mode}, ${kind})`, async ({
+        page,
+      }) => {
+        test.slow();
         const id = await openPropertiesScene(page, `Lost ${mode} ${kind}`);
         const cut = await holdOrdersAnswer(page, id, mode);
         try {
@@ -2527,14 +2530,12 @@ test.describe("canvas editor", () => {
           cut.release();
           await cut.unroute();
         }
-      }
-    }
-  });
+      });
 
-  test("a paragraph edit before the lost or slow scene read conflicts and keeps B's text", async ({ page }) => {
-    test.slow();
-    for (const mode of ANSWER_MODES) {
-      for (const kind of FIRST_EDIT_KINDS) {
+      test(`a paragraph edit before the lost or slow scene read conflicts and keeps B's text (${mode}, ${kind})`, async ({
+        page,
+      }) => {
+        test.slow();
         const id = await openPropertiesScene(page, `Before read ${mode} ${kind}`);
         const cut = await holdOrdersAnswer(page, id, mode);
         const scenes = await holdSceneReads(page, id);
@@ -2588,14 +2589,12 @@ test.describe("canvas editor", () => {
           await cut.unroute();
           await scenes.unroute();
         }
-      }
-    }
-  });
+      });
 
-  test("a draft typed in another element while the lost or slow answer is pending survives", async ({ page }) => {
-    test.slow();
-    for (const mode of ANSWER_MODES) {
-      for (const kind of FIRST_EDIT_KINDS) {
+      test(`a draft typed in another element while the lost or slow answer is pending survives (${mode}, ${kind})`, async ({
+        page,
+      }) => {
+        test.slow();
         const id = await openPropertiesScene(page, `Draft ${mode} ${kind}`);
         const cut = await holdOrdersAnswer(page, id, mode);
         try {
@@ -2617,9 +2616,72 @@ test.describe("canvas editor", () => {
           cut.release();
           await cut.unroute();
         }
-      }
+      });
     }
-  });
+  }
+
+  for (const release of [false, true]) {
+    test(`B's paragraph and an edit of another artboard while the scene read is held ${release ? "adopts after the read" : "conflicts before the read"}`, async ({
+      page,
+    }) => {
+      test.slow();
+      const id = await openPropertiesScene(page, `Another artboard ${release}`);
+      const scenes = await holdSceneReads(page, id);
+      const puts: { url: string; opId: string; status: number }[] = [];
+      page.on("response", (response) => {
+        if (response.request().method() !== "PUT" || !response.url().includes(`/api/artifacts/${id}/frames/`)) return;
+        const body = response.request().postDataJSON() as { opId?: unknown } | null;
+        puts.push({ url: response.url(), opId: String(body?.opId ?? ""), status: response.status() });
+      });
+      try {
+        scenes.hold();
+        await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+        await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+        await pickElement(page, "checkout", "Checkout", 90, "p");
+        const panel = await ensureProperties(page);
+        const content = panel.getByRole("textbox", { name: "Content" });
+        await expect(content).toHaveValue("Checkout text");
+        await content.fill("Checkout text from A");
+        await content.press("ControlOrMeta+Enter");
+        await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+        if (!release) {
+          await pickOrdersElement(page, "p");
+          const ordersPanel = await ensureProperties(page);
+          await expect(ordersPanel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+          const ordersContent = ordersPanel.getByRole("textbox", { name: "Content" });
+          await ordersContent.fill("Orders text before read");
+          await ordersContent.press("ControlOrMeta+Enter");
+          await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
+          expect(await artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+        } else {
+          const putsBeforeRelease = puts.length;
+          scenes.release();
+          await waitForBParagraph(page);
+          await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+          await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toContainText(
+            "Checkout text from A",
+          );
+          expect(await artboardHtmlOf(page, id, "checkout")).toContain("Checkout text from A");
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(puts.length).toBe(putsBeforeRelease);
+        }
+        const applied = puts.filter((put) => put.status === 200);
+        const checkoutApplied = applied.filter((put) => put.url.includes("/frames/checkout/html"));
+        expect(checkoutApplied).toHaveLength(1);
+        expect(new Set(checkoutApplied.map((put) => put.opId)).size).toBe(1);
+        if (!release) {
+          const orders = puts.filter((put) => put.url.includes("/frames/orders/html"));
+          expect(orders).toHaveLength(1);
+          expect(orders[0]?.status).toBe(409);
+        }
+      } finally {
+        scenes.release();
+        await scenes.unroute();
+      }
+    });
+  }
 
   test("a deletion whose answer is lost is saved without a conflict and a later edit still saves", async ({ page }) => {
     test.slow();

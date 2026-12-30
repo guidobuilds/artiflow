@@ -277,9 +277,9 @@ export class SceneAutosave {
     void this.flush(true);
   }
   adoptSeq(seq: number) {
-    if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
+    if (this.disposed || !Number.isSafeInteger(seq) || seq !== this.state.seq + 1) return;
     if (this.state.status === "conflict" || this.state.status === "readonly") return;
-    const next = Math.max(seq, this.state.seq);
+    const next = seq;
     this.publish({
       seq: next,
       headSeq: Math.max(next, this.state.headSeq),
