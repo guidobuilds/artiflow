@@ -33,6 +33,8 @@ export type InteriorHistoryQueue = {
   readonly forgetLineage?: (frameId: string) => void;
 };
 
+type DigestInput = string | Promise<string | null> | null;
+
 type CommonInput = {
   readonly frameId: string;
   readonly nodeId: string;
@@ -41,10 +43,10 @@ type CommonInput = {
   readonly settled?: Promise<boolean>;
   readonly canEditFrame?: (frameId: string) => boolean;
   readonly digest?: Promise<string | null> | string | null;
-  readonly beforeDigest?: string;
-  readonly afterDigest?: string;
-  readonly baseDigest?: string;
-  readonly confirmedDigest?: string;
+  readonly beforeDigest?: DigestInput;
+  readonly afterDigest?: DigestInput;
+  readonly baseDigest?: DigestInput;
+  readonly confirmedDigest?: DigestInput;
 };
 
 export type InteriorEditHistoryInput = CommonInput &
@@ -87,16 +89,26 @@ export const interiorEditHistoryStep = (input: InteriorEditHistoryInput): Interi
   const names = input.kind === "property" ? changedNamesOf(before, after) : [];
   const beforeText = input.kind === "property" ? "" : input.before;
   const afterText = input.kind === "property" ? "" : input.after;
+  const afterDigest = input.afterDigest ?? input.confirmedDigest ?? null;
+  const staticDigest = (value: DigestInput): string | null => (typeof value === "string" ? value : null);
   let editedDigest: string | null =
-    typeof writeDigest === "string" || writeDigest === null
-      ? writeDigest
-      : (input.afterDigest ?? input.confirmedDigest ?? null);
-  let restoredDigest: string | null = input.beforeDigest ?? input.baseDigest ?? null;
+    typeof writeDigest === "string" || writeDigest === null ? writeDigest : staticDigest(afterDigest);
+  let restoredDigest: string | null = staticDigest(input.beforeDigest ?? input.baseDigest ?? null);
   const pendingDigest: Promise<string | null> | null =
     typeof writeDigest === "object" && writeDigest !== null
       ? Promise.resolve(writeDigest).then(
           (value) => {
             if (editedDigest === null) editedDigest = value;
+            return value;
+          },
+          () => null,
+        )
+      : null;
+  const restoredPending: Promise<string | null> | null =
+    typeof input.beforeDigest === "object" || typeof input.baseDigest === "object"
+      ? Promise.resolve(input.beforeDigest ?? input.baseDigest ?? null).then(
+          (value) => {
+            if (restoredDigest === null) restoredDigest = value;
             return value;
           },
           () => null,
@@ -134,6 +146,7 @@ export const interiorEditHistoryStep = (input: InteriorEditHistoryInput): Interi
       const waited = await queue.waitForFrame(frameId);
       if (!waited) return false;
       if (editedDigest === null && pendingDigest !== null) await pendingDigest;
+      if (restoredDigest === null && restoredPending !== null) await restoredPending;
       if (canEditFrame !== undefined && !canEditFrame(frameId)) return false;
       if (input.kind === "property" && names.length === 0) return true;
       if (input.kind !== "property" && beforeText === afterText) return true;

@@ -1,10 +1,5 @@
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
 import {
-  interiorAppearanceBridgeScript,
-  interiorAppearanceReplyIsValid,
-  type InteriorStylePatch,
-} from "@artiflow/domain/interior-appearance";
-import {
   interiorInsertBridgeScript,
   interiorInsertKindIsValid,
   interiorInsertPositionIsValid,
@@ -117,7 +112,6 @@ export type InteriorBridgeReply =
       readonly digest: string;
       readonly changed: boolean;
     }
-  | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string }
   | {
       readonly kind: "structured";
       readonly requestId: string;
@@ -171,7 +165,6 @@ export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
-  readonly patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly structure: (requestId: string, op: InteriorStructureOp, nodeId: string) => void;
   readonly move: (requestId: string, request: InteriorMoveRequest) => void;
@@ -258,9 +251,7 @@ export const interiorElementHasTextOf = (node: InteriorNode | null): boolean =>
   node !== null && node.text.trim() !== "" && node.children.length === 0;
 
 export const interiorDocumentOf = (html: string, nonce: string): string =>
-  html === ""
-    ? ""
-    : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}${interiorInsertBridgeScript({ nonce })}`;
+  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}${interiorInsertBridgeScript({ nonce })}`;
 
 export const interiorPointOf = (
   rect: InteriorClientRect,
@@ -300,15 +291,6 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (record.channel !== INTERIOR_CHANNEL || record.version !== INTERIOR_VERSION) return null;
   if (record.nonce !== context.nonce) return null;
   if (context.source !== context.frame) return null;
-  if (record.type === "artboard:patch:result" && record.id !== undefined && record.inline !== undefined) {
-    if (!interiorAppearanceReplyIsValid(record)) return null;
-    return {
-      kind: "patched",
-      requestId: record.requestId as string,
-      id: record.id as string,
-      inline: record.inline as string,
-    };
-  }
   if (record.type === "artboard:structure:result") {
     if (!interiorStructureReplyIsValid(record)) return null;
     return { kind: "structured", requestId: record.requestId, op: record.op, nodeId: record.nodeId };

@@ -2,10 +2,10 @@ import { useEffect, useRef } from "react";
 
 import type { InteriorSession } from "./useInteriorSession.ts";
 import { artboardExportPngOf } from "../artboard-export-png.ts";
-import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE } from "../artboard-export.ts";
+import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE, type ArtboardExportRequest } from "../artboard-export.ts";
 import { fetchArtboardPick } from "../artboard-source.ts";
 import { artboardPreviewExpectationOf, artboardPreviewIdentityMatchesOf } from "../artboard-preview.ts";
-import { interiorPropertiesNodeOf, type InteriorExportRequest } from "../interior-properties.ts";
+import { interiorSnapshotNodeAt } from "../interior-selection.ts";
 
 export function useArtboardExport({
   artifactId,
@@ -125,7 +125,7 @@ export function useArtboardExport({
     },
     [],
   );
-  const runInteriorExport = async (request: InteriorExportRequest) => {
+  const runInteriorExport = async (request: ArtboardExportRequest) => {
     const current = currentRef.current;
     const target = artboardFrame;
     const snapshot = current.snapshot;
@@ -209,7 +209,7 @@ export function useArtboardExport({
       html = pick.html;
     }
     const selectionBox =
-      selection === null ? null : (interiorPropertiesNodeOf(snapshot, selection)?.box ?? selected?.hit.box ?? null);
+      selection === null ? null : (interiorSnapshotNodeAt(snapshot, selection)?.box ?? selected?.hit.box ?? null);
     const outcome = await artboardExportPngOf({
       html,
       snapshot,

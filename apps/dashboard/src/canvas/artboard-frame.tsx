@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
@@ -252,10 +251,6 @@ export function ArtboardCard({
           digest: request.digest,
           ops: request.ops,
         });
-      },
-      patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => {
-        const message = encodeInteriorAppearanceCommand({ type: "artboard:patch", requestId, id, style }, nonce);
-        frameRef.current?.contentWindow?.postMessage(message, "*");
       },
       move: (requestId, request) => {
         post({

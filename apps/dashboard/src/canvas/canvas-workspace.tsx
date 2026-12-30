@@ -74,7 +74,7 @@ import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { PropertiesPanel } from "./inspector/PropertiesPanel.tsx";
 import { PropertiesToggle } from "./chrome/PropertiesToggle.tsx";
 import { propertiesTargetExists, propertiesTargetOf, propertiesVisibilityOf } from "./properties-target.ts";
-import { interiorSnapshotNodeOf } from "./interior-appearance-panel.ts";
+import { interiorSnapshotNodeAt } from "./interior-selection.ts";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
@@ -156,6 +156,7 @@ export type CanvasWorkspaceProps = {
   readonly selectArtboard: (id: string) => void;
   readonly lockNotice?: string | null;
   readonly onLockedAttempt?: () => void;
+  readonly interiorWriteCode?: string | null;
 };
 
 const CANVAS_ROUTE: CanvasRoute = {
@@ -210,6 +211,7 @@ export function CanvasWorkspace({
   selectArtboard,
   lockNotice = null,
   onLockedAttempt,
+  interiorWriteCode = null,
 }: CanvasWorkspaceProps) {
   const [pagesOpen, setPagesOpen] = useState(false);
   const [barOverlayOpen, setBarOverlayOpen] = useState(false);
@@ -487,7 +489,7 @@ export function CanvasWorkspace({
   const element = interiorSelection !== null && interiorSelection.frameId === frame?.id ? interiorSelection : null;
   const elementSnapshot =
     element !== null && interior.interiorSnapshotFrame === element.frameId ? interior.interiorSnapshot : null;
-  const elementNode = element === null ? null : interiorSnapshotNodeOf(elementSnapshot, element.hit.id);
+  const elementNode = element === null ? null : interiorSnapshotNodeAt(elementSnapshot, element.hit.id);
   const elementRead =
     element === null
       ? "ready"
@@ -956,6 +958,7 @@ export function CanvasWorkspace({
           if (propertiesTarget.kind === "element") selectArtboard(propertiesTarget.frameId);
           else if (frame !== null) selectArtboard(frame.id);
         }}
+        writeCode={interiorWriteCode}
       />
     </PropertiesPanel>
   ) : null;

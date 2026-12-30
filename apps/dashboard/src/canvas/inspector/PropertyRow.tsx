@@ -32,6 +32,8 @@ export function PropertyRow({
   mixed = false,
   origin = false,
   onReset,
+  resetLabel = "Reset",
+  resetDisabled = false,
   aside,
   className,
   children,
@@ -41,6 +43,8 @@ export function PropertyRow({
   readonly mixed?: boolean;
   readonly origin?: boolean;
   readonly onReset?: () => void;
+  readonly resetLabel?: string;
+  readonly resetDisabled?: boolean;
   readonly aside?: ReactNode;
   readonly className?: string;
   readonly children: ReactNode;
@@ -59,8 +63,8 @@ export function PropertyRow({
             {aside}
             {origin ? <span className="text-[11px] text-fg-subtle">From artboard</span> : null}
             {readOnly ? null : onReset === undefined ? null : (
-              <Button variant="ghost" size="sm" onClick={onReset}>
-                Reset
+              <Button variant="ghost" size="sm" disabled={resetDisabled} onClick={onReset}>
+                {resetLabel}
               </Button>
             )}
           </span>

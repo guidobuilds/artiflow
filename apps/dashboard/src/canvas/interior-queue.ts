@@ -56,6 +56,11 @@ export const interiorPinnedOf = (
 
 export type InteriorWriteOutcomeKind = "saved" | "conflict" | "dropped";
 
+export type InteriorWriteFailureInfo = {
+  readonly code: string | null;
+  readonly frameId: string;
+};
+
 export type InteriorDroppedReason = "conflict" | "refused" | "removed" | "reset";
 
 export type InteriorBatch = {
@@ -105,6 +110,10 @@ export type InteriorPendingGroup = {
   readonly settle: (value: boolean) => void;
   readonly resolveOutcome: (value: InteriorWriteOutcomeKind) => void;
   readonly resolveDigest: (value: string | null) => void;
+  readonly resolveBaseDigest?: (value: string | null) => void;
+  readonly resolveFailure?: (info: InteriorWriteFailureInfo) => void;
+  baseDigestResolved?: boolean;
+  failureResolved?: boolean;
   settled: boolean;
   saved: boolean;
   conflict: boolean;

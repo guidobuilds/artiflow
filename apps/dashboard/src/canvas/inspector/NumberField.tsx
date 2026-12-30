@@ -16,6 +16,7 @@ export function NumberField({
   min,
   max,
   disabled = false,
+  invalid = false,
   onCommit,
 }: {
   readonly fieldKey: string;
@@ -24,6 +25,7 @@ export function NumberField({
   readonly min?: number;
   readonly max?: number;
   readonly disabled?: boolean;
+  readonly invalid?: boolean;
   readonly onCommit: (value: number) => void;
 }) {
   const row = usePropertyRow();
@@ -72,7 +74,7 @@ export function NumberField({
         inputMode="decimal"
         aria-label={label}
         data-inspector-field=""
-        aria-invalid={field.invalid || undefined}
+        aria-invalid={invalid || field.invalid || undefined}
         aria-describedby={describedBy}
         value={field.text}
         placeholder={field.mixed ? "Mixed" : undefined}
@@ -121,6 +123,7 @@ export function TextField({
   label,
   value,
   disabled = false,
+  invalid = false,
   onCommit,
   className,
 }: {
@@ -128,6 +131,7 @@ export function TextField({
   readonly label: string;
   readonly value: string;
   readonly disabled?: boolean;
+  readonly invalid?: boolean;
   readonly onCommit: (value: string) => void;
   readonly className?: string;
 }) {
@@ -147,6 +151,7 @@ export function TextField({
       type="text"
       aria-label={label}
       data-inspector-field=""
+      aria-invalid={invalid || undefined}
       aria-describedby={row.describedBy}
       value={field.text}
       placeholder={field.mixed ? "Mixed" : undefined}
@@ -175,12 +180,14 @@ export function ContentField({
   label,
   value,
   disabled = false,
+  invalid = false,
   onCommit,
 }: {
   readonly fieldKey: string;
   readonly label: string;
   readonly value: string;
   readonly disabled?: boolean;
+  readonly invalid?: boolean;
   readonly onCommit: (value: string) => void;
 }) {
   const row = usePropertyRow();
@@ -198,6 +205,7 @@ export function ContentField({
     <Textarea
       aria-label={label}
       data-inspector-field=""
+      aria-invalid={invalid || undefined}
       aria-describedby={row.describedBy}
       rows={3}
       value={field.text}

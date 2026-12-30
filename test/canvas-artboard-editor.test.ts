@@ -269,18 +269,14 @@ test("the live artboard carries the interior bridge and only answers for its own
   assert.doesNotMatch(card, /console\./, "a missing bridge degrades without console noise");
 });
 
-test("the element inspector always carries the element properties and announces nothing that does not exist", () => {
-  const inspector = source("../apps/dashboard/src/canvas/inspector/ElementInspector.tsx");
-  assert.doesNotMatch(inspector, /interiorAction|interiorPanelTargetOf/, "no quick action picks a section any more");
-  assert.doesNotMatch(
-    inspector,
-    /coming soon|INTERIOR_COMING_SOON/i,
-    "no section announces a feature that does not exist",
-  );
+test("the element inspector draws the HTML layout sections and announces nothing that does not exist", () => {
+  const inspector = source("../apps/dashboard/src/canvas/inspector/HtmlInspector.tsx");
+  assert.doesNotMatch(inspector, /coming soon|INTERIOR_COMING_SOON/i);
+  assert.match(inspector, /sections\.map\(sectionBody\)/, "the sections come from the layout");
   const edits = source("../apps/dashboard/src/canvas/hooks/useInteriorEdits.ts");
   assert.match(
     edits,
-    /const interiorPanelNode =\s*interiorSelectedBox !== null\s*\? interiorPropertiesNodeOf/,
+    /const interiorPanelNode =\s*interiorSelectedBox !== null\s*\? interiorSnapshotNodeAt/,
     "a selected element always shows its properties in the inspector",
   );
 });

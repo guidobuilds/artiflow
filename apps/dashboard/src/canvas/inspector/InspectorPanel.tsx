@@ -17,14 +17,15 @@ import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 
-import { ARTBOARD_EXPORT_SCALES, type ArtboardExportScale } from "../artboard-export.ts";
+import { ARTBOARD_EXPORT_SCALES, type ArtboardExportRequest, type ArtboardExportScale } from "../artboard-export.ts";
 import type { CanvasAccess } from "../canvas-access.ts";
 import { ARTBOARD_LOCKED_REASON, frameEditControlOf, nodesEditControlOf } from "../canvas-lock.ts";
 import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
-import type { InteriorAppearanceField } from "../interior-appearance-panel.ts";
+import type { InteriorSession } from "../hooks/useInteriorSession.ts";
 import { STROKE_WIDTH } from "../pencil.ts";
 import { annotationKindOf, textNodeDefaultsOf, textNodeStyleOf, textNodeStyleUnsetOf } from "../text-defaults.ts";
 import { ColorField } from "./ColorField.tsx";
+import { HtmlInspector, type HtmlInspectorInterior } from "./HtmlInspector.tsx";
 import { InspectorSection } from "./InspectorSection.tsx";
 import {
   PATH_WIDTH_MAX,
@@ -77,6 +78,11 @@ export type InspectorPanelProps = {
   readonly onBringToFront?: () => void;
   readonly onSendToBack?: () => void;
   readonly onDelete?: () => void;
+  readonly interior?: Partial<InteriorSession> | null;
+  readonly elementFrameId?: string | null;
+  readonly runInteriorExport?: (request: ArtboardExportRequest) => void | Promise<void>;
+  readonly writeCode?: string | null;
+  readonly onSelectGraphic?: (nodeId: string) => void;
 };
 
 const SECTION_TITLES: Record<InspectorSectionId, string> = {
@@ -97,14 +103,6 @@ const SECTION_TITLES: Record<InspectorSectionId, string> = {
   actions: "Actions",
   technical: "Technical",
 };
-
-const colorFieldOf = (name: string, label: string, value: string): InteriorAppearanceField => ({
-  name,
-  label,
-  short: "",
-  kind: "color",
-  value,
-});
 
 const blockedReasonOf = (control: ControlState): string | null => (control.kind === "blocked" ? control.reason : null);
 
@@ -288,8 +286,9 @@ function TextFieldRows({
       </PropertyRow>
       <PropertyRow label="Color" mixed={colors.mixed}>
         <ColorField
-          field={colorFieldOf(`color:${fieldPrefix}`, "Color", colors.value ?? "#111111")}
-          value={colors.mixed ? "" : (colors.value ?? "")}
+          name={`color:${fieldPrefix}`}
+          label="Color"
+          value={colors.mixed ? "" : (colors.value ?? "#111111")}
           disabled={disabled}
           onChange={(value) => onChange("color", value)}
         />
@@ -659,8 +658,9 @@ function RectSections({
         <PropertyGrid>
           <PropertyRow label="Fill" mixed={fills.mixed}>
             <ColorField
-              field={colorFieldOf(`fill:${fieldPrefix}`, "Fill", fills.value ?? "#000000")}
-              value={fills.mixed ? "" : (fills.value ?? "")}
+              name={`fill:${fieldPrefix}`}
+              label="Fill"
+              value={fills.mixed ? "" : (fills.value ?? "#000000")}
               disabled={disabled}
               onChange={(value) => write((scene, editControl) => setRectFill(scene, ids, value, editControl))}
             />
@@ -818,7 +818,8 @@ function PathSections({
         <PropertyGrid>
           <PropertyRow label="Stroke color" mixed={colors.mixed}>
             <ColorField
-              field={colorFieldOf(`stroke:${fieldPrefix}`, "Stroke color", colors.value ?? "#111111")}
+              name={`stroke:${fieldPrefix}`}
+              label="Stroke color"
               value={colors.mixed ? "" : (colors.value ?? "")}
               disabled={disabled}
               onChange={(value) => write((scene, editControl) => setPathStroke(scene, ids, value, editControl))}
@@ -919,12 +920,19 @@ export function InspectorPanel({
   onBringToFront,
   onSendToBack,
   onDelete,
+  interior = null,
+  elementFrameId = null,
+  runInteriorExport,
+  writeCode = null,
+  onSelectGraphic,
 }: InspectorPanelProps) {
-  const layout = inspectorLayoutOf({ selection, access, oldVersion, locked, load });
+  const refusal = interior?.interiorWriteRefusal ?? null;
+  const effectiveLocked = locked || writeCode === "frame_locked" || refusal?.reason === "frame_locked";
+  const layout = inspectorLayoutOf({ selection, access, oldVersion, locked: effectiveLocked, load });
   const nodes = selection.kind === "nodes" ? selection.nodes : [];
   const ids = nodes.map((node) => node.id);
   const nodeBaseControl: ControlState =
-    locked && access === "edit" ? { kind: "blocked", reason: ARTBOARD_LOCKED_REASON } : arrange;
+    effectiveLocked && access === "edit" ? { kind: "blocked", reason: ARTBOARD_LOCKED_REASON } : arrange;
   const nodeControl = nodesEditControlOf(nodeBaseControl, scene, ids);
   const nodeReason = blockedReasonOf(nodeControl);
   const frame =
@@ -980,6 +988,35 @@ export function InspectorPanel({
           commands={commands}
           arrange={arrange}
           onPlay={onPlay}
+        />
+      );
+    }
+    if (selection.kind === "element") {
+      const located = htmlNodeAt(selection.snapshot, selection.nodeId);
+      if (located === null) return null;
+      const elementFrame =
+        elementFrameId === null ? null : (scene.frames.find((entry) => entry.id === elementFrameId) ?? null);
+      const pageName =
+        scene.pages?.find((page) => page.id === elementFrame?.page)?.name ?? scene.pages?.[0]?.name ?? "Canvas";
+      return (
+        <HtmlInspector
+          node={located.node}
+          located={located}
+          snapshot={selection.snapshot}
+          layout={layout.layout as never}
+          state={layout.state}
+          sections={layout.sections}
+          scene={scene}
+          access={access}
+          oldVersion={oldVersion}
+          locked={effectiveLocked}
+          elementFrameId={elementFrameId}
+          frameName={elementFrame?.name ?? null}
+          artboardName={elementFrame?.name ?? null}
+          pageName={pageName}
+          interior={interior as HtmlInspectorInterior}
+          runInteriorExport={runInteriorExport}
+          onSelectGraphic={onSelectGraphic}
         />
       );
     }
@@ -1062,6 +1099,25 @@ export function InspectorPanel({
       {layout.state === "unavailable" && load.status === "unavailable" ? (
         <UnavailableNotice reason={load.reason} onTryAgain={onTryAgain} onSelectArtboard={onSelectArtboard} />
       ) : null}
+      {refusal === null || refusal.reason === "frame_locked" ? null : (
+        <div className="flex flex-col gap-2 rounded-[8px] bg-surface px-3 py-2.5">
+          <p role="status" className="m-0 text-[13px] text-fg">
+            {selection.kind === "element" &&
+            refusal.nodeId === selection.nodeId &&
+            (elementFrameId === null || refusal.frameId === elementFrameId)
+              ? `${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
+              : `${refusal.targetName}: ${refusal.label} was not saved. The saved value is ${refusal.savedText}.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => void interior?.retryInteriorWrite?.()}>
+              Try again
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => interior?.useSavedInteriorValue?.()}>
+              Use saved value
+            </Button>
+          </div>
+        </div>
+      )}
       {body()}
     </div>
   );

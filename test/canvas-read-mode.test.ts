@@ -291,13 +291,13 @@ test("R12 element read comes from the interior session and artboard commands are
   );
   const elementRead = elementBlock.slice(elementBlock.indexOf("const elementRead ="));
   assert.doesNotMatch(elementRead, /\bedits\b/);
-  assert.match(elementBlock, /interiorSnapshotNodeOf\(elementSnapshot, element\.hit\.id\)/);
+  assert.match(elementBlock, /interiorSnapshotNodeAt\(elementSnapshot, element\.hit\.id\)/);
   assert.match(elementRead, /elementNode !== null/);
   assert.equal(workspace.match(/useArtboardCommands\(/g)?.length, 1);
   assert.match(workspace, /const commands = useArtboardCommands\(\{/);
   const inspector = read("inspector/CanvasInspector.tsx");
-  assert.match(inspector, /interiorSnapshotNodeOf\(interiorSnapshot, target\.nodeId\)/);
-  assert.match(inspector, /interiorPropertiesNodeOf\(interiorSnapshot, target\.nodeId\)/);
+  assert.match(inspector, /<InspectorPanel/);
+  assert.match(inspector, /interior=\{interior\}/);
   const readingSource = read("canvas-reading.tsx");
   assert.doesNotMatch(readingSource, /\bedits=/);
 });

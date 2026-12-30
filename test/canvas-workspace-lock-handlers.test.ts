@@ -84,7 +84,6 @@ type Session = {
     target: { frameId: string; nodeId: string; name: string },
     ops: readonly unknown[],
   ) => void;
-  readonly requestInteriorStyle: (target: { frameId: string; nodeId: string; name: string }, style: unknown) => void;
   readonly requestInteriorMove: (request: unknown) => void;
   readonly beginTextEdit: (hit: unknown) => void;
   readonly onInteriorReply: (reply: unknown) => void;
@@ -747,7 +746,6 @@ const openSession = (initialLocked: boolean) => {
   canvasHookRuntime.mount(Harness as never, propsOf(initialLocked));
   const session = () => canvasHookRuntime.value as Session;
   const patches: unknown[] = [];
-  const appearances: unknown[] = [];
   const moves: unknown[] = [];
   const edits: unknown[] = [];
   let snapshotId = "";
@@ -756,7 +754,6 @@ const openSession = (initialLocked: boolean) => {
       snapshotId = id;
     },
     patch: (id: string, request: unknown) => patches.push({ id, request }),
-    patchAppearance: (id: string, nodeId: string, style: unknown) => appearances.push({ id, nodeId, style }),
     move: (id: string, request: unknown) => moves.push({ id, request }),
     editText: (id: string, command: unknown) => edits.push({ id, command }),
   };
@@ -775,7 +772,6 @@ const openSession = (initialLocked: boolean) => {
     sent,
     notices,
     patches,
-    appearances,
     moves,
     edits,
     lock: () => {
@@ -788,15 +784,13 @@ const openSession = (initialLocked: boolean) => {
 test("an interior session refuses every write to a locked artboard", () => {
   const opened = openSession(true);
   opened.session().requestInteriorPatch(opened.target, [{ kind: "inline-style", name: "width", value: "40px" }]);
-  opened.session().requestInteriorStyle(opened.target, { color: "#000000" });
   opened.session().requestInteriorMove({ nodeId: "0/1", parentId: "0", index: 0 });
   opened.session().beginTextEdit({ id: "0/1", tag: "p", ancestors: ["0"], box: { x: 0, y: 0, width: 10, height: 10 } });
   assert.deepEqual(opened.patches, []);
-  assert.deepEqual(opened.appearances, []);
   assert.deepEqual(opened.moves, []);
   assert.deepEqual(opened.edits, []);
   assert.deepEqual(opened.sent, []);
-  assert.equal(opened.notices.length, 4);
+  assert.equal(opened.notices.length, 3);
 });
 
 test("a lock arriving discards held, pending and queued property edits", () => {
@@ -851,7 +845,6 @@ test("interior insert and structure refuse a locked artboard", () => {
         },
       },
       interiorSeq: { current: 0 },
-      requestInteriorStyle: () => {},
       beforeInteriorStructure: () => {
         flushed += 1;
       },

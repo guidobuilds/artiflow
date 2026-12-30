@@ -64,7 +64,6 @@
     "./generation-projection": "./src/generation-projection.ts",
     "./html-bridge": "./src/bridge/html-bridge.ts",
     "./html-locator": "./src/html/html-locator.ts",
-    "./interior-appearance": "./src/bridge/interior-appearance.ts",
     "./interior-bridge": "./src/bridge/interior-bridge.ts",
     "./interior-edit": "./src/html/interior-edit.ts",
     "./interior-insert": "./src/bridge/interior-insert.ts",

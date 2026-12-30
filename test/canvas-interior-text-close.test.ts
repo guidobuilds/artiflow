@@ -135,7 +135,6 @@ const bridgeChannelOf = (posts: BridgePost[]) =>
     hitTest: (requestId: string) => posts.push({ type: "hit-test", requestId }),
     snapshot: (requestId: string) => posts.push({ type: "snapshot", requestId }),
     patch: (requestId: string) => posts.push({ type: "patch", requestId }),
-    patchAppearance: (requestId: string) => posts.push({ type: "patch-appearance", requestId }),
     move: (requestId: string) => posts.push({ type: "move", requestId }),
     editText: (requestId: string) => posts.push({ type: "edit-text", requestId }),
     format: (requestId: string) => posts.push({ type: "format", requestId }),
@@ -507,10 +506,11 @@ test("an interior element patch still queues and writes", async () => {
   const tracked = [...run.posts].reverse().find((entry) => entry.type === "patch");
   assert.ok(tracked !== undefined, "the element patch reached the bridge");
   run.view().interior.onInteriorReply({
-    kind: "patched",
+    kind: "patch",
     requestId: tracked.requestId,
-    id: PARAGRAPH,
-    inline: "color:#0000ff",
+    nodeId: PARAGRAPH,
+    digest: "b".repeat(16),
+    changed: true,
   });
   await settle();
 

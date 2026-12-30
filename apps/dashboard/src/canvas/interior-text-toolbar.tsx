@@ -17,8 +17,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import { cn } from "@/lib/utils.ts";
 
-import { COLOR_SWATCHES } from "./inspector/ColorField.tsx";
-import { interiorColorHexOf } from "./interior-appearance-markup.ts";
+import { COLOR_SWATCHES, interiorColorHexOf } from "./inspector/ColorField.tsx";
 import type { InteriorTextEdit, InteriorTextToolbarGeometry } from "./interior-selection.ts";
 
 const MARKS: readonly { id: InteriorTextControlId; icon: IconName }[] = [

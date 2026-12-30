@@ -39,6 +39,7 @@ import {
   type InteriorPendingGroup,
   type InteriorPendingSlot,
   type InteriorWrittenFrame,
+  type InteriorWriteFailureInfo,
   type InteriorWriteOutcomeKind,
 } from "../interior-queue.ts";
 import {
@@ -168,6 +169,10 @@ const maybeResolveGroup = (channel: InteriorChannel, group: InteriorPendingGroup
   for (const slot of group.slots) if (slot.state === "pending") return;
   group.settled = true;
   channel.groups.delete(group.id);
+  if (!group.baseDigestResolved) {
+    group.baseDigestResolved = true;
+    group.resolveBaseDigest?.(null);
+  }
   const outcome = group.saved ? "saved" : group.conflict ? "conflict" : "dropped";
   group.settle(group.saved);
   group.resolveOutcome(outcome);
@@ -186,6 +191,10 @@ const finishSlot = (channel: InteriorChannel, slot: InteriorPendingSlot, event: 
   for (const [opId, mapped] of channel.slots) if (mapped.slot === slot) channel.slots.delete(opId);
   const group = channel.groups.get(slot.groupId);
   if (group !== undefined) {
+    if (!group.baseDigestResolved) {
+      group.baseDigestResolved = true;
+      group.resolveBaseDigest?.(event.baseDigest);
+    }
     if (event.result === "saved") {
       group.saved = true;
       group.confirmedDigest = event.htmlDigest;
@@ -207,10 +216,14 @@ const createPendingGroup = (
   readonly settled: Promise<boolean>;
   readonly outcome: Promise<InteriorWriteOutcomeKind>;
   readonly digest: Promise<string | null>;
+  readonly baseDigest: Promise<string | null>;
+  readonly failure: Promise<InteriorWriteFailureInfo>;
 } => {
   let resolveSettled!: (value: boolean) => void;
   let resolveOutcome!: (value: InteriorWriteOutcomeKind) => void;
   let resolveDigest!: (value: string | null) => void;
+  let resolveBaseDigest!: (value: string | null) => void;
+  let resolveFailure!: (info: InteriorWriteFailureInfo) => void;
   const settled = new Promise<boolean>((done) => {
     resolveSettled = done;
   });
@@ -220,12 +233,22 @@ const createPendingGroup = (
   const digest = new Promise<string | null>((done) => {
     resolveDigest = done;
   });
+  const baseDigest = new Promise<string | null>((done) => {
+    resolveBaseDigest = done;
+  });
+  const failure = new Promise<InteriorWriteFailureInfo>((done) => {
+    resolveFailure = done;
+  });
   const group: InteriorPendingGroup = {
     id: newOpId(),
     slots: new Set(),
     settle: resolveSettled,
     resolveOutcome,
     resolveDigest,
+    resolveBaseDigest,
+    resolveFailure,
+    baseDigestResolved: false,
+    failureResolved: false,
     settled: false,
     saved: false,
     conflict: false,
@@ -234,7 +257,7 @@ const createPendingGroup = (
     cancelled: false,
   };
   channel.groups.set(group.id, group);
-  return { group, settled, outcome, digest };
+  return { group, settled, outcome, digest, baseDigest, failure };
 };
 
 const settleDroppedSlot = async (
@@ -688,6 +711,16 @@ export function useInteriorWrites({
       if (outcome.status === "rejected" && mapped !== undefined) mapped.slot.refused = true;
       if (outcome.status === "conflict" && mapped !== undefined)
         finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot, "conflict"));
+      if (
+        mapped !== undefined &&
+        (outcome.status === "rejected" || outcome.status === "failed" || outcome.status === "unconfirmed")
+      ) {
+        const group = channel.groups.get(mapped.slot.groupId);
+        if (group !== undefined && !group.failureResolved) {
+          group.failureResolved = true;
+          group.resolveFailure?.({ code: settled.code, frameId: batch.frameId });
+        }
+      }
       if (settled.code === "unconfirmed") publishNotice(UNCONFIRMED_NOTICE);
       publishStatus(settled.status, settled.code);
       return false;
@@ -1224,13 +1257,15 @@ export function useInteriorWrites({
           settled: Promise.resolve(false),
           outcome: Promise.resolve("dropped" as const),
           digest: Promise.resolve(null),
+          baseDigest: Promise.resolve(null),
+          failure: new Promise<InteriorWriteFailureInfo>(() => {}),
         };
       const expectedDigest = sceneArtboardDigest(frameHtmlOf(target) ?? "");
       const fixed = options.baseDigest !== undefined;
       const recorded = options.recorded === true || options.retain === false;
       if (!fixed || !recorded) breakFrameSequence(channel, target.id);
       const epochAtQueue = lineageEpochOf(channel, target.id);
-      const { group, settled, outcome, digest: confirmedDigest } = createPendingGroup(channel);
+      const { group, settled, outcome, digest: confirmedDigest, baseDigest, failure } = createPendingGroup(channel);
       if (channel.failed === null && waiting.current.length === 0 && !channel.paused) publishStatus("saving", null);
       const item: WaitingEdit = {
         frameId,
@@ -1263,7 +1298,7 @@ export function useInteriorWrites({
           const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
           cancelPendingGroup(channel, transportNow, group);
         });
-      return { settled, outcome, digest: confirmedDigest };
+      return { settled, outcome, digest: confirmedDigest, baseDigest, failure };
     },
     [artifactId, channel, drain, flushFrameWaiters, frameFor, processEdit, publishStatus, settleIdleStatus],
   );
@@ -1400,6 +1435,25 @@ export function useInteriorWrites({
 
   const failedNow = useCallback((): boolean => channel.failed !== null, [channel]);
 
+  const discardFailed = useCallback((): { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null => {
+    const failed = channel.failed;
+    if (failed === null) return null;
+    markDropped(channel, failed.opId, "removed");
+    const mapped = channel.slots.get(failed.opId);
+    if (mapped !== undefined && mapped.slot.state === "pending") {
+      finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot, "removed"));
+    }
+    channel.batches = channel.batches.filter((entry) => entry.opId !== failed.opId);
+    channel.failed = null;
+    channel.notice = null;
+    publishNotice(null);
+    const remaining = channel.batches.length > 0 || waiting.current.length > 0;
+    publishStatus(remaining ? "saving" : "idle", null);
+    if (channel.batches.length > 0) void drain();
+    else if (waiting.current.length > 0) void resumeWaiting();
+    return { ops: failed.ops, frameId: failed.frameId };
+  }, [channel, drain, publishNotice, publishStatus, resumeWaiting]);
+
   const reset = useCallback(() => {
     channel.resetEpoch += 1;
     const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
@@ -1465,6 +1519,7 @@ export function useInteriorWrites({
     holdsNow,
     failedNow,
     dropRemoved,
+    discardFailed,
     waitForFrame,
   };
 }

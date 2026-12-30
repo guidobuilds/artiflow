@@ -40,6 +40,7 @@ import {
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
+import { htmlInspectorPatchesOf } from "../apps/dashboard/src/canvas/inspector/html-inspector-edits.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 await import("./helpers/register-hook-runtime.ts");
@@ -818,6 +819,100 @@ test("every inspector change saves to the artboard and reads back to the same va
     const target = world();
     const html = await saveOps(target, entry.ops);
     entry.verify(sourceOfHtml(html));
+  }
+});
+
+const STYLED_INLINE =
+  "width: 100px; height: 40px; flex-direction: row; gap: 8px; align-items: flex-start; justify-content: flex-start; padding-top: 4px; padding-right: 4px; padding-bottom: 4px; padding-left: 2px; font-size: 16px; font-weight: 400; color: #000000; text-align: left; background-color: #ffffff; border-width: 1px; border-style: solid; border-color: #000000; border-radius: 4px; opacity: 1; box-shadow: 0px 1px 2px #000000";
+const STYLED_HTML = `<!doctype html><html><head><title>Home</title></head><body><main><p class="lead" style="${STYLED_INLINE}">Text</p><button>Buy</button></main></body></html>`;
+
+test("every panel patch passes the real validator and saves through the real server path", async () => {
+  const node = {
+    id: PARAGRAPH,
+    tag: "p",
+    role: "column",
+    box: { x: 0, y: 0, width: 100, height: 40 },
+    text: "Text",
+    styles: {
+      width: "100px",
+      height: "40px",
+      "flex-direction": "row",
+      gap: "8px",
+      "align-items": "flex-start",
+      "justify-content": "flex-start",
+      "padding-top": "4px",
+      "padding-right": "4px",
+      "padding-bottom": "4px",
+      "padding-left": "2px",
+      "font-size": "16px",
+      "font-weight": "400",
+      color: "#000000",
+      "text-align": "left",
+      "background-color": "#ffffff",
+      "border-width": "1px",
+      "border-style": "solid",
+      "border-color": "#000000",
+      "border-radius": "4px",
+      opacity: "1",
+      "box-shadow": "0px 1px 2px #000000",
+    },
+    inline: STYLED_INLINE,
+    children: [],
+  };
+  const cases = htmlInspectorPatchesOf(node as never);
+  const names = new Set(cases.map((entry) => entry.name));
+  for (const required of [
+    "width",
+    "height",
+    "direction",
+    "gap",
+    "align",
+    "justify",
+    "padding top",
+    "padding right",
+    "padding bottom",
+    "padding left",
+    "font size",
+    "font weight",
+    "text color",
+    "text align",
+    "fill",
+    "border",
+    "radius",
+    "radius corners",
+    "opacity",
+    "shadow",
+    "content",
+    "reset fill",
+    "reset border",
+    "reset shadow",
+  ]) {
+    assert.equal(names.has(required), true, `the panel builds ${required}`);
+  }
+  for (const entry of cases) {
+    assert.equal(
+      interiorPatchFailureOf({ nodeId: PARAGRAPH, digest: "0123456789abcdef", ops: entry.ops }),
+      null,
+      `${entry.name} passes the real patch validator`,
+    );
+    const target = world({ scene: sceneOf(STYLED_HTML) });
+    const response = await write(target, {
+      ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: entry.ops }],
+      htmlDigest: base(target),
+      expectedSeq: 0,
+    });
+    assert.equal(response.status, 200, `${entry.name}: ${JSON.stringify(await response.clone().json())}`);
+    const body = await json(response);
+    assert.equal(body.applied, 1, `${entry.name} applied`);
+    assert.equal(body.htmlDigest, sceneArtboardDigest(String(target.draftHtml())));
+    const saved = String(target.draftHtml());
+    if (entry.name === "content") assert.match(saved, />Edited text</);
+    if (entry.name === "fill") assert.match(saved, /background-color: #ff0000/);
+    if (entry.name === "width") assert.match(saved, /width: 320px/);
+    if (entry.name === "gap") assert.match(saved, /gap: 12px/);
+    if (entry.name === "reset fill") assert.doesNotMatch(saved, /background-color/);
+    if (entry.name === "reset shadow") assert.doesNotMatch(saved, /box-shadow/);
+    if (entry.name === "reset border") assert.equal(/border(?:-width|-style|-color)?:/.test(saved), false);
   }
 });
 

@@ -10,6 +10,7 @@ import {
   interiorRequestIdOf,
   interiorHitSelectsArtboard,
   interiorRequestKindOf,
+  interiorSnapshotNodeAt,
   interiorTextSessionIdOf,
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
@@ -21,9 +22,31 @@ import {
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { interiorSnapshotTrustedOf } from "../interior-comments.ts";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
-import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import type {
+  InteriorFailure,
+  InteriorHitTest,
+  InteriorNode,
+  InteriorSnapshot,
+} from "@artiflow/domain/interior-protocol";
 import type { InteriorTextState } from "@artiflow/domain/interior-text";
-import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
+import {
+  interiorInlineStyleOf,
+  interiorStyleDeclarationsOf,
+  type InteriorPatchOp,
+} from "@artiflow/domain/interior-edit";
+import {
+  interiorBorderOf,
+  interiorColorText,
+  interiorFillOf,
+  interiorLayoutOf,
+  interiorOpacityOf,
+  interiorPaddingOf,
+  interiorRadiusOf,
+  interiorShadowOf,
+  interiorTextStyleOf,
+  type InteriorValue,
+  type InteriorValueSource,
+} from "@artiflow/domain/interior-values";
 import type { InteriorStructureOp } from "@artiflow/domain/interior-insert";
 import {
   interiorDropPlacementOf,
@@ -32,15 +55,158 @@ import {
   interiorNodeOf,
   type InteriorMoveRequest,
 } from "@artiflow/domain/interior-move";
-import { INTERIOR_EDIT_TIMEOUT } from "../interior-properties.ts";
+import { interiorEditHistoryStep, type InteriorHistoryQueue } from "../interior-edit-history.ts";
+import type { InteriorHistoryStep } from "./useSceneHistory.ts";
 import { createPropertyEdits, type PropertyEdits } from "../property-edits.ts";
-import type { InteriorStylePatch } from "@artiflow/domain/interior-appearance";
-import { interiorAppearanceRequestIdOf } from "../interior-appearance-panel.ts";
+
+export const INTERIOR_EDIT_TIMEOUT = "The artboard stopped answering. The change was not saved; try it again.";
+
+export const interiorLeftIssueNoticeOf = (name: string, reason: InteriorFailure | "timeout" | "changed"): string =>
+  `${name}: the change was not saved. ${reason === "missing-node" ? "That element is no longer in the artboard." : "Select it and try again."}`;
+
+const savedValueText = <T>(value: InteriorValue<T>, format: (item: T) => string, missing: string): string => {
+  if (value.state === "unsupported") return value.label;
+  if (value.state === "none") return missing;
+  return format(value.value);
+};
+
+const declaredValueOf = (inline: string, property: string): string | null => {
+  for (const part of interiorStyleDeclarationsOf(inline)) {
+    const separator = part.indexOf(":");
+    if (separator <= 0) continue;
+    const name = part.slice(0, separator).trim().toLowerCase();
+    if (name !== property) continue;
+    const value = part.slice(separator + 1).trim();
+    return value === "" ? null : value;
+  }
+  return null;
+};
+
+const savedPropertyTextOf = (node: InteriorNode | null, inline: string, property: string, fallback = ""): string => {
+  const source: InteriorValueSource = { styles: node?.styles ?? {}, inline };
+  if (property === "opacity") return savedValueText(interiorOpacityOf(source), (value) => `${value}%`, "100%");
+  if (property === "background-color") return savedValueText(interiorFillOf(source), interiorColorText, "None");
+  if (property === "border-width" || property === "border-style" || property === "border-color")
+    return savedValueText(
+      interiorBorderOf(source),
+      (value) => `${value.width}px ${value.style} ${interiorColorText(value.color)}`,
+      "None",
+    );
+  if (property === "border-radius")
+    return savedValueText(
+      interiorRadiusOf(source),
+      (value) => {
+        const values = [value.topLeft, value.topRight, value.bottomRight, value.bottomLeft];
+        return values.every((entry) => entry === values[0]) ? `${value.topLeft}px` : "Mixed";
+      },
+      "0px",
+    );
+  if (property === "box-shadow")
+    return savedValueText(
+      interiorShadowOf(source),
+      (value) => `${value.x}px ${value.y}px ${value.blur}px ${interiorColorText(value.color)}`,
+      "None",
+    );
+  if (property === "width" || property === "height") {
+    const declared = declaredValueOf(inline, property);
+    if (declared !== null) return declared;
+    if (node === null) return fallback;
+    return `${Math.round(property === "width" ? node.box.width : node.box.height)}px`;
+  }
+  if (property.startsWith("padding-")) {
+    const side = property.slice("padding-".length) as keyof ReturnType<typeof interiorPaddingOf>;
+    return savedValueText(interiorPaddingOf(source)[side], (value) => `${value}px`, "0px");
+  }
+  if (
+    property === "gap" ||
+    property === "flex-direction" ||
+    property === "align-items" ||
+    property === "justify-content"
+  ) {
+    const layout = interiorLayoutOf(source);
+    if (property === "gap") return savedValueText(layout.gap, (value) => `${value}px`, "0px");
+    if (property === "flex-direction") return savedValueText(layout.direction, (value) => value, "");
+    if (property === "align-items") return savedValueText(layout.align, (value) => value, "");
+    return savedValueText(layout.justify, (value) => value, "");
+  }
+  if (property === "font-size" || property === "font-weight" || property === "color" || property === "text-align") {
+    const style = interiorTextStyleOf(source);
+    if (property === "font-size") return savedValueText(style.size, (value) => `${value}px`, "16px");
+    if (property === "font-weight") return savedValueText(style.weight, (value) => value, "400");
+    if (property === "color") return savedValueText(style.color, interiorColorText, "None");
+    return savedValueText(style.align, (value) => value, "left");
+  }
+  return declaredValueOf(inline, property) ?? node?.styles[property] ?? fallback;
+};
 
 export type InteriorEditTarget = {
   readonly frameId: string;
   readonly nodeId: string;
   readonly name: string;
+};
+
+export type InteriorEditMeta = {
+  readonly property: string;
+  readonly label: string;
+  readonly savedText: string;
+  readonly savedInline?: string;
+  readonly attempted?: unknown;
+};
+
+export type InteriorWriteRefusal = {
+  readonly frameId: string;
+  readonly nodeId: string;
+  readonly targetName: string;
+  readonly property: string;
+  readonly label: string;
+  readonly savedText: string;
+  readonly savedInline: string;
+  readonly reason: string;
+  readonly stage: "bridge" | "server";
+  readonly ops?: readonly InteriorPatchOp[];
+  readonly attempted?: unknown;
+};
+
+export type InteriorOpResult = {
+  readonly settled?: Promise<boolean>;
+  readonly outcome?: Promise<"saved" | "conflict" | "dropped">;
+  readonly digest?: Promise<string | null>;
+  readonly baseDigest?: Promise<string | null>;
+  readonly failure?: Promise<{ readonly code: string | null; readonly frameId?: string }>;
+};
+
+type SavedEdit = {
+  readonly frameId: string;
+  readonly nodeId: string;
+  readonly targetName: string;
+  readonly property: string;
+  readonly label: string;
+  savedText: string;
+  savedInline: string;
+  readonly ops: readonly InteriorPatchOp[];
+};
+
+type WriteTracking = {
+  saved: SavedEdit;
+  ops: ArtboardOp[];
+  discarded: boolean;
+  history?: HistoryPlan;
+};
+
+type HistoryPlan =
+  | {
+      readonly kind: "property";
+      readonly before: Readonly<Record<string, string | null>>;
+      readonly after: Readonly<Record<string, string | null>>;
+    }
+  | { readonly kind: "text"; readonly before: string; readonly after: string }
+  | { readonly kind: "content"; readonly before: string; readonly after: string; readonly afterText?: string };
+
+type PatchOptions = {
+  readonly preview?: boolean;
+  readonly edit?: InteriorEditMeta;
+  readonly tracking?: WriteTracking;
+  readonly history?: HistoryPlan;
 };
 
 export type InteriorEditIssue = {
@@ -61,6 +227,11 @@ type PendingOp = {
   readonly frameId: string | null;
   readonly target: InteriorEditTarget | null;
   readonly timer: ReturnType<typeof setTimeout>;
+  readonly seq?: number;
+  readonly preview?: boolean;
+  readonly tracking?: WriteTracking;
+  readonly history?: HistoryPlan;
+  readonly edit?: InteriorEditMeta;
 };
 
 type PendingRead = {
@@ -68,9 +239,17 @@ type PendingRead = {
   readonly sourceKey: string | null;
   readonly nonce: string | null;
   readonly late: boolean;
+  readonly seq: number;
 };
 
-type QueuedPatch = { readonly target: InteriorEditTarget; readonly ops: readonly InteriorPatchOp[] };
+type QueuedPatch = {
+  readonly target: InteriorEditTarget;
+  readonly ops: readonly InteriorPatchOp[];
+  readonly preview?: boolean;
+  readonly tracking?: WriteTracking;
+  readonly history?: HistoryPlan;
+  readonly edit?: InteriorEditMeta;
+};
 
 const textOpsOf = (
   state: InteriorTextState,
@@ -102,6 +281,11 @@ export function useInteriorSession({
   onInteriorOp,
   onLockedAttempt,
   frameOf,
+  recordInteriorStep,
+  canEditFrame,
+  historyQueue,
+  onRetryWrite,
+  onDiscardFailedWrite,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
@@ -110,12 +294,18 @@ export function useInteriorSession({
   writesSettled: boolean;
   onInteriorOp?: (
     ops: readonly ArtboardOp[],
-    fallback: readonly ArtboardOp[] | null,
+    fallback?: readonly ArtboardOp[] | null,
     frameId?: string,
     name?: string,
-  ) => void;
+    options?: { readonly recorded?: boolean },
+  ) => InteriorOpResult | void;
   onLockedAttempt?: () => void;
   frameOf?: (frameId: string) => SceneFrame | null;
+  recordInteriorStep?: (step: InteriorHistoryStep) => void;
+  canEditFrame?: (frameId: string) => boolean;
+  historyQueue?: InteriorHistoryQueue;
+  onRetryWrite?: () => void | Promise<void>;
+  onDiscardFailedWrite?: () => { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
@@ -132,7 +322,14 @@ export function useInteriorSession({
   const [interiorReading, setInteriorReading] = useState(false);
   const queuedPatchesRef = useRef<QueuedPatch[]>([]);
   const freshDigestRef = useRef<string | null>(null);
+  const freshDigestSeqRef = useRef(0);
   const snapshotFrameRef = useRef<string | null>(null);
+  const [interiorWriteRefusal, setInteriorWriteRefusal] = useState<InteriorWriteRefusal | null>(null);
+  const interiorWriteRefusalRef = useRef<InteriorWriteRefusal | null>(null);
+  const savedRecordsRef = useRef(new Map<string, SavedEdit>());
+  const writeTrackingsRef = useRef(new Set<WriteTracking>());
+  const optimisticInlineRef = useRef(new Map<string, string>());
+  const optimisticTextRef = useRef(new Map<string, string>());
   const [propertyEdits] = useState<PropertyEdits>(createPropertyEdits);
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const interiorSelectionRef = useRef<InteriorSelection | null>(null);
@@ -164,6 +361,198 @@ export function useInteriorSession({
   useEffect(() => {
     emitOpRef.current = onInteriorOp;
   }, [onInteriorOp]);
+  const recordStepRef = useRef(recordInteriorStep);
+  recordStepRef.current = recordInteriorStep;
+  const canEditFrameRef = useRef(canEditFrame);
+  canEditFrameRef.current = canEditFrame;
+  const historyQueueRef = useRef(historyQueue);
+  historyQueueRef.current = historyQueue;
+  const onRetryWriteRef = useRef(onRetryWrite);
+  onRetryWriteRef.current = onRetryWrite;
+  const onDiscardFailedWriteRef = useRef(onDiscardFailedWrite);
+  onDiscardFailedWriteRef.current = onDiscardFailedWrite;
+  const refusalState = useCallback((next: InteriorWriteRefusal | null) => {
+    interiorWriteRefusalRef.current = next;
+    setInteriorWriteRefusal(next);
+  }, []);
+  const savedKeyOf = (frameId: string, nodeId: string, property: string): string =>
+    `${frameId}\u0000${nodeId}\u0000${property}`;
+  const inlineKeyOf = (frameId: string, nodeId: string): string => `${frameId}\u0000${nodeId}`;
+  const declarationsOf = (inline: string): Map<string, string> => {
+    const map = new Map<string, string>();
+    for (const part of interiorStyleDeclarationsOf(inline)) {
+      const separator = part.indexOf(":");
+      if (separator <= 0) continue;
+      const name = part.slice(0, separator).trim().toLowerCase();
+      const value = part.slice(separator + 1).trim();
+      if (name !== "" && value !== "") map.set(name, value);
+    }
+    return map;
+  };
+  const patchHistoryOf = (target: InteriorEditTarget, ops: readonly InteriorPatchOp[]): HistoryPlan | undefined => {
+    const key = inlineKeyOf(target.frameId, target.nodeId);
+    const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, target.nodeId);
+    const textOp = ops.find((op): op is { readonly kind: "text"; readonly value: string } => op.kind === "text");
+    if (textOp !== undefined) {
+      const textBefore = optimisticTextRef.current.get(key) ?? node?.text ?? "";
+      return { kind: "text", before: textBefore, after: textOp.value };
+    }
+    const inlineOps = ops.filter(
+      (op): op is { readonly kind: "inline-style"; readonly name: string; readonly value: string | null } =>
+        op.kind === "inline-style",
+    );
+    if (inlineOps.length === 0) return undefined;
+    const inlineBefore = optimisticInlineRef.current.get(key) ?? node?.inline ?? "";
+    const before = declarationsOf(inlineBefore);
+    const beforeRecord: Record<string, string | null> = {};
+    const afterRecord: Record<string, string | null> = {};
+    for (const op of inlineOps) {
+      beforeRecord[op.name] = before.get(op.name) ?? null;
+      afterRecord[op.name] = op.value;
+    }
+    return { kind: "property", before: beforeRecord, after: afterRecord };
+  };
+  const savedAfterOf = (
+    tracking: WriteTracking,
+    plan: HistoryPlan,
+  ): { readonly savedInline: string; readonly savedText: string } => {
+    if (plan.kind === "text") return { savedInline: tracking.saved.savedInline, savedText: plan.after };
+    if (plan.kind === "content")
+      return { savedInline: tracking.saved.savedInline, savedText: plan.afterText ?? tracking.saved.savedText };
+    const inlineOps = tracking.ops
+      .flatMap((op) => (op.kind === "patch" ? op.ops : []))
+      .filter(
+        (op): op is { readonly kind: "inline-style"; readonly name: string; readonly value: string | null } =>
+          op.kind === "inline-style",
+      );
+    const savedInline = interiorInlineStyleOf(tracking.saved.savedInline, inlineOps);
+    const savedText = savedPropertyTextOf(null, savedInline, tracking.saved.property, tracking.saved.savedText);
+    return { savedInline, savedText };
+  };
+  const markTrackingDiscarded = (
+    discarded: { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null,
+  ) => {
+    if (discarded === null) return;
+    for (const tracking of writeTrackingsRef.current) {
+      if (tracking.saved.frameId !== discarded.frameId) continue;
+      const same =
+        tracking.ops.some((op) => discarded.ops.includes(op)) ||
+        JSON.stringify(tracking.ops) === JSON.stringify(discarded.ops);
+      if (same) tracking.discarded = true;
+    }
+  };
+  const settleTracking = (tracking: WriteTracking, result: InteriorOpResult | void) => {
+    if (result === undefined) return;
+    const fail = (reason: string) => {
+      if (tracking.discarded) return;
+      const saved = tracking.saved;
+      refusalState({
+        frameId: saved.frameId,
+        nodeId: saved.nodeId,
+        targetName: saved.targetName,
+        property: saved.property,
+        label: saved.label,
+        savedText: saved.savedText,
+        savedInline: saved.savedInline,
+        reason,
+        stage: "server",
+        ops: saved.ops,
+      });
+    };
+    const save = () => {
+      if (tracking.discarded) return;
+      const key = savedKeyOf(tracking.saved.frameId, tracking.saved.nodeId, tracking.saved.property);
+      if (tracking.history !== undefined) {
+        const after = savedAfterOf(tracking, tracking.history);
+        tracking.saved.savedText = after.savedText;
+        tracking.saved.savedInline = after.savedInline;
+        for (const other of writeTrackingsRef.current) {
+          if (other === tracking || other.discarded) continue;
+          if (savedKeyOf(other.saved.frameId, other.saved.nodeId, other.saved.property) !== key) continue;
+          other.saved = { ...other.saved, ...after };
+        }
+      }
+      savedRecordsRef.current.delete(key);
+      const current = interiorWriteRefusalRef.current;
+      if (
+        current !== null &&
+        current.frameId === tracking.saved.frameId &&
+        current.nodeId === tracking.saved.nodeId &&
+        current.property === tracking.saved.property
+      )
+        refusalState(null);
+    };
+    result.failure?.then(
+      (info) => fail(info.code ?? "refused"),
+      () => fail("refused"),
+    );
+    if (result.outcome !== undefined) {
+      result.outcome.then(
+        (outcome) => {
+          if (outcome === "saved") save();
+          else fail(outcome);
+        },
+        () => fail("refused"),
+      );
+    } else if (result.settled !== undefined) {
+      result.settled.then(
+        (ok) => {
+          if (ok) save();
+          else fail("refused");
+        },
+        () => fail("refused"),
+      );
+    }
+    writeTrackingsRef.current.add(tracking);
+  };
+  const recordHistoryWrite = (
+    target: InteriorEditTarget,
+    nodeId: string,
+    plan: HistoryPlan,
+    result: InteriorOpResult | void,
+  ) => {
+    if (plan === undefined) return;
+    if (result === undefined) return;
+    const record = recordStepRef.current;
+    const queue = historyQueueRef.current;
+    if (record === undefined || queue === undefined) return;
+    const step = interiorEditHistoryStep({
+      frameId: target.frameId,
+      nodeId,
+      queue,
+      name: target.name,
+      settled: result.settled,
+      canEditFrame: canEditFrameRef.current,
+      digest: result.digest ?? null,
+      beforeDigest: result.baseDigest ?? null,
+      ...(plan.kind === "property"
+        ? { kind: "property" as const, before: plan.before, after: plan.after }
+        : plan.kind === "content"
+          ? { kind: "content" as const, before: plan.before, after: plan.after }
+          : { kind: "text" as const, before: plan.before, after: plan.after }),
+    });
+    record(step);
+  };
+  const updateOptimistic = (frameId: string, nodeId: string, artboardOps: readonly ArtboardOp[]) => {
+    let inline = optimisticInlineRef.current.get(inlineKeyOf(frameId, nodeId));
+    let text = optimisticTextRef.current.get(inlineKeyOf(frameId, nodeId));
+    let changed = false;
+    for (const op of artboardOps) {
+      if (op.kind !== "patch" || op.nodeId !== nodeId) continue;
+      for (const patchOp of op.ops) {
+        if (patchOp.kind === "inline-style") changed = true;
+        if (patchOp.kind === "text") {
+          text = patchOp.value;
+          optimisticTextRef.current.set(inlineKeyOf(frameId, nodeId), patchOp.value);
+        }
+      }
+      if (op.ops.some((patchOp) => patchOp.kind === "inline-style")) {
+        inline = interiorInlineStyleOf(inline ?? "", op.ops);
+        optimisticInlineRef.current.set(inlineKeyOf(frameId, nodeId), inline);
+      }
+    }
+    if (!changed && text === undefined) return;
+  };
   const interiorChannel = useRef<InteriorBridgeChannel | null>(null);
   const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
   const interiorSeq = useRef(0);
@@ -232,7 +621,13 @@ export function useInteriorSession({
     setInteriorReadFailure(null);
     setInteriorExport({ pending: false, notice: null, error: null });
     setInteriorEditNotice(null);
-  }, [interiorKey, holdInteriorSnapshot]);
+    refusalState(null);
+    savedRecordsRef.current = new Map();
+    writeTrackingsRef.current = new Set();
+    optimisticInlineRef.current = new Map();
+    optimisticTextRef.current = new Map();
+    freshDigestSeqRef.current = 0;
+  }, [interiorKey, holdInteriorSnapshot, refusalState]);
   const artboardFrame = frame !== null && frameHtmlOf(frame) !== null ? frame : null;
   const interiorEditing = artboardFrame !== null && interiorEditingIn(artboardView, interaction);
   useEffect(() => {
@@ -259,11 +654,17 @@ export function useInteriorSession({
     setInteriorText(null);
   }, [interaction]);
   const emit = useCallback(
-    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string, name?: string) => {
-      if (ops.length === 0) return;
+    (
+      ops: readonly ArtboardOp[],
+      fallback: readonly ArtboardOp[] | null = null,
+      frameId?: string,
+      name?: string,
+      options?: { readonly recorded?: boolean },
+    ): InteriorOpResult | void => {
+      if (ops.length === 0) return undefined;
       const targetFrame = frameId ?? interiorView.current.frameId;
-      if (lockedInteriorFrame(targetFrame)) return;
-      emitOpRef.current?.(ops, fallback, frameId, name);
+      if (lockedInteriorFrame(targetFrame)) return undefined;
+      return emitOpRef.current?.(ops, fallback, frameId, name, options);
     },
     [lockedInteriorFrame],
   );
@@ -286,8 +687,15 @@ export function useInteriorSession({
     return entry;
   }, []);
   const settle = useCallback(
-    (entry: PendingOp | null) => {
-      if (entry !== null) emit(entry.ops, null, entry.frameId ?? undefined, entry.target?.name);
+    (entry: PendingOp | null): InteriorOpResult | void => {
+      if (entry === null) return undefined;
+      return emit(
+        entry.ops,
+        null,
+        entry.frameId ?? undefined,
+        entry.target?.name,
+        entry.target === null ? undefined : { recorded: true },
+      );
     },
     [emit],
   );
@@ -311,13 +719,17 @@ export function useInteriorSession({
       const queued = queuedPatchesRef.current;
       queuedPatchesRef.current = queued.filter((entry) => !leaving(entry.target.frameId));
       for (const entry of queued)
-        if (leaving(entry.target.frameId))
-          emit(
+        if (leaving(entry.target.frameId)) {
+          const result = emit(
             [{ kind: "patch", nodeId: entry.target.nodeId, ops: entry.ops }],
             null,
             entry.target.frameId,
             entry.target.name,
+            entry.preview === true ? undefined : { recorded: true },
           );
+          if (entry.tracking !== undefined) settleTracking(entry.tracking, result);
+          if (entry.history !== undefined) recordHistoryWrite(entry.target, entry.target.nodeId, entry.history, result);
+        }
     },
     [emit, settle, take],
   );
@@ -330,7 +742,9 @@ export function useInteriorSession({
     for (const [requestId, entry] of pendingOpRef.current) if (entry.target !== null) take(requestId);
     interiorPatchPendingRef.current = null;
     setInteriorPatchPending(null);
-  }, [propertyEdits, take]);
+    refusalState(null);
+    savedRecordsRef.current = new Map();
+  }, [propertyEdits, refusalState, take]);
   const lockedFrameId = frame !== null && frame.locked === true ? frame.id : null;
   useEffect(() => {
     if (lockedFrameId === null) return;
@@ -343,7 +757,8 @@ export function useInteriorSession({
       interiorPatchPendingRef.current = null;
       setInteriorPatchPending(null);
     }
-  }, [lockedFrameId, propertyEdits, take]);
+    refusalState(null);
+  }, [lockedFrameId, propertyEdits, refusalState, take]);
   const contentRef = useRef({ frameId: artboardView.frameId, key: interiorKey });
   useLayoutEffect(() => {
     const previous = contentRef.current;
@@ -379,12 +794,19 @@ export function useInteriorSession({
     const stampKey = channel.sourceKey ?? sourceKey;
     const nonce = channel.nonce ?? null;
     for (const pending of pendingSnapshotFrameRef.current.values()) {
-      if (!pending.late && pending.frameId === frameId && pending.sourceKey === stampKey && pending.nonce === nonce)
+      if (
+        !pending.late &&
+        pending.frameId === frameId &&
+        pending.sourceKey === stampKey &&
+        pending.nonce === nonce &&
+        pending.seq >= freshDigestSeqRef.current
+      )
         return;
     }
     interiorSeq.current += 1;
-    const requestId = interiorRequestIdOf("snapshot", interiorSeq.current);
-    pendingSnapshotFrameRef.current.set(requestId, { frameId, sourceKey: stampKey, nonce, late: false });
+    const seq = interiorSeq.current;
+    const requestId = interiorRequestIdOf("snapshot", seq);
+    pendingSnapshotFrameRef.current.set(requestId, { frameId, sourceKey: stampKey, nonce, late: false, seq });
     setInteriorReadFailure(null);
     setInteriorReading(true);
     setTimeout(() => {
@@ -402,7 +824,18 @@ export function useInteriorSession({
     settledBefore.current = writesSettled;
   }, [writesSettled, requestInteriorSnapshot]);
   const track = useCallback(
-    (requestId: string, ops: readonly ArtboardOp[], target: InteriorEditTarget | null = null) => {
+    (
+      requestId: string,
+      ops: readonly ArtboardOp[],
+      target: InteriorEditTarget | null = null,
+      extra: {
+        readonly seq?: number;
+        readonly preview?: boolean;
+        readonly tracking?: WriteTracking;
+        readonly history?: HistoryPlan;
+        readonly edit?: InteriorEditMeta;
+      } = {},
+    ) => {
       const frameId = target?.frameId ?? interiorView.current.frameId;
       const timer = setTimeout(() => {
         if (!pendingOpRef.current.has(requestId)) return;
@@ -411,8 +844,28 @@ export function useInteriorSession({
           interiorPatchPendingRef.current = null;
           setInteriorPatchPending(null);
         }
+        if (extra.preview === true) {
+          requestInteriorSnapshot();
+          return;
+        }
         if (target !== null) {
           setInteriorEditIssue({ target, reason: "timeout" });
+          if (extra.tracking !== undefined) {
+            const saved = extra.tracking.saved;
+            refusalState({
+              frameId: saved.frameId,
+              nodeId: saved.nodeId,
+              targetName: saved.targetName,
+              property: saved.property,
+              label: saved.label,
+              savedText: saved.savedText,
+              savedInline: saved.savedInline,
+              reason: "timeout",
+              stage: "bridge",
+              ops: saved.ops,
+              attempted: extra.edit?.attempted,
+            });
+          }
           sendQueuedRef.current();
         } else {
           interiorMovePending.current = null;
@@ -423,86 +876,237 @@ export function useInteriorSession({
         }
         requestInteriorSnapshot();
       }, INTERIOR_BRIDGE_TIMEOUT_MS);
-      pendingOpRef.current.set(requestId, { ops, frameId, target, timer });
+      pendingOpRef.current.set(requestId, { ops, frameId, target, timer, ...extra });
     },
-    [noteOnSelection, requestInteriorSnapshot],
+    [noteOnSelection, refusalState, requestInteriorSnapshot],
   );
+  const sendPatchRef = useRef<
+    (target: InteriorEditTarget, ops: readonly InteriorPatchOp[], options?: PatchOptions) => void
+  >(() => undefined);
+  const refuseBridge = (tracking: WriteTracking, reason: string, edit: InteriorEditMeta | undefined) => {
+    const saved = tracking.saved;
+    refusalState({
+      frameId: saved.frameId,
+      nodeId: saved.nodeId,
+      targetName: saved.targetName,
+      property: saved.property,
+      label: saved.label,
+      savedText: saved.savedText,
+      savedInline: saved.savedInline,
+      reason,
+      stage: "bridge",
+      ops: saved.ops,
+      attempted: edit?.attempted,
+    });
+  };
+  sendPatchRef.current = (target, ops, options = {}) => {
+    if (lockedInteriorFrame(target.frameId)) {
+      onLockedAttemptRef.current?.();
+      return;
+    }
+    const channel = interiorChannel.current;
+    const digest = snapshotFrameRef.current === target.frameId ? (interiorSnapshotRef.current?.digest ?? null) : null;
+    const current = freshDigestRef.current ?? digest;
+    if (options.preview !== true) setInteriorEditIssue(null);
+    const artboardOps: ArtboardOp[] = [{ kind: "patch", nodeId: target.nodeId, ops }];
+    if (options.tracking !== undefined) options.tracking.ops = artboardOps;
+    if (frameIdRef.current !== target.frameId) {
+      settlePatches((frameId) => frameId === target.frameId);
+      const request = current === null ? null : interiorPatchRequestOf(target.nodeId, current, ops);
+      interiorSeq.current += 1;
+      if (request !== null) channel?.patch(interiorRequestIdOf("patch", interiorSeq.current), request);
+      const result = emit(
+        artboardOps,
+        null,
+        target.frameId,
+        target.name,
+        options.preview === true ? undefined : { recorded: true },
+      );
+      if (options.tracking !== undefined) settleTracking(options.tracking, result);
+      if (options.history !== undefined) recordHistoryWrite(target, target.nodeId, options.history, result);
+      return;
+    }
+    if (interiorPatchPendingRef.current !== null) {
+      queuedPatchesRef.current.push({
+        target,
+        ops,
+        preview: options.preview,
+        tracking: options.tracking,
+        history: options.history,
+        edit: options.edit,
+      });
+      return;
+    }
+    if (channel === null || current === null) {
+      if (options.preview === true) {
+        requestInteriorSnapshot();
+        return;
+      }
+      setInteriorEditIssue({ target, reason: "stale" });
+      if (options.tracking !== undefined) refuseBridge(options.tracking, "stale", options.edit);
+      requestInteriorSnapshot();
+      return;
+    }
+    const request = interiorPatchRequestOf(target.nodeId, current, ops);
+    if (request === null) {
+      if (options.preview === true) return;
+      setInteriorEditIssue({ target, reason: "invalid-edit" });
+      if (options.tracking !== undefined) refuseBridge(options.tracking, "invalid-edit", options.edit);
+      return;
+    }
+    interiorSeq.current += 1;
+    const seq = interiorSeq.current;
+    const requestId = interiorRequestIdOf("patch", seq);
+    interiorPatchPendingRef.current = requestId;
+    if (options.preview !== true) setInteriorPatchPending(target);
+    track(requestId, artboardOps, target, {
+      seq,
+      preview: options.preview,
+      tracking: options.tracking,
+      history: options.history,
+      edit: options.edit,
+    });
+    channel.patch(requestId, request);
+  };
   const requestInteriorPatch = useCallback(
-    (target: InteriorEditTarget, ops: readonly InteriorPatchOp[]) => {
+    (target: InteriorEditTarget, ops: readonly InteriorPatchOp[], meta?: InteriorEditMeta) => {
       if (lockedInteriorFrame(target.frameId)) {
         onLockedAttemptRef.current?.();
         return;
       }
-      const channel = interiorChannel.current;
-      const digest = snapshotFrameRef.current === target.frameId ? (interiorSnapshotRef.current?.digest ?? null) : null;
-      const current = freshDigestRef.current ?? digest;
-      setInteriorEditIssue(null);
-      if (frameIdRef.current !== target.frameId) {
-        settlePatches((frameId) => frameId === target.frameId);
-        const request = current === null ? null : interiorPatchRequestOf(target.nodeId, current, ops);
-        interiorSeq.current += 1;
-        if (request !== null) channel?.patch(interiorRequestIdOf("patch", interiorSeq.current), request);
-        emit([{ kind: "patch", nodeId: target.nodeId, ops }], null, target.frameId, target.name);
-        return;
+      const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, target.nodeId);
+      const inlineKey = inlineKeyOf(target.frameId, target.nodeId);
+      const optimisticInline = optimisticInlineRef.current.get(inlineKey);
+      const optimisticText = optimisticTextRef.current.get(inlineKey);
+      const inlineBefore = optimisticInline ?? node?.inline ?? "";
+      const textBefore = optimisticText ?? node?.text ?? "";
+      const textOp = ops.find((op): op is { readonly kind: "text"; readonly value: string } => op.kind === "text");
+      const inlineOps = ops.filter(
+        (op): op is { readonly kind: "inline-style"; readonly name: string; readonly value: string | null } =>
+          op.kind === "inline-style",
+      );
+      const property = meta?.property ?? (textOp !== undefined ? "text" : (inlineOps[0]?.name ?? "value"));
+      const label = meta?.label ?? property;
+      const savedInline = meta?.savedInline ?? inlineBefore;
+      const savedText =
+        meta?.savedText ??
+        (textOp !== undefined
+          ? textBefore
+          : (() => {
+              const name = inlineOps[0]?.name;
+              if (name === undefined) return "";
+              return savedPropertyTextOf(node, inlineBefore, name);
+            })());
+      const key = savedKeyOf(target.frameId, target.nodeId, property);
+      let saved = savedRecordsRef.current.get(key);
+      if (saved === undefined) {
+        saved = {
+          frameId: target.frameId,
+          nodeId: target.nodeId,
+          targetName: target.name,
+          property,
+          label,
+          savedText,
+          savedInline,
+          ops,
+        };
+        savedRecordsRef.current.set(key, saved);
       }
-      if (interiorPatchPendingRef.current !== null) {
-        queuedPatchesRef.current.push({ target, ops });
-        return;
-      }
-      if (channel === null || current === null) {
-        setInteriorEditIssue({ target, reason: "stale" });
-        requestInteriorSnapshot();
-        return;
-      }
-      const request = interiorPatchRequestOf(target.nodeId, current, ops);
-      if (request === null) {
-        setInteriorEditIssue({ target, reason: "invalid-edit" });
-        return;
-      }
-      interiorSeq.current += 1;
-      const requestId = interiorRequestIdOf("patch", interiorSeq.current);
-      interiorPatchPendingRef.current = requestId;
-      setInteriorPatchPending(target);
-      track(requestId, [{ kind: "patch", nodeId: target.nodeId, ops }], target);
-      channel.patch(requestId, request);
+      const tracking: WriteTracking = { saved, ops: [], discarded: false };
+      const history = patchHistoryOf(target, ops);
+      tracking.history = history;
+      sendPatchRef.current(target, ops, {
+        preview: false,
+        edit: meta,
+        tracking,
+        history,
+      });
     },
-    [emit, lockedInteriorFrame, requestInteriorSnapshot, settlePatches, track],
+    [lockedInteriorFrame],
   );
   const sendQueuedRef = useRef<() => void>(() => undefined);
   sendQueuedRef.current = () => {
     const next = queuedPatchesRef.current.shift();
-    if (next !== undefined) requestInteriorPatch(next.target, next.ops);
+    if (next !== undefined) {
+      const history = next.history === undefined ? undefined : patchHistoryOf(next.target, next.ops);
+      if (next.tracking !== undefined) next.tracking.history = history;
+      sendPatchRef.current(next.target, next.ops, {
+        preview: next.preview,
+        tracking: next.tracking,
+        history,
+        edit: next.edit,
+      });
+    }
   };
-  const requestInteriorStyle = useCallback(
-    (target: InteriorEditTarget, style: InteriorStylePatch) => {
-      if (lockedInteriorFrame(target.frameId)) {
-        onLockedAttemptRef.current?.();
-        return;
-      }
+  const restorePreview = useCallback(
+    (refusal: InteriorWriteRefusal) => {
       const channel = interiorChannel.current;
-      const ops: readonly ArtboardOp[] = [
-        {
-          kind: "patch",
-          nodeId: target.nodeId,
-          ops: Object.entries(style).map(([name, value]) => ({ kind: "inline-style" as const, name, value })),
-        },
-      ];
-      interiorSeq.current += 1;
-      const requestId = interiorAppearanceRequestIdOf("patch", interiorSeq.current);
-      setInteriorEditIssue(null);
-      if (frameIdRef.current !== target.frameId) {
-        settlePatches((frameId) => frameId === target.frameId);
-        if (snapshotFrameRef.current === target.frameId) channel?.patchAppearance(requestId, target.nodeId, style);
-        emit(ops, null, target.frameId, target.name);
+      if (channel === null || interiorView.current.frameId !== refusal.frameId) return;
+      const savedMap = declarationsOf(refusal.savedInline);
+      const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, refusal.nodeId);
+      const currentInline =
+        optimisticInlineRef.current.get(inlineKeyOf(refusal.frameId, refusal.nodeId)) ?? node?.inline ?? "";
+      const currentMap = declarationsOf(currentInline);
+      const opNames = (refusal.ops ?? []).filter((op) => op.kind === "inline-style").map((op) => op.name);
+      const textAttempt = (refusal.ops ?? []).some((op) => op.kind === "text");
+      const target: InteriorEditTarget = {
+        frameId: refusal.frameId,
+        nodeId: refusal.nodeId,
+        name: refusal.targetName,
+      };
+      if (textAttempt) {
+        sendPatchRef.current(target, [{ kind: "text", value: refusal.savedText }], { preview: true });
         return;
       }
-      if (channel === null) return;
-      track(requestId, ops, target);
-      channel.patchAppearance(requestId, target.nodeId, style);
-      requestInteriorSnapshot();
+      const names = opNames.length > 0 ? new Set(opNames) : new Set<string>([...savedMap.keys(), ...currentMap.keys()]);
+      const ops: InteriorPatchOp[] = [];
+      for (const name of names) {
+        const savedValue = savedMap.get(name) ?? null;
+        const currentValue = currentMap.get(name) ?? null;
+        if (savedValue !== currentValue) ops.push({ kind: "inline-style", name, value: savedValue });
+      }
+      if (ops.length === 0) {
+        requestInteriorSnapshot();
+        return;
+      }
+      sendPatchRef.current(target, ops, { preview: true });
     },
-    [emit, lockedInteriorFrame, requestInteriorSnapshot, settlePatches, track],
+    [requestInteriorSnapshot],
   );
+  const useSavedInteriorValue = useCallback(() => {
+    const refusal = interiorWriteRefusalRef.current;
+    if (refusal === null) return;
+    const discarded = onDiscardFailedWriteRef.current?.() ?? null;
+    if (discarded !== null) markTrackingDiscarded(discarded);
+    else {
+      for (const tracking of writeTrackingsRef.current) {
+        if (
+          tracking.saved.frameId === refusal.frameId &&
+          tracking.saved.nodeId === refusal.nodeId &&
+          tracking.saved.property === refusal.property
+        )
+          tracking.discarded = true;
+      }
+    }
+    refusalState(null);
+    restorePreview(refusal);
+  }, [markTrackingDiscarded, refusalState, restorePreview]);
+  const retryInteriorWrite = useCallback(async () => {
+    const refusal = interiorWriteRefusalRef.current;
+    if (refusal === null) return;
+    if (refusal.stage === "server") {
+      await onRetryWriteRef.current?.();
+      return;
+    }
+    if (refusal.ops === undefined) return;
+    requestInteriorPatch({ frameId: refusal.frameId, nodeId: refusal.nodeId, name: refusal.targetName }, refusal.ops, {
+      property: refusal.property,
+      label: refusal.label,
+      savedText: refusal.savedText,
+      savedInline: refusal.savedInline,
+      attempted: refusal.attempted,
+    });
+  }, [requestInteriorPatch]);
   const requestInteriorMove = useCallback(
     (request: InteriorMoveRequest) => {
       if (lockedInteriorFrame(interiorView.current.frameId ?? frameIdRef.current)) {
@@ -619,7 +1223,46 @@ export function useInteriorSession({
               nodeId: closing.nodeId,
               text: "This text is too large to keep its formatting. It is saved as plain text.",
             });
-          emit(ops, fallback, closing.frameId);
+          if (ops.length > 0) {
+            const target: InteriorEditTarget = {
+              frameId: closing.frameId,
+              nodeId: closing.nodeId,
+              name: `<${closing.tag}>`,
+            };
+            const node = interiorSnapshotNodeAt(interiorSnapshotRef.current, closing.nodeId);
+            const key = savedKeyOf(closing.frameId, closing.nodeId, "text");
+            let saved = savedRecordsRef.current.get(key);
+            if (saved === undefined) {
+              saved = {
+                frameId: closing.frameId,
+                nodeId: closing.nodeId,
+                targetName: target.name,
+                property: "text",
+                label: "Content",
+                savedText: closing.opened?.text ?? "",
+                savedInline: node?.inline ?? "",
+                ops: [{ kind: "text", value: closing.opened?.text ?? "" }],
+              };
+              savedRecordsRef.current.set(key, saved);
+            }
+            const tracking: WriteTracking = { saved, ops: [...ops], discarded: false };
+            const hasContent = ops.some((op) => op.kind === "content");
+            const hasText = ops.some((op) => op.kind === "patch" && op.ops.some((patchOp) => patchOp.kind === "text"));
+            const history: HistoryPlan | undefined = hasContent
+              ? {
+                  kind: "content",
+                  before: closing.opened?.html ?? "",
+                  after: reply.state.html,
+                  afterText: reply.state.text,
+                }
+              : hasText
+                ? { kind: "text", before: closing.opened?.text ?? "", after: reply.state.text }
+                : undefined;
+            const result = emit(ops, fallback, closing.frameId, target.name, { recorded: true });
+            settleTracking(tracking, result);
+            if (history !== undefined) recordHistoryWrite(target, closing.nodeId, history, result);
+            updateOptimistic(closing.frameId, closing.nodeId, ops);
+          }
           return;
         }
         const current = interiorTextRef.current;
@@ -658,15 +1301,44 @@ export function useInteriorSession({
         setInteriorText(next);
         return;
       }
-      if (reply.kind === "patch" || reply.kind === "patched") {
+      if (reply.kind === "patch") {
         const patched = take(reply.requestId);
         if (patched === null) {
           requestInteriorSnapshot();
           return;
         }
-        if (reply.kind === "patch" && patched.frameId === frameIdRef.current) freshDigestRef.current = reply.digest;
+        if (patched.frameId === frameIdRef.current) {
+          freshDigestRef.current = reply.digest;
+          freshDigestSeqRef.current = Math.max(freshDigestSeqRef.current, patched.seq ?? interiorSeq.current);
+          if (patched.frameId !== null && patched.target !== null)
+            updateOptimistic(patched.frameId, patched.target.nodeId, patched.ops);
+        }
+        if (patched.preview === true) {
+          if (interiorPatchPendingRef.current === reply.requestId) {
+            interiorPatchPendingRef.current = null;
+            setInteriorPatchPending(null);
+            sendQueuedRef.current();
+          }
+          requestInteriorSnapshot();
+          return;
+        }
         setInteriorEditNotice(null);
-        if (reply.kind === "patched" || reply.changed) settle(patched);
+        if (reply.changed) {
+          const currentRefusal = interiorWriteRefusalRef.current;
+          if (
+            currentRefusal !== null &&
+            currentRefusal.stage === "bridge" &&
+            patched.target !== null &&
+            currentRefusal.frameId === patched.target.frameId &&
+            currentRefusal.nodeId === patched.target.nodeId &&
+            currentRefusal.property === (patched.edit?.property ?? patched.tracking?.saved.property)
+          )
+            refusalState(null);
+          const result = settle(patched);
+          if (patched.tracking !== undefined) settleTracking(patched.tracking, result);
+          if (patched.history !== undefined && patched.target !== null)
+            recordHistoryWrite(patched.target, patched.target.nodeId, patched.history, result);
+        }
         if (interiorPatchPendingRef.current === reply.requestId) {
           interiorPatchPendingRef.current = null;
           setInteriorPatchPending(null);
@@ -691,6 +1363,7 @@ export function useInteriorSession({
           if (activeChannel === null || activeChannel.nonce !== pending.nonce) return;
           if (activeChannel.loaded !== undefined && !activeChannel.loaded()) return;
         }
+        if (pending.seq < freshDigestSeqRef.current) return;
         const frameId = pending.frameId;
         holdInteriorSnapshot(reply.snapshot);
         setInteriorReading(false);
@@ -777,8 +1450,10 @@ export function useInteriorSession({
           interiorPatchPendingRef.current = null;
           setInteriorPatchPending(null);
         }
-        if (failed !== null && failed.target !== null)
+        if (failed !== null && failed.target !== null) {
           setInteriorEditIssue({ target: failed.target, reason: reply.reason });
+          if (failed.tracking !== undefined) refuseBridge(failed.tracking, reply.reason, failed.edit);
+        }
         if (wasPatch) sendQueuedRef.current();
         if (!wasInsert && !wasMove && !wasPatch) return;
         requestInteriorSnapshot();
@@ -973,6 +1648,9 @@ export function useInteriorSession({
     setInteriorText,
     interiorEditNotice,
     setInteriorEditNotice,
+    interiorWriteRefusal,
+    retryInteriorWrite,
+    useSavedInteriorValue,
     track,
     interiorChannel,
     interiorView,
@@ -996,7 +1674,6 @@ export function useInteriorSession({
     requestInteriorHit,
     requestInteriorSnapshot,
     requestInteriorPatch,
-    requestInteriorStyle,
     requestInteriorMove,
     beginTextEdit,
     onInteriorReply,

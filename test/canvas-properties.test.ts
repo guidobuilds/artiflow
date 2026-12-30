@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
-import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
 import { artifactPanelAfterToggle } from "../apps/dashboard/src/components/chrome/use-artifact-panel.ts";
 import { selectionWithArtboard, selectionWithNodes } from "../apps/dashboard/src/canvas/canvas-selection.ts";
-import { interiorPropertiesLeaveOf, interiorReadNoticeOf } from "../apps/dashboard/src/canvas/interior-properties.ts";
 import {
   propertiesAnnouncementOf,
   propertiesTargetExists,
@@ -179,14 +178,6 @@ test("selection names come through the one name adapter", () => {
   assert.equal(heading.name, "Heading");
 });
 
-test("a failed read never claims that a change was lost", () => {
-  assert.match(interiorReadNoticeOf(null), /no longer/);
-  for (const reason of ["timeout", "stale"] as const) {
-    assert.match(interiorReadNoticeOf(reason), /could not be read/);
-    assert.doesNotMatch(interiorReadNoticeOf(reason), /not saved|change/);
-  }
-});
-
 test("an element still being read is its own target, never its artboard", () => {
   const reading = targetOf({ element: element("orders"), elementRead: "reading", artboardSelected: "orders" });
   assert.equal(reading.kind === "element" && reading.state, "reading");
@@ -231,24 +222,4 @@ test("a held edit is saved once, or never when it is discarded", () => {
   edits.discard();
   edits.flush();
   assert.deepEqual(saved, ["width", "colour"]);
-});
-
-test("leaving an element saves its valid fields and drops only the invalid ones", () => {
-  const node = {
-    id: "0/1",
-    tag: "button",
-    role: "text",
-    text: "Pay",
-    box: { x: 0, y: 0, width: 100, height: 40 },
-    styles: {},
-    children: [],
-  } as unknown as InteriorNode;
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "240" }), [
-    { kind: "inline-style", name: "width", value: "240px" },
-  ]);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "-4" }), []);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "wide", height: "60" }), [
-    { kind: "inline-style", name: "height", value: "60px" },
-  ]);
-  assert.deepEqual(interiorPropertiesLeaveOf(node, { width: "100" }), [], "an unchanged value sends nothing");
 });

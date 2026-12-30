@@ -353,7 +353,6 @@ const mountFlow = (initial: Scene, session: SceneAutosave, artifactId: string) =
         snapshotId = id;
       },
       patch: () => {},
-      patchAppearance: () => {},
       move: () => {},
       insert: () => {},
       structure: () => {},

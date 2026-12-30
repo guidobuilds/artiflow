@@ -17,10 +17,11 @@ import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useCanvasShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
 import { useInteriorEdits } from "./hooks/useInteriorEdits.ts";
-import { useInteriorSession } from "./hooks/useInteriorSession.ts";
+import { interiorLeftIssueNoticeOf, useInteriorSession } from "./hooks/useInteriorSession.ts";
 import { useInteriorWrites } from "./hooks/useInteriorWrites.ts";
 import { useSceneActions } from "./hooks/useSceneActions.ts";
-import { useSceneHistory } from "./hooks/useSceneHistory.ts";
+import { useSceneHistory, type InteriorHistoryStep } from "./hooks/useSceneHistory.ts";
+import type { InteriorHistoryQueue } from "./interior-edit-history.ts";
 import { useSceneSession } from "./hooks/useSceneSession.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
 import { useArtboardSelection } from "./hooks/useArtboardSelection.ts";
@@ -31,7 +32,6 @@ import { withdrawReservation } from "./canvas-agent-api.ts";
 import { elementFateIn } from "./element-fate-dom.ts";
 import { elementKeyOf } from "./properties-target.ts";
 import { interiorNamedNoticeOf, interiorWriteNoticeOf } from "./interior-write.ts";
-import { interiorLeftIssueNoticeOf } from "./interior-properties.ts";
 import { isPhaseLive } from "../lib/generation-presence.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
@@ -112,7 +112,7 @@ export function EditingCanvas({
   }, []);
   const enqueueEdit = (...edit: Parameters<typeof writes.enqueue>) => {
     setEditLost(false);
-    writes.enqueue(...edit);
+    return writes.enqueue(...edit);
   };
   const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
   const pick = useQuery({
@@ -129,6 +129,15 @@ export function EditingCanvas({
   }, [bindPick, bindRun, bound, pick.data, pickFrameId]);
   const writesSettled =
     !writes.holdsEdits && writes.status !== "saving" && writes.status !== "conflict" && writes.status !== "error";
+  const historyApiRef = useRef<{
+    recordInteriorStep?: (step: InteriorHistoryStep) => void;
+    canEditFrame?: (frameId: string) => boolean;
+  }>({});
+  const historyQueue: InteriorHistoryQueue = {
+    enqueue: (ops, fallback, frameId, name, options) => writes.enqueue(ops, fallback, frameId, name, options),
+    waitForFrame: (frameId) => writes.waitForFrame(frameId),
+    forgetLineage: (frameId) => writes.forgetLineage(frameId),
+  };
   const interior = useInteriorSession({
     interiorKey,
     frame,
@@ -138,6 +147,11 @@ export function EditingCanvas({
     onInteriorOp: enqueueEdit,
     onLockedAttempt: announceLocked,
     frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+    recordInteriorStep: (step) => historyApiRef.current.recordInteriorStep?.(step),
+    canEditFrame: (frameId) => historyApiRef.current.canEditFrame?.(frameId) ?? false,
+    historyQueue,
+    onRetryWrite: () => writes.retry(),
+    onDiscardFailedWrite: () => writes.discardFailed(),
   });
   const prepareFrameLock = useCallback(
     async (frameId: string): Promise<boolean> => {
@@ -253,6 +267,7 @@ export function EditingCanvas({
     readOnly: controls.editLocked,
     editableVersion: route.revision === null,
   });
+  historyApiRef.current = { recordInteriorStep, canEditFrame };
 
   const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
   const { interiorEditIssue, interiorSelection } = interior;
@@ -777,6 +792,7 @@ export function EditingCanvas({
       editing={{ suppressedReload: writes.suppressed, savedVersion: writes.savedVersion, removedElement }}
       lockNotice={lockNotice}
       onLockedAttempt={announceLocked}
+      interiorWriteCode={writes.code}
     />
   );
 }

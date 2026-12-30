@@ -6,9 +6,35 @@ import { Input } from "@/components/ui/input.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/utils.ts";
 
-import { interiorColorHexOf, type InteriorAppearanceColorInput } from "../interior-appearance-markup.ts";
 import { usePropertyRow } from "./PropertyRow.tsx";
 import { useFieldDismiss, useFieldDraft } from "./useFieldDraft.ts";
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const RGB = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/][^)]*)?\)$/i;
+
+export const interiorColorHexOf = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  const rgb = RGB.exec(trimmed);
+  if (rgb !== null) {
+    const [, ...channels] = rgb;
+    return `#${channels.map((channel) => Math.min(255, Number(channel)).toString(16).padStart(2, "0")).join("")}`;
+  }
+  const value = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  if (/^#[0-9a-f]{3}$/i.test(value)) {
+    const [, r = "", g = "", b = ""] = value;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return HEX.test(value) ? value.toLowerCase() : null;
+};
+
+export type ColorFieldProps = {
+  readonly name: string;
+  readonly label: string;
+  readonly value: string;
+  readonly disabled?: boolean;
+  readonly invalid?: boolean;
+  readonly onChange: (value: string) => void;
+};
 
 export const COLOR_SWATCHES = [
   "#ffffff",
@@ -35,7 +61,7 @@ const parseHex = (raw: string): string | null => {
   return interiorColorHexOf(trimmed);
 };
 
-export function ColorField({ field, value, disabled, onChange }: InteriorAppearanceColorInput) {
+export function ColorField({ name, label, value, disabled = false, invalid = false, onChange }: ColorFieldProps) {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<"hex" | "alpha" | null>(null);
   const row = usePropertyRow();
@@ -43,26 +69,26 @@ export function ColorField({ field, value, disabled, onChange }: InteriorAppeara
   const alphaErrorId = useId();
   const color = interiorColorOf(value) ?? { hex: "#000000", alpha: 100 };
   const hexField = useFieldDraft<string>({
-    fieldKey: `color:${field.name}:hex`,
-    label: `${field.label} hex`,
+    fieldKey: `color:${name}:hex`,
+    label: `${label} hex`,
     value: color.hex,
     display: color.hex,
     parse: (raw) => {
       const hex = parseHex(raw);
-      return hex === null ? { ok: false, message: `${field.label} must be a hex color.` } : { ok: true, value: hex };
+      return hex === null ? { ok: false, message: `${label} must be a hex color.` } : { ok: true, value: hex };
     },
     onCommit: (hex) => onChange(interiorColorText({ hex, alpha: color.alpha })),
   });
   const alphaField = useFieldDraft<number>({
-    fieldKey: `color:${field.name}:alpha`,
-    label: `${field.label} alpha`,
+    fieldKey: `color:${name}:alpha`,
+    label: `${label} alpha`,
     value: color.alpha,
     display: `${color.alpha}%`,
     parse: (raw) => {
       const trimmed = raw.trim().replace(/%$/, "");
-      if (trimmed === "") return { ok: false, message: `${field.label} alpha must be a percentage.` };
+      if (trimmed === "") return { ok: false, message: `${label} alpha must be a percentage.` };
       const parsed = Number(trimmed);
-      if (!Number.isFinite(parsed)) return { ok: false, message: `${field.label} alpha must be a percentage.` };
+      if (!Number.isFinite(parsed)) return { ok: false, message: `${label} alpha must be a percentage.` };
       return { ok: true, value: Math.round(Math.min(100, Math.max(0, parsed))) };
     },
     onCommit: (alpha) => onChange(interiorColorText({ hex: color.hex, alpha })),
@@ -87,14 +113,14 @@ export function ColorField({ field, value, disabled, onChange }: InteriorAppeara
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-center gap-2">
         <Popover
-          label={`${field.label} swatches`}
+          label={`${label} swatches`}
           open={open}
           onOpenChange={setOpen}
           className="w-[188px] max-[681px]:w-auto"
           trigger={
             <button
               type="button"
-              aria-label={field.label}
+              aria-label={label}
               disabled={disabled}
               className="size-9 shrink-0 cursor-pointer rounded-[6px] border border-line-strong shadow-[inset_0_0_0_1px_rgba(0,0,0,0.25)] disabled:cursor-default disabled:opacity-50"
               style={{ background: interiorColorText(color) }}
@@ -120,9 +146,9 @@ export function ColorField({ field, value, disabled, onChange }: InteriorAppeara
         </Popover>
         <Input
           type="text"
-          aria-label={`${field.label} hex`}
+          aria-label={`${label} hex`}
           data-inspector-field=""
-          aria-invalid={hexField.invalid || undefined}
+          aria-invalid={invalid || hexField.invalid || undefined}
           aria-describedby={hexDescribedBy}
           value={hexField.text}
           placeholder={hexField.mixed ? "Mixed" : undefined}
@@ -155,9 +181,9 @@ export function ColorField({ field, value, disabled, onChange }: InteriorAppeara
         <Input
           type="text"
           inputMode="decimal"
-          aria-label={`${field.label} alpha`}
+          aria-label={`${label} alpha`}
           data-inspector-field=""
-          aria-invalid={alphaField.invalid || undefined}
+          aria-invalid={invalid || alphaField.invalid || undefined}
           aria-describedby={alphaDescribedBy}
           value={alphaField.text}
           placeholder={alphaField.mixed ? "Mixed" : undefined}

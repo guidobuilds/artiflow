@@ -1,76 +1,16 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
-import { interiorAppearanceOf } from "@artiflow/domain/interior-appearance";
 import type { Scene } from "@artiflow/domain/scene";
-
-import { Select } from "@/components/ui/select.tsx";
 
 import type { CanvasAccess } from "../canvas-access.ts";
 import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { interiorSnapshotNodeOf } from "../interior-appearance-panel.ts";
+import type { ArtboardExportRequest } from "../artboard-export.ts";
 import { locateNode } from "../scene-api.ts";
-import {
-  InteriorProperties,
-  interiorPropertiesNodeOf,
-  type InteriorExportRequest,
-  type InteriorPropertiesRenderSelect,
-} from "../interior-properties.ts";
 import type { PropertiesTarget } from "../properties-target.ts";
 import { PropertyEditsProvider } from "../property-edits.ts";
-import { ElementInspector } from "./ElementInspector.tsx";
 import { InspectorPanel } from "./InspectorPanel.tsx";
 import type { InspectorLoadStatus, InspectorSelection } from "./inspector-layout.ts";
-
-const DIRECTION_PATHS: Record<string, string> = {
-  row: "M5 12h14M13 6l6 6-6 6",
-  column: "M12 5v14M6 13l6 6 6-6",
-  "row-reverse": "M19 12H5M11 6l-6 6 6 6",
-  "column-reverse": "M12 19V5M6 11l6-6 6 6",
-};
-
-function DirectionLead({ value }: { value: string }) {
-  const path = DIRECTION_PATHS[value];
-  if (path === undefined) return null;
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
-      className="size-4"
-    >
-      <path d={path} />
-    </svg>
-  );
-}
-
-const renderInteriorSelect: InteriorPropertiesRenderSelect = ({
-  name,
-  label,
-  value,
-  placeholder,
-  options,
-  disabled,
-  onChange,
-}) => (
-  <Select
-    label={label}
-    value={value}
-    placeholder={placeholder}
-    options={options.map((option) => ({
-      ...option,
-      ...(name === "direction" && DIRECTION_PATHS[option.value] !== undefined
-        ? { lead: <DirectionLead value={option.value} /> }
-        : {}),
-    }))}
-    disabled={disabled}
-    onChange={onChange}
-  />
-);
 
 const fallbackSelectionOf = (target: PropertiesTarget, interior: InteriorSession, scene: Scene): InspectorSelection => {
   if (target.kind === "none") return { kind: "none" };
@@ -101,7 +41,7 @@ export function CanvasInspector({
   bringToFront,
   sendToBack,
   interior,
-  edits,
+  edits: _edits,
   commands,
   arrange,
   runInteriorExport,
@@ -112,6 +52,7 @@ export function CanvasInspector({
   onGoToCurrentVersion,
   onTryAgain,
   onSelectArtboard,
+  writeCode = null,
 }: {
   target: PropertiesTarget;
   selection?: InspectorSelection;
@@ -127,7 +68,7 @@ export function CanvasInspector({
   edits?: InteriorEdits;
   commands: ArtboardCommands;
   arrange: ControlState;
-  runInteriorExport: (request: InteriorExportRequest) => void | Promise<void>;
+  runInteriorExport: (request: ArtboardExportRequest) => void | Promise<void>;
   onPlay: (frameId: string) => void;
   editScene: (next: Scene) => void;
   liveScene?: () => Scene;
@@ -135,8 +76,9 @@ export function CanvasInspector({
   onGoToCurrentVersion?: () => void;
   onTryAgain?: () => void;
   onSelectArtboard?: () => void;
+  writeCode?: string | null;
 }) {
-  const { interiorSnapshot, interiorEditing, interiorExport, propertyEdits, requestInteriorPatch } = interior;
+  const { propertyEdits } = interior;
   if (target.kind === "none") return null;
   const effectiveSelection = selection ?? fallbackSelectionOf(target, interior, scene);
   const effectiveLoad: InspectorLoadStatus =
@@ -148,55 +90,7 @@ export function CanvasInspector({
           ? { status: "unavailable", reason: "deleted" }
           : { status: "ready" }
       : { status: "ready" });
-  if (target.kind === "element" && target.state === "ready") {
-    const node = edits?.interiorAppearanceNode ?? interiorSnapshotNodeOf(interiorSnapshot, target.nodeId);
-    if (node !== null) {
-      const panelNode = edits?.interiorPanelNode ?? interiorPropertiesNodeOf(interiorSnapshot, target.nodeId);
-      const editTarget = edits?.interiorEditTarget ?? {
-        frameId: target.frameId,
-        nodeId: target.nodeId,
-        name: target.name,
-      };
-      const here = (entry: { readonly frameId: string | null; readonly nodeId: string | null } | null): boolean =>
-        entry !== null && entry.frameId === target.frameId && entry.nodeId === target.nodeId;
-      const { interiorEditIssue, interiorEditNotice, interiorPatchPending } = interior;
-      return (
-        <PropertyEditsProvider value={propertyEdits}>
-          <ElementInspector
-            node={node}
-            disabled={access !== "edit"}
-            interiorAppearance={edits?.interiorAppearance ?? interiorAppearanceOf(node)}
-            onInteriorAppearance={edits?.applyInteriorAppearance ?? (() => {})}
-          >
-            {panelNode === null ? null : (
-              <InteriorProperties
-                node={panelNode}
-                digest={interiorSnapshot?.digest ?? null}
-                disabled={access !== "edit" || !interiorEditing}
-                pending={here(interiorPatchPending)}
-                refusal={here(interiorEditIssue?.target ?? null) ? (interiorEditIssue?.reason ?? null) : null}
-                notice={here(interiorEditNotice) ? (interiorEditNotice?.text ?? null) : null}
-                exportPending={interiorExport.pending}
-                exportNotice={interiorExport.notice}
-                exportError={interiorExport.error}
-                onPatch={(ops) => {
-                  if (edits === undefined) return;
-                  requestInteriorPatch(editTarget, ops);
-                }}
-                onHold={(save) => {
-                  if (edits === undefined) return;
-                  if (save === null) propertyEdits.release("interior");
-                  else propertyEdits.hold("interior", save);
-                }}
-                onExport={(request) => void runInteriorExport(request)}
-                renderSelect={renderInteriorSelect}
-              />
-            )}
-          </ElementInspector>
-        </PropertyEditsProvider>
-      );
-    }
-  }
+  const elementFrameId = target.kind === "element" ? target.frameId : null;
   return (
     <PropertyEditsProvider value={propertyEdits}>
       <InspectorPanel
@@ -218,6 +112,10 @@ export function CanvasInspector({
         onBringToFront={bringToFront}
         onSendToBack={sendToBack}
         onDelete={removeSelected}
+        interior={interior}
+        elementFrameId={elementFrameId}
+        runInteriorExport={runInteriorExport}
+        writeCode={writeCode}
       />
     </PropertyEditsProvider>
   );

@@ -13,7 +13,7 @@ import {
   type CanvasPreviewStatus,
 } from "../canvas-access.ts";
 import { ARTBOARD_LOCKED_REASON } from "../canvas-lock.ts";
-import type { InteriorExportRequest } from "../interior-properties.ts";
+import type { ArtboardExportRequest } from "../artboard-export.ts";
 import { frameIsLocked } from "../scene-api.ts";
 
 export const ARTBOARD_OLD_VERSION_REASON = "You’re viewing an old version";
@@ -61,7 +61,7 @@ export type ArtboardCommandsInput = {
   };
   readonly onToggleLock: (frameId: string) => void;
   readonly onMoveToPage: (pageId: string, frameId: string) => void;
-  readonly onExport: (request: InteriorExportRequest) => void | Promise<void>;
+  readonly onExport: (request: ArtboardExportRequest) => void | Promise<void>;
 };
 
 const EDITOR_ACCESS = new Set<string>(["edit", "owner", "editor"]);
