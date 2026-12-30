@@ -533,6 +533,74 @@ test.describe("canvas editor", () => {
     await expect(level).toHaveAttribute("aria-label", zoomed, { timeout: 5_000 });
   });
 
+  const scaleOf = (style: string | null): number => Number(/scale\(([\d.]+)\)/.exec(style ?? "")?.[1] ?? 0);
+
+  for (const layout of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`wheel over Properties scrolls the panel and never moves the canvas at ${layout.width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(layout);
+      const id = await newCanvas(page, `Properties wheel ${layout.width}`, propertiesScene());
+      await page.goto(`/canvas/${id}`);
+      await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+      await selectFrame(page, "Orders");
+      const spot = await elementSpot(page, "orders", 60, 45);
+      await page.mouse.click(spot.x, spot.y);
+      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      if ((await propertiesOf(page).count()) === 0) await propertiesToggle(page).click();
+      const panel = propertiesOf(page);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
+      await expect(panel.getByRole("textbox", { name: "Content" })).toBeVisible();
+      const scroller = panel.locator(":scope > div.overflow-y-auto");
+      const surface = page.locator(".canvas-surface");
+      const transform = await surface.getAttribute("style");
+      expect(await scroller.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      const box = await scroller.boundingBox();
+      if (box === null) throw new Error("the Properties body has no box");
+      const inside = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await page.mouse.move(inside.x, inside.y);
+      await page.mouse.wheel(0, 400);
+      await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await surface.getAttribute("style")).toBe(transform);
+      await scroller.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      const bottom = await scroller.evaluate((node) => node.scrollTop);
+      expect(bottom).toBeGreaterThan(0);
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(200);
+      expect(await scroller.evaluate((node) => node.scrollTop)).toBe(bottom);
+      expect(await surface.getAttribute("style")).toBe(transform);
+      await scroller.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(200);
+      expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
+      expect(await surface.getAttribute("style")).toBe(transform);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -400);
+      await page.keyboard.up("Control");
+      await page.waitForTimeout(200);
+      expect(await surface.getAttribute("style")).toBe(transform);
+      const stageBox = await page.locator(".canvas-stage").boundingBox();
+      if (stageBox === null) throw new Error("the stage has no box");
+      await page.mouse.move(stageBox.x + 24, stageBox.y + 24);
+      await page.mouse.wheel(0, 300);
+      await expect.poll(() => surface.getAttribute("style")).not.toBe(transform);
+      const panned = await surface.getAttribute("style");
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -600);
+      await page.keyboard.up("Control");
+      await expect.poll(() => surface.getAttribute("style")).not.toBe(panned);
+      expect(scaleOf(await surface.getAttribute("style"))).not.toBe(scaleOf(panned));
+    });
+  }
+
   test("undo reverts a drag and redo reapplies it", async ({ page }) => {
     await page.goto(CANVAS);
     const frame = page.locator(".canvas-frame[data-frame-id]").first();
