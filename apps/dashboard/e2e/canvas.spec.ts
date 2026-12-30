@@ -3464,6 +3464,51 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("a draft in W left by deleting another note keeps B's note on the server", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await openPropertiesScene(page, "Properties gap draft note");
+    const current = await sceneOf(page, id);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
+    await width.fill("555");
+    await expect(width).toHaveValue("555");
+    const readWithNote = async () => {
+      for (;;) {
+        const response = await page.waitForResponse(
+          (answer) => answer.request().method() === "GET" && answer.url().endsWith(`/api/artifacts/${id}/scene`),
+          { timeout: 20_000 },
+        );
+        const body = (await response.json()) as { readonly scene?: SceneShape };
+        if (JSON.stringify(body.scene ?? {}).includes("B added note")) return;
+      }
+    };
+    const bRead = readWithNote();
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          nodes: [...current.scene.nodes, noteOf("note-2", "B added note", 280, 520)],
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await bRead;
+    await page.waitForTimeout(350);
+    await page.locator("[data-node-id='note-1']").click();
+    await page.locator(".canvas-stage").focus();
+    await page.keyboard.press("Delete");
+    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+    const stored = await sceneOf(page, id);
+    expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
+    expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+  });
+
   test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({
     page,
     browser,

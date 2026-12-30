@@ -590,7 +590,7 @@ export function EditingCanvas({
       return;
     }
     removalDraft.current = newest;
-    session.current?.adoptSeq(newest.seq);
+    session.current?.raiseWriteBase(newest.seq);
     setCatchingUp(true);
   };
   const fetchCatchUp = useRef<() => Promise<void>>(async () => {});

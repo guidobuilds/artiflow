@@ -243,7 +243,7 @@ test("the screen keeps a remote head waiting while an interior draft is held, th
   assert.match(catchUp, /newestRemoteDraft\(removalDraft\.current, document\)/);
   assert.match(catchUp, /if \(newest\.seq >= seq && settledForServer\(\)\) \{[\s\S]*?adoptRemote\(newest\)/);
   assert.match(catchUp, /removalDraft\.current = newest;[\s\S]*?setCatchingUp\(true\);/);
-  assert.match(catchUp, /session\.current\?\.adoptSeq\(newest\.seq\)/);
+  assert.match(catchUp, /session\.current\?\.raiseWriteBase\(newest\.seq\)/);
 });
 
 test("two remote versions while a draft is held keep the waiting draft with the highest sequence", () => {

@@ -873,7 +873,8 @@ export function useInteriorWrites({
             keepSource(outcome.htmlDigest, legacy);
         }
         remember(batch.frameId, batch.from, outcome.htmlDigest);
-        session.current?.adoptSeq(outcome.seq);
+        if (outcome.status === "written") session.current?.adoptSeq(outcome.seq);
+        else session.current?.raiseWriteBase(outcome.seq);
         channel.failed = null;
         channel.notice = null;
         publishNotice(null);
