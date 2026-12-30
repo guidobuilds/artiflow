@@ -34,7 +34,7 @@ locally.
 | `src/content.config.ts`       | The `docs` collection (`docsLoader`, `docsSchema`).                                    |
 | `src/content/docs/docs/**`    | Pages. A file here becomes a route under `/docs/`.                                     |
 | `src/pages/index.astro`       | The landing page at `/`.                                                               |
-| `src/components/`             | Landing pieces: wordmark, symbol, agent logos and the artifact-kind tabs.              |
+| `src/components/`             | Landing pieces: wordmark, symbol, agent marks and the artifact-kind demos.             |
 | `src/styles/site.css`         | Fonts plus the palette tokens imported from `apps/dashboard/src/styles/tokens.css`.    |
 | `scripts/check-built.mjs`     | Built-output verifier: links, assets and fragments.                                    |
 | `scripts/check-reference.mjs` | Configuration verifier: source env names against the reference.                        |
