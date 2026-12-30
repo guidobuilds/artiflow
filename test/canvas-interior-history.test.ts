@@ -102,6 +102,8 @@ type Writes = {
   readonly status: string;
   readonly code: string | null;
   readonly notice: string | null;
+  readonly failedEdit?: string | null;
+  readonly holdsEdits?: boolean;
   readonly enqueue: (
     ops: readonly ArtboardOp[],
     fallback?: readonly ArtboardOp[] | null,
@@ -110,6 +112,7 @@ type Writes = {
     options?: EnqueueOptions,
   ) => EnqueueResult;
   readonly bindPick: (frameId: string, htmlSha256: string | null, html?: string | null) => void;
+  readonly bound?: (frameId: string) => boolean;
   readonly waitForFrame: (frameId: string) => Promise<boolean>;
   readonly retry: () => Promise<void>;
   readonly reset: () => void;
@@ -293,12 +296,14 @@ type FetchCall = {
   readonly body: Record<string, unknown> | null;
 };
 
-const fetchProbe = () => {
+const fetchProbe = (options: { readonly pick?: "deferred" } = {}) => {
   const puts: { call: FetchCall; reply: Deferred<Response> }[] = [];
   const states: { call: FetchCall; reply: Deferred<Response> }[] = [];
+  const picks: { call: FetchCall; reply: Deferred<Response> }[] = [];
   const controller = {
     puts,
     states,
+    picks,
     fetch: (input: unknown, init?: RequestInit): Promise<Response> => {
       const method = init?.method ?? "GET";
       const url = String(input);
@@ -308,7 +313,14 @@ const fetchProbe = () => {
         puts.push({ call: { url, method, body }, reply });
         return reply.promise;
       }
-      if (url.includes("/pick")) return Promise.resolve(json({ error: "not_found" }, 404));
+      if (url.includes("/pick")) {
+        if (options.pick === "deferred") {
+          const reply = deferred<Response>();
+          picks.push({ call: { url, method, body }, reply });
+          return reply.promise;
+        }
+        return Promise.resolve(json({ error: "not_found" }, 404));
+      }
       const reply = deferred<Response>();
       states.push({ call: { url, method, body }, reply });
       return reply.promise;
@@ -316,6 +328,15 @@ const fetchProbe = () => {
   };
   return controller;
 };
+
+const pickBody = (frameId: string, html: string, htmlSha256 = sceneArtboardDigest(html)) => ({
+  artifactId: "pick-artifact",
+  frameId,
+  revisionId: null,
+  htmlSha256,
+  nonce: "nonce-1",
+  html,
+});
 
 const artifacts: string[] = [];
 let artifactCounter = 0;
@@ -326,6 +347,7 @@ const mountWrites = (
     frameId?: string;
     html?: string;
     locked?: boolean;
+    bind?: boolean;
     onBatchSettled?: (event: BatchEvent) => void;
     retryRemote?: () => void;
   } = {},
@@ -382,11 +404,12 @@ const mountWrites = (
   const Harness = (given: unknown) => useInteriorWrites(given);
   canvasHookRuntime.mount(Harness as never, props);
   const writes = () => canvasHookRuntime.value as Writes;
-  writes().bindPick(frameId, sceneArtboardDigest(html), html);
+  if (options.bind !== false) writes().bindPick(frameId, sceneArtboardDigest(html), html);
   return {
     artifactId,
     frameId,
     html,
+    frame,
     writes,
     state,
     props: () => canvasHookRuntime.props as Record<string, unknown>,
@@ -394,6 +417,86 @@ const mountWrites = (
       canvasHookRuntime.props = { ...(canvasHookRuntime.props as Record<string, unknown>), ...patch };
       canvasHookRuntime.render();
     },
+  };
+};
+
+const mountWritesHistory = (
+  options: {
+    frameId?: string;
+    html?: string;
+    onBatchSettled?: (event: BatchEvent) => void;
+  } = {},
+) => {
+  const artifactId = nextArtifact();
+  artifacts.push(artifactId);
+  const frameId = options.frameId ?? "board";
+  const html = options.html ?? HTML;
+  const frame = {
+    id: frameId,
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 390,
+    h: 320,
+    page: "page-1",
+    html,
+    mode: "fixed",
+  } as unknown as SceneFrame;
+  const scene = { formatVersion: SCENE_FORMAT_VERSION, pages: [{ id: "page-1", name: "Page 1" }], frames: [frame] };
+  const state = {
+    scene,
+    seq: 2,
+    status: "saved",
+    dirty: false,
+    publish: "published",
+    publishFailure: null,
+    revisionId: "r1",
+    headSeq: 2,
+    publishedSeq: 2,
+  };
+  const session = {
+    current: {
+      state,
+      savedBase: scene,
+      hold: () => {},
+      release: () => {},
+      flush: async () => {},
+      retryNow: async () => {},
+      adoptSeq: (seq: number) => {
+        state.seq = Math.max(state.seq, seq);
+      },
+    },
+  };
+  const props: Record<string, unknown> = {
+    artifactId,
+    frame,
+    session,
+    frameOf: (id: string) => (id === frameId ? frame : null),
+    onBatchSettled: options.onBatchSettled,
+  };
+  const Harness = (given: Record<string, unknown>) => {
+    const writes = useInteriorWrites(given);
+    const history = useSceneHistory({
+      session: given.session,
+      scene: (given.session as { current: { state: { scene: Scene } } }).current.state.scene,
+      sceneWrites: true,
+      selectedNode: null,
+      update: (next: Scene) => {
+        (given.session as { current: { state: { scene: Scene } } }).current.state.scene = next;
+      },
+    });
+    return { writes, history };
+  };
+  canvasHookRuntime.mount(Harness as never, props);
+  const view = () => canvasHookRuntime.value as { readonly writes: Writes; readonly history: History };
+  return {
+    artifactId,
+    frameId,
+    html,
+    frame,
+    state,
+    writes: () => view().writes,
+    history: () => view().history,
   };
 };
 
@@ -1806,6 +1909,289 @@ test("bindPick rebinds the on-screen base and exact HTML to the server pick", ()
   const channel = interiorChannel(run.artifactId);
   assert.equal(channel.written.get(run.frameId), undefined);
   assert.equal(channel.exact.get(`${run.frameId}\u0000${newerDigest}`), newerHtml);
+});
+
+test("an edit made before the first artboard read waits for it and then saves with the read digest", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  assert.equal(probe.puts.length, 0, "nothing is sent before the read answers");
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  await waitFor(() => probe.puts.length === 1, "edit sent after the first read");
+  const edited = applyTo(HTML, [patchOp()]);
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  await waitFor(() => settled !== undefined, "edit settled");
+  assert.equal(settled, true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(events[0]?.baseDigest, DIGEST);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+});
+
+test("two edits made during the first read are sent in order and both settle", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const firstOp = patchOp(LOGIN, "#222222");
+  const secondOp = patchOp(LOGIN, "#333333");
+  const first = run.writes().enqueue([firstOp], null, run.frameId, "Board");
+  const second = run.writes().enqueue([secondOp], null, run.frameId, "Board");
+  let firstSettled: boolean | undefined;
+  let secondSettled: boolean | undefined;
+  void first.settled.then((value) => {
+    firstSettled = value;
+  });
+  void second.settled.then((value) => {
+    secondSettled = value;
+  });
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  await waitFor(() => probe.puts.length === 1, "first edit sent");
+  assert.deepEqual(probe.puts[0]?.call.body?.ops, [firstOp]);
+  const editedFirst = applyTo(HTML, [firstOp]);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: editedFirst.digest, applied: 1 }));
+  await waitFor(() => probe.puts.length === 2, "second edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, editedFirst.digest);
+  assert.deepEqual(probe.puts[1]?.call.body?.ops, [secondOp]);
+  const editedSecond = applyTo(editedFirst.html, [secondOp]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: editedSecond.digest, applied: 1 }));
+  await waitFor(() => firstSettled !== undefined && secondSettled !== undefined, "both edits settled");
+  assert.equal(firstSettled, true);
+  assert.equal(secondSettled, true);
+  assert.deepEqual(
+    events.map((event) => event.ops),
+    [[firstOp], [secondOp]],
+  );
+  assert.equal(probe.picks.length, 1, "both edits share the first read");
+});
+
+test("a late first read answer never replaces a newer digest and the waiting edit conflicts", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  const newerHtml = HTML.replace("color: #111111", "color: #444444");
+  const newerDigest = sceneArtboardDigest(newerHtml);
+  interiorChannel(run.artifactId).written = new Map([[run.frameId, { from: DIGEST, to: newerDigest }]]);
+  run.writes().bindPick(run.frameId, newerDigest, newerHtml);
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  const done = await resultOf(result, "late answer edit settled");
+  assert.equal(done.settled, false);
+  assert.equal(done.outcome, "conflict");
+  assert.equal(probe.puts.length, 0, "nothing is sent on a newer base");
+  assert.equal(run.writes().status, "conflict");
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), newerDigest, "the newer digest stays");
+  assert.equal(interiorChannel(run.artifactId).exact.get(`${run.frameId}\u0000${DIGEST}`), undefined);
+  assert.equal(events.at(-1)?.reason, "conflict");
+});
+
+test("a remote change during the wait keeps the edit in conflict without sending it", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  const remoteHtml = HTML.replace("<main>", "<main><aside>remote</aside>");
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, remoteHtml)));
+  const done = await resultOf(result, "remote change edit settled");
+  assert.equal(done.settled, false);
+  assert.equal(done.outcome, "conflict");
+  assert.equal(probe.puts.length, 0, "nothing is sent over the remote change");
+  assert.equal(run.writes().status, "conflict");
+  assert.equal(run.writes().bound?.(run.frameId), false, "the remote digest is not bound as the base");
+  assert.notEqual(run.writes().failedEdit, null, "the edit is kept as the failed edit");
+  assert.equal(events.at(-1)?.result, "dropped");
+  assert.equal(events.at(-1)?.reason, "conflict");
+});
+
+test("a lock, lost permission, removed artboard or reset during the wait sends nothing", async () => {
+  const cases: readonly {
+    readonly name: string;
+    readonly change: (run: ReturnType<typeof mountWrites>) => void;
+  }[] = [
+    { name: "locked", change: (run) => (run.frame.locked = true) },
+    { name: "permission", change: (run) => (run.state.status = "readonly") },
+    {
+      name: "removed",
+      change: (run) => run.update({ frameOf: () => null, frame: null }),
+    },
+  ];
+  for (const entry of cases) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe({ pick: "deferred" });
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    let settled: boolean | undefined;
+    void result.settled.then((value) => {
+      settled = value;
+    });
+    await waitFor(() => probe.picks.length === 1, `${entry.name}: first read requested`);
+    entry.change(run);
+    probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, HTML)));
+    await waitFor(() => settled !== undefined, `${entry.name}: edit settled`);
+    assert.equal(settled, false, `${entry.name}: edit is given up`);
+    assert.equal(probe.puts.length, 0, `${entry.name}: nothing is sent`);
+    assert.equal(events.length, 0, `${entry.name}: no batch event`);
+    assert.equal(run.writes().holdsEdits, false, `${entry.name}: no edit remains held`);
+    releaseInteriorChannel(run.artifactId);
+    artifacts.splice(artifacts.indexOf(run.artifactId), 1);
+    canvasHookRuntime.unmount();
+  }
+
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.picks.length === 1, "reset: first read requested");
+  run.writes().reset();
+  await waitFor(() => settled !== undefined, "reset: edit settled");
+  assert.equal(settled, false);
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, HTML)));
+  await flush();
+  assert.equal(probe.puts.length, 0);
+  assert.equal(events.length, 0);
+  assert.equal(run.writes().bound?.(run.frameId), false);
+});
+
+test("a failed first read keeps the edit and retry reads again and sends it once", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ bind: false, onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+  let settled: boolean | undefined;
+  void result.settled.then((value) => {
+    settled = value;
+  });
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  probe.picks[0]?.reply.reject(new Error("network"));
+  await waitFor(() => run.writes().status === "error", "failed read keeps the edit in error");
+  assert.equal(run.writes().code, "network");
+  assert.equal(run.writes().holdsEdits, true);
+  assert.equal(settled, undefined, "settled stays unresolved");
+  assert.equal(probe.puts.length, 0);
+  assert.equal(events.length, 0);
+  const retryRun = run.writes().retry();
+  await waitFor(() => probe.picks.length === 2, "retry reads again");
+  probe.picks[1]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  await waitFor(() => probe.puts.length === 1, "retry sends the edit");
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+  const edited = applyTo(HTML, [patchOp()]);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  await retryRun;
+  await waitFor(() => settled !== undefined, "retried edit settled");
+  assert.equal(settled, true);
+  assert.equal(probe.puts.length, 1, "the edit is sent once");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+});
+
+test("undo of an edit made during the wait uses the confirmed digest", async () => {
+  const run = mountWritesHistory();
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const result = run.writes().enqueue([patchOp(LOGIN, "#222222")], null, run.frameId, "Board", { recorded: true });
+  const step = interiorEditHistoryStep({
+    frameId: run.frameId,
+    nodeId: LOGIN,
+    kind: "property",
+    before: { color: "#111111" },
+    after: { color: "#222222" },
+    queue: run.writes(),
+    digest: result.digest,
+    beforeDigest: DIGEST,
+    settled: result.settled,
+  });
+  run.history().recordInteriorStep(step);
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  await waitFor(() => probe.puts.length === 1, "edit during wait sent");
+  const edited = applyTo(HTML, [patchOp(LOGIN, "#222222")]);
+  assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: edited.digest, applied: 1 }));
+  await resultOf(result, "edit during wait settled");
+  assert.equal(run.history().canUndo, true);
+  const undoRun = run.history().undo();
+  await waitFor(() => probe.puts.length === 2, "undo sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, "undo bases on the confirmed digest");
+  const undone = applyTo(edited.html, [patchOp(LOGIN, "#111111")]);
+  probe.puts[1]?.reply.resolve(json({ seq: 4, htmlDigest: undone.digest, applied: 1 }));
+  assert.equal(await undoRun, true);
+});
+
+test("history keeps the order of edits during the wait and drops only the step that settled false", async () => {
+  const run = mountWritesHistory();
+  const probe = fetchProbe({ pick: "deferred" });
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const firstOp = patchOp(LOGIN, "#222222");
+  const secondOp = patchOp(LOGIN, "#333333");
+  const first = run.writes().enqueue([firstOp], null, run.frameId, "Board");
+  const second = run.writes().enqueue([secondOp], null, run.frameId, "Board", { retain: false });
+  run.history().recordInteriorStep(
+    interiorEditHistoryStep({
+      frameId: run.frameId,
+      nodeId: LOGIN,
+      kind: "property",
+      before: { color: "#111111" },
+      after: { color: "#222222" },
+      queue: run.writes(),
+      digest: first.digest,
+      beforeDigest: DIGEST,
+      settled: first.settled,
+    }),
+  );
+  run.history().recordInteriorStep(
+    interiorEditHistoryStep({
+      frameId: run.frameId,
+      nodeId: LOGIN,
+      kind: "property",
+      before: { color: "#222222" },
+      after: { color: "#333333" },
+      queue: run.writes(),
+      digest: second.digest,
+      beforeDigest: DIGEST,
+      settled: second.settled,
+    }),
+  );
+  await waitFor(() => probe.picks.length === 1, "first read requested");
+  probe.picks[0]?.reply.resolve(json(pickBody(run.frameId, run.html)));
+  await waitFor(() => probe.puts.length === 1, "first edit sent");
+  assert.deepEqual(probe.puts[0]?.call.body?.ops, [firstOp]);
+  const editedFirst = applyTo(HTML, [firstOp]);
+  probe.puts[0]?.reply.resolve(json({ seq: 3, htmlDigest: editedFirst.digest, applied: 1 }));
+  await waitFor(() => probe.puts.length === 2, "second edit sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, editedFirst.digest);
+  assert.deepEqual(probe.puts[1]?.call.body?.ops, [secondOp]);
+  probe.puts[1]?.reply.resolve(json({ error: "edit_rejected", reason: "frame_locked" }, 409));
+  await resultOf(first, "first edit settled");
+  assert.equal(await second.settled, false);
+  await flush();
+  assert.equal(run.history().canUndo, true);
+  const undoRun = run.history().undo();
+  await waitFor(() => probe.puts.length === 3, "undo of the surviving step sent");
+  assert.deepEqual(probe.puts[2]?.call.body?.ops, [patchOp(LOGIN, "#111111")]);
+  assert.equal(probe.puts[2]?.call.body?.htmlDigest, editedFirst.digest);
+  const undone = applyTo(editedFirst.html, [patchOp(LOGIN, "#111111")]);
+  probe.puts[2]?.reply.resolve(json({ seq: 4, htmlDigest: undone.digest, applied: 1 }));
+  assert.equal(await undoRun, true);
 });
 
 test("helper uses the digest confirmed by its write for the fixed-base undo", async () => {

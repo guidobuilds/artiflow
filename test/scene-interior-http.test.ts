@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { canonicalScene, type SceneV2 } from "@artiflow/domain/scene";
+import { canonicalScene, type SceneFrame, type SceneV2 } from "@artiflow/domain/scene";
 import { applySceneOperations } from "@artiflow/domain/scene-operations";
 import { artboardAttributeOf, parseArtboardDocument } from "@artiflow/domain/artboard-serialize";
 import {
@@ -39,7 +39,31 @@ import {
 } from "../apps/api/src/application/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
+import { releaseInteriorChannel } from "../apps/dashboard/src/canvas/interior-retention.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
+
+await import("./helpers/register-hook-runtime.ts");
+
+type HookRuntime = {
+  readonly mount: (component: (props: never) => unknown, props: unknown) => unknown;
+  readonly unmount: () => void;
+  value: unknown;
+};
+
+const { canvasHookRuntime } = (await import(new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href)) as {
+  canvasHookRuntime: HookRuntime;
+};
+const CANVAS = new URL("../apps/dashboard/src/canvas/", import.meta.url);
+const { useInteriorWrites } = (await import(new URL("hooks/useInteriorWrites.ts", CANVAS).href)) as {
+  useInteriorWrites: (props: unknown) => {
+    readonly enqueue: (
+      ops: readonly unknown[],
+      fallback?: readonly unknown[] | null,
+      frameId?: string,
+      name?: string,
+    ) => { readonly settled: Promise<boolean> };
+  };
+};
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const DESIGN_ID = randomUUID();
@@ -794,6 +818,90 @@ test("every inspector change saves to the artboard and reads back to the same va
     const target = world();
     const html = await saveOps(target, entry.ops);
     entry.verify(sourceOfHtml(html));
+  }
+});
+
+test("an edit made before the first artboard read lands on the server and the artboard reads back with it", async () => {
+  const target = world();
+  const app = appOf(target);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) =>
+    app.request(String(input), {
+      ...init,
+      headers: { ...(init?.headers as Record<string, string> | undefined), origin: ORIGIN },
+    });
+  const frame = {
+    id: "f1",
+    name: "Home",
+    x: 0,
+    y: 0,
+    w: 320,
+    h: 200,
+    html: HTML,
+    mode: "fluid",
+    page: "page-1",
+  } as unknown as SceneFrame;
+  const scene = sceneOf();
+  const state = {
+    scene,
+    seq: 0,
+    status: "saved",
+    dirty: false,
+    publish: "published",
+    publishFailure: null,
+    revisionId: "r1",
+    headSeq: 0,
+    publishedSeq: 0,
+  };
+  const session = {
+    current: {
+      state,
+      savedBase: scene,
+      hold: () => {},
+      release: () => {},
+      flush: async () => {},
+      retryNow: async () => {},
+      adoptSeq: (seq: number) => {
+        state.seq = Math.max(state.seq, seq);
+      },
+    },
+  };
+  const props = {
+    artifactId: DESIGN_ID,
+    frame,
+    session,
+    frameOf: (id: string) => (id === frame.id ? frame : null),
+  };
+  canvasHookRuntime.mount(((given: unknown) => useInteriorWrites(given)) as never, props);
+  try {
+    const writes = canvasHookRuntime.value as {
+      readonly enqueue: (
+        ops: readonly unknown[],
+        fallback?: readonly unknown[] | null,
+        frameId?: string,
+        name?: string,
+      ) => { readonly settled: Promise<boolean> };
+    };
+    const result = writes.enqueue(
+      [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#ff0000" }] }],
+      null,
+      "f1",
+      "Home",
+    );
+    assert.equal(await result.settled, true, "the edit settles after the first read and write");
+    assert.equal(target.draftHtml(), HTML.replace('<p class="lead">', '<p class="lead" style="color: #ff0000">'));
+    const reread = await app.request(`/api/artifacts/${DESIGN_ID}/frames/f1/pick`, {
+      method: "GET",
+      headers: { origin: ORIGIN },
+    });
+    assert.equal(reread.status, 200);
+    const payload = await json(reread);
+    assert.match(String(payload.html), /<p class="lead" style="color: #ff0000">Text<\/p>/);
+    assert.equal(payload.htmlSha256, sceneArtboardDigest(String(target.draftHtml())));
+  } finally {
+    globalThis.fetch = realFetch;
+    canvasHookRuntime.unmount();
+    releaseInteriorChannel(DESIGN_ID);
   }
 });
 

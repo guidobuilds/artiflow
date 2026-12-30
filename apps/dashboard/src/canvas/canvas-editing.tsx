@@ -94,6 +94,7 @@ export function EditingCanvas({
     frame,
     session,
     frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+    canEdit: () => sceneWrites && !readOnly && route.revision === null,
     retryRemote,
   });
   const { bindPick, bindRun, bound } = writes;

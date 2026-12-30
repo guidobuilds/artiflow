@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { applyArtboardOps } from "@artiflow/domain/artboard-ops";
-import type { Scene, SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { sha256HexOfUtf8 } from "@artiflow/domain/sha256";
 
 import {
@@ -19,7 +20,7 @@ import {
 } from "../interior-write.ts";
 import type { SceneAutosave, UncertainResolution } from "../scene-autosave.ts";
 
-import { fetchArtboardPick } from "../artboard-source.ts";
+import { fetchArtboardPick, type ArtboardPick } from "../artboard-source.ts";
 import { elementFateIn } from "../element-fate-dom.ts";
 import {
   artboardHtmlsEquivalent,
@@ -53,6 +54,35 @@ export type { InteriorBatchSettled } from "../interior-queue.ts";
 export type SavedArtboardVersion = string | "saving" | null;
 
 type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
+
+type EnqueueOptions = {
+  readonly retain?: boolean;
+  readonly baseDigest?: string;
+  readonly baseHtml?: string | null;
+  readonly restores?: string;
+  readonly recorded?: boolean;
+};
+
+type WaitingEdit = {
+  readonly frameId: string | undefined;
+  readonly targetId: string;
+  readonly ops: readonly ArtboardOp[];
+  readonly fallback: readonly ArtboardOp[] | null;
+  readonly name: string | undefined;
+  readonly options: EnqueueOptions;
+  readonly expectedDigest: string;
+  readonly group: InteriorPendingGroup;
+  readonly fixed: boolean;
+  readonly recorded: boolean;
+  readonly epochAtQueue: number;
+};
+
+type DigestResolution =
+  | { readonly kind: "ready"; readonly digest: string | null }
+  | { readonly kind: "waiting" }
+  | { readonly kind: "conflict"; readonly currentDigest: string | null };
+
+type SharedRead = { readonly epoch: number; promise: Promise<ArtboardPick | null> };
 
 const UNCONFIRMED_NOTICE =
   "The artboard edit was not confirmed. Reload from the server before editing this artboard again.";
@@ -428,12 +458,14 @@ export function useInteriorWrites({
   frame,
   session,
   frameOf,
+  canEdit,
   onBatchSettled,
 }: {
   artifactId: string;
   frame: SceneFrame | null;
   session: { readonly current: SceneAutosave | null };
   frameOf?: (frameId: string) => SceneFrame | null;
+  canEdit?: () => boolean;
   onBatchSettled?: (event: InteriorBatchSettled) => void;
   retryRemote?: () => void;
 }) {
@@ -445,9 +477,15 @@ export function useInteriorWrites({
   const frameRef = useRef<SceneFrame | null>(frame);
   const frameOfRef = useRef(frameOf);
   frameOfRef.current = frameOf;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
   const transport = useRef<InteriorWriteTransport | null>(null);
   const boundDigests = useRef(new Map<string, string>());
   const outdatedDigests = useRef(new Set<string>());
+  const reads = useRef(new Map<string, SharedRead>());
+  const waiting = useRef<WaitingEdit[]>([]);
   const unboundName = useRef<string | null>(null);
   const [bindRun, setBindRun] = useState(0);
   const picking = useRef<Promise<void>>(Promise.resolve());
@@ -495,6 +533,14 @@ export function useInteriorWrites({
     },
     [channel],
   );
+
+  const settleIdleStatus = useCallback(() => {
+    if (channel.paused || channel.failed !== null) return;
+    if (pendingPicks.current > 0) return;
+    if (channel.batches.length > 0 || channel.exactWork !== null) return;
+    if (waiting.current.length > 0) return;
+    if (channel.status === "saving") publishStatus("idle", null);
+  }, [channel, publishStatus]);
 
   const remember = useCallback(
     (frameId: string, from: string, to: string) => {
@@ -714,7 +760,7 @@ export function useInteriorWrites({
       if (pendingPicks.current > 0) continue;
       if (channel.batches.some((batch) => batch.frameId === frameId)) continue;
       if (channel.exactWork !== null) continue;
-      if (channel.paused) {
+      if (channel.paused || waiting.current.length > 0) {
         frameWaiters.current.delete(frameId);
         for (const resolve of waiters) resolve(false);
         continue;
@@ -733,6 +779,7 @@ export function useInteriorWrites({
         pendingPicks.current === 0 &&
         channel.exactWork === null &&
         !channel.paused &&
+        waiting.current.length === 0 &&
         !channel.batches.some((batch) => batch.frameId === frameId)
       )
         return Promise.resolve(true);
@@ -921,17 +968,44 @@ export function useInteriorWrites({
   );
 
   const holdsNow = useCallback(
-    (): boolean => interiorChannelHoldsEdits(channel) || channel.status === "saving" || channel.running,
+    (): boolean =>
+      interiorChannelHoldsEdits(channel) ||
+      waiting.current.length > 0 ||
+      channel.status === "saving" ||
+      channel.running,
     [channel],
   );
 
   const resolveDigest = useCallback(
-    async (frameId: string): Promise<string | null> => {
-      if (!channel.written.has(frameId) && outdatedDigests.current.has(frameId)) {
-        const pick = await fetchArtboardPick(artifactId, frameId);
-        if (outdatedDigests.current.has(frameId)) bindPick(frameId, pick?.htmlSha256 ?? null, pick?.html ?? null);
+    async (frameId: string, expectedDigest: string): Promise<DigestResolution> => {
+      const needsRead = (): boolean =>
+        !channel.written.has(frameId) && (outdatedDigests.current.has(frameId) || !boundDigests.current.has(frameId));
+      const known = (): string | null => channel.written.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null;
+      if (needsRead()) {
+        const epoch = channel.resetEpoch;
+        const current = reads.current.get(frameId);
+        let shared = current !== undefined && current.epoch === epoch ? current : null;
+        if (shared === null) {
+          const entry: SharedRead = { epoch, promise: fetchArtboardPick(artifactId, frameId) };
+          entry.promise = entry.promise.finally(() => {
+            if (reads.current.get(frameId) === entry) reads.current.delete(frameId);
+          });
+          reads.current.set(frameId, entry);
+          shared = entry;
+        }
+        const pick = await shared.promise;
+        if (channel.resetEpoch !== epoch) return { kind: "ready", digest: known() };
+        if (needsRead()) {
+          if (pick === null) return { kind: "waiting" };
+          if (pick.htmlSha256 === null || pick.htmlSha256 !== expectedDigest)
+            return { kind: "conflict", currentDigest: pick.htmlSha256 };
+          bindPick(frameId, pick.htmlSha256, pick.html);
+        } else {
+          const digest = known();
+          if (digest !== expectedDigest) return { kind: "conflict", currentDigest: digest };
+        }
       }
-      return channel.written.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null;
+      return { kind: "ready", digest: known() };
     },
     [artifactId, bindPick, channel],
   );
@@ -942,19 +1016,207 @@ export function useInteriorWrites({
     if (known !== null) return known;
     return frameRef.current?.id === frameId ? frameRef.current : null;
   }, []);
+
+  const editableFrameFor = useCallback(
+    (frameId: string | undefined, targetId: string): SceneFrame | null => {
+      const frame = frameFor(frameId);
+      if (frame === null || frame.id !== targetId) return null;
+      if (!interiorFrameWritable(frame)) return null;
+      if (frame.locked === true) return null;
+      if (sessionRef.current.current?.state.status === "readonly") return null;
+      if (canEditRef.current !== undefined && !canEditRef.current()) return null;
+      return frame;
+    },
+    [frameFor],
+  );
+
+  const processEdit = async (item: WaitingEdit): Promise<void> => {
+    const dropWaiting = (): void => {
+      const index = waiting.current.indexOf(item);
+      if (index >= 0) waiting.current.splice(index, 1);
+    };
+    const giveUp = (): void => {
+      dropWaiting();
+      if (item.group.settled) return;
+      item.group.building = false;
+      maybeResolveGroup(channel, item.group);
+    };
+    if (item.group.cancelled) {
+      dropWaiting();
+      return;
+    }
+    if (!waiting.current.includes(item) && waiting.current.length > 0) {
+      waiting.current.push(item);
+      return;
+    }
+    const opened = editableFrameFor(item.frameId, item.targetId);
+    if (opened === null) {
+      giveUp();
+      return;
+    }
+    const build = (digestValue: string | null, conflict: { readonly currentDigest: string | null } | null): void => {
+      const digest =
+        conflict !== null
+          ? item.expectedDigest
+          : item.fixed
+            ? digestValue
+            : interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, digestValue);
+      if (digest === null) {
+        dropWaiting();
+        unboundName.current = item.name ?? null;
+        publishStatus("error", "unconfirmed");
+        item.group.building = false;
+        maybeResolveGroup(channel, item.group);
+        return;
+      }
+      const known = conflict === null ? channel.written.get(opened.id) : undefined;
+      const baseDigest = conflict !== null ? item.expectedDigest : (item.options.baseDigest ?? known?.to ?? digest);
+      const from = conflict !== null ? item.expectedDigest : (known?.from ?? digest);
+      if (
+        item.fixed &&
+        typeof item.options.baseHtml === "string" &&
+        sha256HexOfUtf8(item.options.baseHtml) === baseDigest
+      )
+        keepExactHtml(channel, opened.id, baseDigest, item.options.baseHtml);
+      const chunks = interiorChunksOf(item.ops);
+      if (item.fixed && chunks.length !== 1) {
+        const opId = newOpId();
+        const slot: InteriorPendingSlot = {
+          groupId: item.group.id,
+          opId,
+          frameId: opened.id,
+          ops: item.ops,
+          baseDigest,
+          state: "pending",
+        };
+        item.group.slots.add(slot);
+        channel.slots.set(opId, { group: item.group, slot });
+        finishSlot(channel, slot, droppedEventFor(channel, slot, "refused"));
+        item.group.building = false;
+        maybeResolveGroup(channel, item.group);
+        return;
+      }
+      if (chunks.length === 0) {
+        dropWaiting();
+        item.group.building = false;
+        maybeResolveGroup(channel, item.group);
+        return;
+      }
+      dropWaiting();
+      const built: InteriorBatch[] = [];
+      for (const chunk of chunks) {
+        const opId = newOpId();
+        const batch: InteriorBatch = {
+          frameId: opened.id,
+          ops: chunk,
+          fallback: item.fallback,
+          opId,
+          baseSeq: session.current?.state.seq ?? 0,
+          baseDigest,
+          from,
+          ...(item.name === undefined ? {} : { name: item.name }),
+          ...(item.options.retain === false ? { retain: false } : {}),
+          ...(item.fixed
+            ? {
+                baseOverride: true,
+                fixedBase: true,
+                baseHtml: item.options.baseHtml ?? null,
+                ...(item.options.restores === undefined ? {} : { restores: item.options.restores }),
+                recorded: item.recorded,
+                lineageEpoch: item.epochAtQueue,
+              }
+            : {}),
+        };
+        channel.batches.push(batch);
+        built.push(batch);
+        const slot: InteriorPendingSlot = {
+          groupId: item.group.id,
+          opId,
+          frameId: opened.id,
+          ops: chunk,
+          baseDigest,
+          state: "pending",
+        };
+        item.group.slots.add(slot);
+        channel.slots.set(opId, { group: item.group, slot });
+      }
+      item.group.building = false;
+      if (conflict !== null) {
+        for (const batch of built)
+          settle(batch, {
+            status: "conflict",
+            reason: "stale_artboard",
+            currentSeq: null,
+            currentHtmlDigest: conflict.currentDigest,
+          });
+        return;
+      }
+      maybeResolveGroup(channel, item.group);
+      void drain();
+    };
+    if (item.fixed) {
+      build(item.options.baseDigest ?? null, null);
+      return;
+    }
+    const resolution = await resolveDigest(opened.id, item.expectedDigest);
+    if (item.group.cancelled) {
+      dropWaiting();
+      return;
+    }
+    if (editableFrameFor(item.frameId, item.targetId) === null) {
+      giveUp();
+      return;
+    }
+    if (resolution.kind === "waiting") {
+      if (!waiting.current.includes(item)) waiting.current.push(item);
+      unboundName.current = item.name ?? null;
+      publishStatus("error", "network");
+      return;
+    }
+    if (resolution.kind === "conflict") {
+      build(item.expectedDigest, { currentDigest: resolution.currentDigest });
+      return;
+    }
+    build(resolution.digest, null);
+  };
+
+  const resumeWaiting = useCallback(async (): Promise<void> => {
+    if (waiting.current.length === 0) return;
+    pendingPicks.current += 1;
+    publishStatus("saving", null);
+    const run = picking.current.then(async () => {
+      try {
+        while (waiting.current.length > 0) {
+          const item = waiting.current[0];
+          if (item === undefined) break;
+          if (item.group.cancelled) {
+            waiting.current.shift();
+            continue;
+          }
+          const before = waiting.current.length;
+          await processEdit(item);
+          if (waiting.current[0] === item && waiting.current.length === before) break;
+        }
+      } finally {
+        pendingPicks.current -= 1;
+        settleIdleStatus();
+        flushFrameWaiters();
+      }
+    });
+    const guarded = run.catch((error: unknown) => {
+      console.error(error);
+    });
+    picking.current = guarded;
+    await guarded;
+  }, [flushFrameWaiters, processEdit, publishStatus, settleIdleStatus]);
+
   const enqueue = useCallback(
     (
       ops: readonly ArtboardOp[],
       fallback: readonly ArtboardOp[] | null = null,
       frameId?: string,
       name?: string,
-      options: {
-        readonly retain?: boolean;
-        readonly baseDigest?: string;
-        readonly baseHtml?: string | null;
-        readonly restores?: string;
-        readonly recorded?: boolean;
-      } = {},
+      options: EnqueueOptions = {},
     ) => {
       const target = frameFor(frameId);
       if (!interiorFrameWritable(target) || ops.length === 0)
@@ -963,114 +1225,47 @@ export function useInteriorWrites({
           outcome: Promise.resolve("dropped" as const),
           digest: Promise.resolve(null),
         };
+      const expectedDigest = sceneArtboardDigest(frameHtmlOf(target) ?? "");
       const fixed = options.baseDigest !== undefined;
       const recorded = options.recorded === true || options.retain === false;
       if (!fixed || !recorded) breakFrameSequence(channel, target.id);
       const epochAtQueue = lineageEpochOf(channel, target.id);
       const { group, settled, outcome, digest: confirmedDigest } = createPendingGroup(channel);
-      if (channel.failed === null && !channel.paused) publishStatus("saving", null);
+      if (channel.failed === null && waiting.current.length === 0 && !channel.paused) publishStatus("saving", null);
+      const item: WaitingEdit = {
+        frameId,
+        targetId: target.id,
+        ops,
+        fallback,
+        name,
+        options,
+        expectedDigest,
+        group,
+        fixed,
+        recorded,
+        epochAtQueue,
+      };
       pendingPicks.current += 1;
       picking.current = picking.current
         .then(async () => {
           try {
-            if (group.cancelled) return;
-            const opened = frameFor(frameId);
-            if (!interiorFrameWritable(opened) || opened.id !== target.id) {
-              group.building = false;
-              maybeResolveGroup(channel, group);
-              return;
-            }
-            const resolved = options.baseDigest === undefined ? await resolveDigest(opened.id) : options.baseDigest;
-            if (group.cancelled) return;
-            const digest =
-              options.baseDigest === undefined
-                ? interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved)
-                : options.baseDigest;
-            if (digest === null) {
-              unboundName.current = name ?? null;
-              publishStatus("error", "unconfirmed");
-              group.building = false;
-              maybeResolveGroup(channel, group);
-              return;
-            }
-            const known = channel.written.get(opened.id);
-            const baseDigest = options.baseDigest ?? known?.to ?? digest;
-            const from = known?.from ?? digest;
-            if (fixed && typeof options.baseHtml === "string" && sha256HexOfUtf8(options.baseHtml) === baseDigest)
-              keepExactHtml(channel, opened.id, baseDigest, options.baseHtml);
-            const chunks = interiorChunksOf(ops);
-            if (fixed && chunks.length !== 1) {
-              const opId = newOpId();
-              const slot: InteriorPendingSlot = {
-                groupId: group.id,
-                opId,
-                frameId: opened.id,
-                ops,
-                baseDigest,
-                state: "pending",
-              };
-              group.slots.add(slot);
-              channel.slots.set(opId, { group, slot });
-              finishSlot(channel, slot, droppedEventFor(channel, slot, "refused"));
-              group.building = false;
-              maybeResolveGroup(channel, group);
-              return;
-            }
-            if (chunks.length === 0) {
-              group.building = false;
-              maybeResolveGroup(channel, group);
-              return;
-            }
-            for (const chunk of chunks) {
-              const opId = newOpId();
-              channel.batches.push({
-                frameId: opened.id,
-                ops: chunk,
-                fallback,
-                opId,
-                baseSeq: session.current?.state.seq ?? 0,
-                baseDigest,
-                from,
-                ...(name === undefined ? {} : { name }),
-                ...(options.retain === false ? { retain: false } : {}),
-                ...(fixed
-                  ? {
-                      baseOverride: true,
-                      fixedBase: true,
-                      baseHtml: options.baseHtml ?? null,
-                      ...(options.restores === undefined ? {} : { restores: options.restores }),
-                      recorded,
-                      lineageEpoch: epochAtQueue,
-                    }
-                  : {}),
-              });
-              const slot: InteriorPendingSlot = {
-                groupId: group.id,
-                opId,
-                frameId: opened.id,
-                ops: chunk,
-                baseDigest,
-                state: "pending",
-              };
-              group.slots.add(slot);
-              channel.slots.set(opId, { group, slot });
-            }
-            group.building = false;
-            maybeResolveGroup(channel, group);
-            void drain();
+            await processEdit(item);
           } finally {
             pendingPicks.current -= 1;
+            settleIdleStatus();
             flushFrameWaiters();
           }
         })
         .catch((error: unknown) => {
           console.error(error);
+          const index = waiting.current.indexOf(item);
+          if (index >= 0) waiting.current.splice(index, 1);
           const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
           cancelPendingGroup(channel, transportNow, group);
         });
       return { settled, outcome, digest: confirmedDigest };
     },
-    [artifactId, channel, drain, flushFrameWaiters, frameFor, publishStatus, resolveDigest, session],
+    [artifactId, channel, drain, flushFrameWaiters, frameFor, processEdit, publishStatus, settleIdleStatus],
   );
 
   const sendUnconfirmed = useCallback(
@@ -1127,13 +1322,20 @@ export function useInteriorWrites({
       sceneReadonly: session.current?.state.status === "readonly",
     });
     if (!allowed) return;
+    if (channel.running) return;
+    if (waiting.current.length > 0) {
+      await resumeWaiting();
+      void drain();
+      return;
+    }
     const batch = channel.failed ?? channel.batches[0];
     if (batch === undefined) return;
+    if (channel.inFlight.has(batch.opId)) return;
     const current = baseOf(batch);
     channel.batches[0] = current;
     await sendUnconfirmed(current, true);
     void drain();
-  }, [baseOf, channel, drain, sendUnconfirmed, session]);
+  }, [baseOf, channel, drain, resumeWaiting, sendUnconfirmed, session]);
 
   const resolvePending = useCallback(async (): Promise<UncertainResolution> => {
     const batch = channel.failed ?? channel.batches[0];
@@ -1204,6 +1406,8 @@ export function useInteriorWrites({
     for (const batch of channel.batches) markDropped(channel, batch.opId, "reset");
     if (channel.failed !== null) markDropped(channel, channel.failed.opId, "reset");
     for (const group of Array.from(channel.groups.values())) cancelPendingGroup(channel, transportNow, group);
+    waiting.current = [];
+    reads.current.clear();
     channel.sources = new Map();
     channel.exact = new Map();
     channel.lineage = new Map();
@@ -1244,7 +1448,7 @@ export function useInteriorWrites({
     failedName: channel.failed === null ? unboundName.current : (channel.failed.name ?? null),
     written,
     suppressed,
-    holdsEdits: interiorChannelHoldsEdits(channel),
+    holdsEdits: interiorChannelHoldsEdits(channel) || waiting.current.length > 0,
     paused: channel.paused,
     enqueue,
     retry,
