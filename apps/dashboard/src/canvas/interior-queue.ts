@@ -186,75 +186,10 @@ const declarationPartsOf = (raw: string): { readonly name: string; readonly valu
     if (part[cursor] !== ":") return null;
     cursor += 1;
     while (cursor < part.length && /\s/.test(part[cursor] ?? "")) cursor += 1;
-    const value = normalizeCssValue(part.slice(cursor));
+    const value = part.slice(cursor).trim();
     declarations.push({ name, value });
   }
   return declarations;
-};
-
-const normalizeCssValue = (raw: string): string => {
-  let result = "";
-  let cursor = 0;
-  let pendingSpace = false;
-  const flushSpace = (next: string): void => {
-    if (!pendingSpace) return;
-    pendingSpace = false;
-    if (result === "" || next === "") return;
-    const previous = result[result.length - 1] ?? "";
-    if (/[-\w%#.)]/.test(previous) && !/[,:;/()]/.test(next)) result += " ";
-  };
-  while (cursor < raw.length) {
-    const character = raw[cursor] ?? "";
-    if (character === '"' || character === "'") {
-      flushSpace(character);
-      const quote = character;
-      result += character;
-      cursor += 1;
-      while (cursor < raw.length) {
-        const inside = raw[cursor] ?? "";
-        result += inside;
-        cursor += 1;
-        if (inside === "\\") {
-          if (cursor < raw.length) {
-            result += raw[cursor] ?? "";
-            cursor += 1;
-          }
-          continue;
-        }
-        if (inside === quote) break;
-      }
-      continue;
-    }
-    const url = /^url\s*\(/i.exec(raw.slice(cursor));
-    if (url !== null) {
-      flushSpace("u");
-      const start = cursor;
-      cursor += url[0].length;
-      let depth = 1;
-      let quote: string | null = null;
-      while (cursor < raw.length && depth > 0) {
-        const inside = raw[cursor] ?? "";
-        if (quote !== null) {
-          if (inside === "\\") cursor += 1;
-          else if (inside === quote) quote = null;
-        } else if (inside === '"' || inside === "'") quote = inside;
-        else if (inside === "(") depth += 1;
-        else if (inside === ")") depth -= 1;
-        cursor += 1;
-      }
-      result += raw.slice(start, cursor);
-      continue;
-    }
-    if (/\s/.test(character)) {
-      pendingSpace = true;
-      cursor += 1;
-      continue;
-    }
-    flushSpace(character);
-    result += character;
-    cursor += 1;
-  }
-  return result;
 };
 
 const stylesEquivalent = (left: string, right: string): boolean => {

@@ -2366,6 +2366,23 @@ test("style equivalence allows only whitespace changes in the same declaration l
   assert.equal(artboardHtmlsEquivalent(left, right, new Set()), false);
 });
 
+test("style equivalence keeps inner whitespace exactly across calc, comments, strings and url", () => {
+  const edited = new Set(["0"]);
+  const equivalent = (leftStyle: string, rightStyle: string): boolean =>
+    artboardHtmlsEquivalent(`<p style='${leftStyle}'>Hi</p>`, `<p style='${rightStyle}'>Hi</p>`, edited);
+  assert.equal(equivalent("width: calc(1px + 2px)", " width : calc(1px + 2px) ; "), true);
+  assert.equal(equivalent("width: calc(1px + 2px)", "width: calc(1px +2px)"), false);
+  assert.equal(equivalent("width: calc(1px + 2px)", "width: calc( 1px + 2px)"), false);
+  assert.equal(equivalent("color: red /* note */", " color : red /* note */ ; "), true);
+  assert.equal(equivalent("color: red /* note */", "color: red/* note */"), false);
+  assert.equal(equivalent("color: red /* note */", "color: red /*  note */"), false);
+  assert.equal(equivalent('content: "a  b"', ' content : "a  b" ; '), true);
+  assert.equal(equivalent('content: "a  b"', 'content: "a b"'), false);
+  assert.equal(equivalent('background-image: url("a  b.png")', ' background-image : url("a  b.png") ; '), true);
+  assert.equal(equivalent('background-image: url("a  b.png")', 'background-image: url("a b.png")'), false);
+  assert.equal(equivalent('background-image: url( "a b.png" )', 'background-image: url("a b.png")'), false);
+});
+
 test("lineage resolves in one direction and rejects a cycle", () => {
   const records = new Map([
     ["a", "b"],
