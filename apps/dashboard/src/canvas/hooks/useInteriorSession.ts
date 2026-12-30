@@ -1795,7 +1795,9 @@ export function useInteriorSession({
   const forgetInteriorElement = useCallback(
     (frameId: string, nodeId: string) => {
       const here = (target: InteriorEditTarget | null) => target?.frameId === frameId && target.nodeId === nodeId;
-      propertyEdits.discard();
+      const selection = interiorSelectionRef.current;
+      const selected = selection !== null && selection.frameId === frameId && selection.hit.id === nodeId;
+      if (selected) propertyEdits.discard();
       for (const entry of queuedPatchesRef.current)
         if (here(entry.target)) {
           entry.onPreview?.(false);
@@ -1828,8 +1830,7 @@ export function useInteriorSession({
         interiorTextRef.current = null;
         setInteriorText(null);
       }
-      const selection = interiorSelectionRef.current;
-      if (selection !== null && selection.frameId === frameId && selection.hit.id === nodeId) clearInteriorSelection();
+      if (selected) clearInteriorSelection();
     },
     [clearInteriorSelection, propertyEdits, refusalState, take],
   );

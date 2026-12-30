@@ -262,3 +262,31 @@ test("a failure that arrives after all held edits are discarded leaves no notice
   await Promise.resolve();
   assert.equal(canvas.session().interiorWriteRefusal, null);
 });
+
+test("forgetting another element keeps the open draft and flush saves it once", () => {
+  const canvas = open();
+  canvas.session().setInteriorSelection({
+    frameId: "orders",
+    pageId: "page-1",
+    hit: { id: "0/2", ancestors: [], tag: "button", box: { x: 0, y: 0, width: 10, height: 10 } },
+  });
+  canvas.session().propertyEdits.hold("interior", () => canvas.session().requestInteriorPatch(B, width("80px")));
+  canvas.session().forgetInteriorElement("orders", "0/1");
+  canvas.session().propertyEdits.flush();
+  assert.equal(canvas.patches.length, 1);
+  canvas.answer(0);
+  assert.deepEqual(canvas.sent, [{ nodeId: "0/2", frameId: "orders", value: "80px", name: B.name }]);
+});
+
+test("forgetting the selected element drops its open draft", () => {
+  const canvas = open();
+  canvas.session().setInteriorSelection({
+    frameId: "orders",
+    pageId: "page-1",
+    hit: { id: "0/1", ancestors: [], tag: "p", box: { x: 0, y: 0, width: 10, height: 10 } },
+  });
+  canvas.session().propertyEdits.hold("interior", () => canvas.session().requestInteriorPatch(A, width("240px")));
+  canvas.session().forgetInteriorElement("orders", "0/1");
+  canvas.session().propertyEdits.flush();
+  assert.deepEqual([canvas.patches, canvas.sent], [[], []]);
+});
