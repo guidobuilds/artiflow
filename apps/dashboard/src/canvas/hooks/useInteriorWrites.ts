@@ -1636,7 +1636,10 @@ export function useInteriorWrites({
   }, [channel, drain, retry]);
 
   const dropRemoved = useCallback(
-    (htmlOf: (frameId: string) => string | null): boolean => {
+    (
+      htmlOf: (frameId: string) => string | null,
+      onRemoved?: (frameId: string, nodeIds: readonly string[]) => void,
+    ): boolean => {
       const failed = channel.failed;
       if (failed === null) return false;
       const source = channel.sources.get(failed.baseDigest);
@@ -1647,6 +1650,14 @@ export function useInteriorWrites({
         removed: (nodeId) => now === null || (source !== undefined && elementFateIn(source, now, nodeId) === "removed"),
       });
       if (dropped.size === 0) return false;
+      if (onRemoved !== undefined) {
+        const nodeIds = new Set<string>();
+        for (const batch of [failed, ...channel.batches]) {
+          if (!dropped.has(batch.opId)) continue;
+          for (const op of batch.ops) if ("nodeId" in op) nodeIds.add(op.nodeId);
+        }
+        onRemoved(failed.frameId, [...nodeIds]);
+      }
       breakFrameSequence(channel, failed.frameId);
       const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
       for (const opId of dropped) {

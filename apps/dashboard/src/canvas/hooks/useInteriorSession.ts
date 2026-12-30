@@ -852,6 +852,7 @@ export function useInteriorSession({
         entry.onPreview?.(false);
       }
     }
+    for (const tracking of writeTrackingsRef.current) tracking.discarded = true;
     interiorPatchPendingRef.current = null;
     setInteriorPatchPending(null);
     refusalState(null);
@@ -1795,25 +1796,42 @@ export function useInteriorSession({
     (frameId: string, nodeId: string) => {
       const here = (target: InteriorEditTarget | null) => target?.frameId === frameId && target.nodeId === nodeId;
       propertyEdits.discard();
-      for (const entry of queuedPatchesRef.current) if (here(entry.target)) entry.onPreview?.(false);
+      for (const entry of queuedPatchesRef.current)
+        if (here(entry.target)) {
+          entry.onPreview?.(false);
+          if (entry.tracking !== undefined) entry.tracking.discarded = true;
+        }
       queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => !here(entry.target));
       for (const [requestId, entry] of pendingOpRef.current) {
         if (!here(entry.target)) continue;
         take(requestId);
         entry.onPreview?.(false);
+        if (entry.tracking !== undefined) entry.tracking.discarded = true;
         if (interiorPatchPendingRef.current !== requestId) continue;
         interiorPatchPendingRef.current = null;
         setInteriorPatchPending(null);
         sendQueuedRef.current();
       }
-      if (interiorTextRef.current !== null) {
+      for (const tracking of writeTrackingsRef.current) {
+        if (tracking.saved.frameId === frameId && tracking.saved.nodeId === nodeId) tracking.discarded = true;
+      }
+      const savedPrefix = `${frameId}\u0000${nodeId}\u0000`;
+      for (const key of savedRecordsRef.current.keys()) {
+        if (key.startsWith(savedPrefix)) savedRecordsRef.current.delete(key);
+      }
+      const currentRefusal = interiorWriteRefusalRef.current;
+      if (currentRefusal !== null && currentRefusal.frameId === frameId && currentRefusal.nodeId === nodeId)
+        refusalState(null);
+      setInteriorEditIssue((current) => (current !== null && here(current.target) ? null : current));
+      const editingText = interiorTextRef.current;
+      if (editingText !== null && editingText.frameId === frameId && editingText.hit.id === nodeId) {
         interiorTextRef.current = null;
         setInteriorText(null);
       }
-      setInteriorEditIssue(null);
-      clearInteriorSelection();
+      const selection = interiorSelectionRef.current;
+      if (selection !== null && selection.frameId === frameId && selection.hit.id === nodeId) clearInteriorSelection();
     },
-    [clearInteriorSelection, propertyEdits, take],
+    [clearInteriorSelection, propertyEdits, refusalState, take],
   );
   const previewWrite = useCallback(
     (input: { readonly frameId: string; readonly ops: readonly ArtboardOp[] }): Promise<boolean> => {

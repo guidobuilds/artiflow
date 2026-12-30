@@ -278,7 +278,7 @@ export function EditingCanvas({
   historyApiRef.current = { recordInteriorStep, canEditFrame };
 
   const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
-  const { interiorEditIssue, interiorSelection } = interior;
+  const { interiorEditIssue, interiorSelection, interiorWriteRefusal } = interior;
   const leaveTarget = useCallback(() => {
     if (sceneWrites) propertyEdits.flush();
     else propertyEdits.discard();
@@ -379,11 +379,8 @@ export function EditingCanvas({
   const selectionRef = useRef(interiorSelection);
   selectionRef.current = interiorSelection;
   const { hasWritten, sourceOf } = writes;
-  const selectionRemovedIn = useCallback(
-    (document: SceneDraft): boolean => {
-      const selection = selectionRef.current;
-      if (selection === null) return false;
-      const { frameId, hit } = selection;
+  const elementRemovedIn = useCallback(
+    (document: SceneDraft, frameId: string, nodeId: string): boolean => {
       const htmlIn = (from: Scene | undefined) => {
         const owner = from?.frames.find((entry) => entry.id === frameId);
         return owner === undefined ? null : frameHtmlOf(owner);
@@ -391,9 +388,16 @@ export function EditingCanvas({
       const now = htmlIn(document.scene);
       const before = sourceOf(frameId) ?? (hasWritten(frameId) ? null : htmlIn(session.current?.state.scene));
       if (now === null) return true;
-      return before !== null && elementFateIn(before, now, hit.id) === "removed";
+      return before !== null && elementFateIn(before, now, nodeId) === "removed";
     },
     [hasWritten, session, sourceOf],
+  );
+  const selectionRemovedIn = useCallback(
+    (document: SceneDraft): boolean => {
+      const selection = selectionRef.current;
+      return selection !== null && elementRemovedIn(document, selection.frameId, selection.hit.id);
+    },
+    [elementRemovedIn],
   );
   const markRemoved = useCallback(
     (document: SceneDraft): boolean => {
@@ -499,24 +503,52 @@ export function EditingCanvas({
   const clearRemovedSelection = useCallback(
     (document: SceneDraft) => {
       const selection = selectionRef.current;
-      if (selection === null || !markRemoved(document)) return;
-      forgetRemovedSelection(selection);
+      if (selection !== null && markRemoved(document)) forgetRemovedSelection(selection);
+      if (
+        interiorWriteRefusal !== null &&
+        elementRemovedIn(document, interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId)
+      )
+        forgetInteriorElement(interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId);
+      if (
+        interiorEditIssue !== null &&
+        elementRemovedIn(document, interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId)
+      )
+        forgetInteriorElement(interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId);
     },
-    [forgetRemovedSelection, markRemoved],
+    [
+      elementRemovedIn,
+      forgetInteriorElement,
+      forgetRemovedSelection,
+      interiorEditIssue,
+      interiorWriteRefusal,
+      markRemoved,
+    ],
   );
   const noteWriteLanded = useCallback(
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => {
-      const selection = selectionRef.current;
-      if (selection === null || selection.frameId !== input.frameId) return;
-      const removed =
+      const removed = (nodeId: string) =>
         input.after === null ||
-        (input.before !== null && elementFateIn(input.before, input.after, selection.hit.id) === "removed");
-      if (!removed) return;
-      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
-      forgetInteriorElement(selection.frameId, selection.hit.id);
-      setArtboardSelected(null);
+        (input.before !== null && elementFateIn(input.before, input.after, nodeId) === "removed");
+      const selection = selectionRef.current;
+      if (selection !== null && selection.frameId === input.frameId && removed(selection.hit.id)) {
+        removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
+        forgetInteriorElement(selection.frameId, selection.hit.id);
+        setArtboardSelected(null);
+      }
+      if (
+        interiorWriteRefusal !== null &&
+        interiorWriteRefusal.frameId === input.frameId &&
+        removed(interiorWriteRefusal.nodeId)
+      )
+        forgetInteriorElement(interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId);
+      if (
+        interiorEditIssue !== null &&
+        interiorEditIssue.target.frameId === input.frameId &&
+        removed(interiorEditIssue.target.nodeId)
+      )
+        forgetInteriorElement(interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId);
     },
-    [forgetInteriorElement, setArtboardSelected],
+    [forgetInteriorElement, interiorEditIssue, interiorWriteRefusal, setArtboardSelected],
   );
   writeFateRef.current = noteWriteLanded;
   const settledForServer = (): boolean => {
@@ -581,10 +613,15 @@ export function EditingCanvas({
       }
       if (outcome !== "absent") return;
       const selectionRemovedNow = selectionRemovedIn(document);
-      const dropped = writes.dropRemoved((frameId) => {
-        const owner = document.scene.frames.find((entry) => entry.id === frameId);
-        return owner === undefined ? null : frameHtmlOf(owner);
-      });
+      const dropped = writes.dropRemoved(
+        (frameId) => {
+          const owner = document.scene.frames.find((entry) => entry.id === frameId);
+          return owner === undefined ? null : frameHtmlOf(owner);
+        },
+        (frameId, nodeIds) => {
+          for (const nodeId of nodeIds) forgetInteriorElement(frameId, nodeId);
+        },
+      );
       if (!dropped && !selectionRemovedNow) return;
       removalDraft.current = document;
       clearRemovedSelection(document);

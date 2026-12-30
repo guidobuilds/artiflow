@@ -70,6 +70,7 @@ type Session = {
     readonly stage: "bridge" | "server";
     readonly attempted?: unknown;
   } | null;
+  readonly interiorSelection: { readonly frameId: string; readonly hit: { readonly id: string } } | null;
   readonly interiorEditNotice: unknown;
   readonly interiorSnapshot: unknown;
   readonly requestInteriorSnapshot: () => void;
@@ -79,6 +80,7 @@ type Session = {
     meta?: Record<string, unknown>,
   ) => void;
   readonly requestInteriorHit: (kind: "select", point: { x: number; y: number }) => string | null;
+  readonly forgetInteriorElement: (frameId: string, nodeId: string) => void;
   readonly onInteriorReply: (reply: unknown) => void;
   readonly beginTextEdit: (hit: unknown) => void;
   readonly stopInteriorText: () => void;
@@ -202,7 +204,11 @@ const bridgeChannelOf = (posts: BridgePost[]) =>
   }) as never;
 
 const mount = (
-  options: { readonly html?: string; readonly refusePut?: (body: Record<string, unknown>) => boolean } = {},
+  options: {
+    readonly html?: string;
+    readonly refusePut?: (body: Record<string, unknown>) => boolean;
+    readonly beforePut?: Promise<void>;
+  } = {},
 ) => {
   const stored = { html: options.html ?? HTML, seq: 0 };
   const puts: Record<string, unknown>[] = [];
@@ -215,6 +221,7 @@ const mount = (
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     puts.push(body);
     putsSeen += 1;
+    if (options.beforePut !== undefined) await options.beforePut;
     if (refuse(body)) return json({ error: "edit_rejected", reason: "invalid-edit" }, 409);
     const applied = editArtboardHtml({
       html: stored.html,
@@ -497,6 +504,49 @@ test("a refusal after selecting another element restores the old element and nev
   assert.equal(request.nodeId, PARAGRAPH, "the restore targets the refused element");
   assert.deepEqual(request.ops, [{ kind: "inline-style", name: "opacity", value: null }]);
   assert.equal(run.puts.length, 1, "nothing is written to the new selection");
+});
+
+test("removing the element clears its refused notice and keeps another element selected", async () => {
+  const run = mount({ refusePut: () => true });
+  run.read();
+  const edit = opacityEdit();
+  const post = run.patch(edit.ops, edit.meta);
+  run.ack(post, "2".repeat(16));
+  await settle();
+  assert.equal(run.view().interior.interiorWriteRefusal?.stage, "server");
+  const hitId = run.view().interior.requestInteriorHit("select", { x: 5, y: 30 });
+  assert.ok(hitId !== null);
+  run.view().interior.onInteriorReply({
+    kind: "hit",
+    requestId: hitId,
+    hit: {
+      id: OTHER,
+      tag: "div",
+      box: { x: 0, y: 24, width: 100, height: 20 },
+      ancestors: ["0/0/0"],
+    },
+  });
+  run.view().interior.forgetInteriorElement(BOARD, PARAGRAPH);
+  assert.equal(run.view().interior.interiorWriteRefusal, null);
+  assert.equal(run.view().interior.interiorSelection?.hit.id, OTHER);
+});
+
+test("a declined save that arrives after its element was removed leaves no notice", async () => {
+  let release = () => {};
+  const beforePut = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const run = mount({ refusePut: () => true, beforePut });
+  run.read();
+  const edit = opacityEdit();
+  const post = run.patch(edit.ops, edit.meta);
+  run.ack(post, "2".repeat(16));
+  for (let tries = 0; tries < 100 && run.puts.length === 0; tries += 1) await settle(5);
+  assert.equal(run.puts.length, 1, "the write is in flight");
+  run.view().interior.forgetInteriorElement(BOARD, PARAGRAPH);
+  release();
+  await settle(80);
+  assert.equal(run.view().interior.interiorWriteRefusal, null);
 });
 
 test("a property edit is one undo step that restores the previous inline declarations through the queue", async () => {

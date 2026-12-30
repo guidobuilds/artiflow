@@ -2405,69 +2405,6 @@ test.describe("canvas editor", () => {
     await expect.poll(async () => ((await artboardHtmlOf(page, id, "orders")).match(/<h1/g) ?? []).length).toBe(2);
   });
 
-  test("a lost answer that lands keeps an earlier real loss conflict until reload", async ({ page }) => {
-    test.slow();
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const id = await newCanvas(page, "Properties kept conflict", propertiesScene());
-    await page.goto(`/canvas/${id}`);
-    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
-    await pickElement(page, "checkout", "Checkout", 90, "p");
-    await propertiesToggle(page).click();
-    const panel = propertiesOf(page);
-    const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let intercepted = false;
-    await page.route(`**/api/artifacts/${id}/frames/checkout/html**`, async (route) => {
-      if (route.request().method() !== "PUT" || intercepted) return route.continue();
-      intercepted = true;
-      await hold;
-      await route.abort("failed");
-    });
-    await opacity.fill("50");
-    await opacity.press("Enter");
-    await expect.poll(() => intercepted).toBe(true);
-    const current = await sceneOf(page, id);
-    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
-      headers: { origin: ORIGIN },
-      data: {
-        scene: {
-          ...current.scene,
-          frames: current.scene.frames.map((entry) =>
-            entry.id === "checkout" ? { ...entry, html: String(entry.html).replace(/<p.*<\/p>/, "") } : entry,
-          ),
-        },
-        expectedSeq: current.seq,
-        requestId: randomUUID(),
-      },
-    });
-    expect(saved.ok()).toBe(true);
-    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
-    release();
-    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
-    await closeConflict(page);
-    const cut = await cutOrdersAnswer(page, id);
-    await pickElement(page, "orders", "Orders", 45, "h1");
-    await expect(panel).toContainText("Orders title");
-    const landed = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return response.request().method() === "GET" && url.pathname === `/api/artifacts/${id}/frames/orders/pick`;
-    });
-    await page.getByRole("button", { name: "Element actions for h1", exact: true }).click();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect.poll(() => cut.puts()).toBe(1);
-    await landed;
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders", { timeout: 20_000 });
-    await expect(panel).toContainText("Artboard · Orders");
-    await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
-    await expect(page.getByRole("button", { name: "Someone changed the same part", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Someone changed the same part", exact: true }).click();
-    await expect(conflictTitle(page)).toContainText("Someone changed the same part");
-    expect(cut.puts()).toBe(1);
-  });
-
   test("a real removal by somebody else still shows the conflict after an aborted opacity edit", async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -2516,6 +2453,56 @@ test.describe("canvas editor", () => {
       timeout: 15_000,
     });
     await expect(panel).toContainText("Nothing selected", { timeout: 15_000 });
+  });
+
+  test("a removed element's refused field notice goes away after closing the conflict and selecting another element", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, "Properties removed notice", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let intercepted = false;
+    await page.route(`**/api/artifacts/${id}/frames/checkout/html**`, async (route) => {
+      if (route.request().method() !== "PUT" || intercepted) return route.continue();
+      intercepted = true;
+      await hold;
+      await route.abort("failed");
+    });
+    await opacity.fill("50");
+    await opacity.press("Enter");
+    await expect.poll(() => intercepted).toBe(true);
+    const current = await sceneOf(page, id);
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) =>
+            entry.id === "checkout" ? { ...entry, html: String(entry.html).replace(/<p.*<\/p>/, "") } : entry,
+          ),
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).not.toContain("Checkout text");
+    release();
+    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+    await closeConflict(page);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
+    await expect(panel).not.toContainText("was not saved");
   });
 
   test("a lost answer with aborted state reads keeps Try again and settles saved once the reads work", async ({
