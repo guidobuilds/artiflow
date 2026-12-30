@@ -2393,7 +2393,7 @@ test.describe("canvas editor", () => {
     await deleteElement(page, "orders", "Orders", 45, "h1");
     await expect.poll(() => cut.puts()).toBe(1);
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders", { timeout: 20_000 });
-    await expect(panel).toContainText("Artboard · Orders");
+    await expect(panel).toContainText("Artboard · Page 1");
     await expect(panel).not.toContainText("Orders title");
     await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
     await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
@@ -2419,8 +2419,10 @@ test.describe("canvas editor", () => {
     await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
     const cut = await cutOrdersAnswer(page, id);
     await pickElement(page, "orders", "Orders", 45, "h1");
-    await page.getByRole("button", { name: "Element actions for h1", exact: true }).click();
-    await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await page
+      .getByRole("toolbar", { name: INTERIOR_NAMES["h1"] })
+      .getByRole("button", { name: "Duplicate", exact: true })
+      .click();
     await expect.poll(() => cut.puts()).toBe(1);
     await expect.poll(async () => ((await artboardHtmlOf(page, id, "orders")).match(/<h1/g) ?? []).length).toBe(2);
     const preview = page.frameLocator("iframe[title='Artboard Orders']");
