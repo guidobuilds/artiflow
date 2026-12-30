@@ -298,6 +298,12 @@ const frameHtmlOf = async (page: Page, artifactId: string, frameId: string): Pro
   return typeof frame?.html === "string" ? frame.html : "";
 };
 
+const framePageOf = async (page: Page, artifactId: string, frameId: string): Promise<string> => {
+  const { scene } = await sceneOf(page, artifactId);
+  const frame = scene.frames.find((entry) => entry.id === frameId) as { page?: unknown } | undefined;
+  return typeof frame?.page === "string" ? frame.page : "";
+};
+
 const LONG_LAYER_NAME = "A very long heading name that should wrap instead of being cut on touch";
 
 const LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"><title>Orders</title></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui"><section style="display:flex;flex-direction:column;gap:8px;width:460px;padding:16px;box-sizing:border-box"><h2 style="margin:0">Recent purchases this week</h2><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Juniper desk lamp</p><button style="width:96px;height:32px">View order</button></article><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Oak side table</p><button style="width:96px;height:32px">View order</button></article><div style="display:flex;flex-direction:row;gap:12px;align-items:center"><div><button aria-label="Close" style="width:32px;height:32px"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2 L14 14" stroke="currentColor"></path></svg></button></div><img alt="Walnut tray" width="80" height="60" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div><p hidden>Hidden note for reviewers</p><input type="password" placeholder="Password" value="fictional-secret"><p style="margin:0">A very long heading name that should wrap instead of being cut on touch</p></section><script>const token = "fictional-token";</script></body></html>`;
@@ -3254,7 +3260,10 @@ test.describe("canvas editor", () => {
     await expect(size).toContainText("640");
     await expect(size).toContainText("420");
     await expect(size).toContainText("Read only");
-    await expect(panel.getByRole("combobox", { name: "Page" })).toBeEnabled();
+    const pagePicker = panel.getByRole("combobox", { name: "Page" });
+    await expect(pagePicker).toBeVisible();
+    await expect(pagePicker).toHaveText("Page 1");
+    await expect(pagePicker).toBeDisabled();
     await expect(panel.getByRole("switch", { name: "Lock artboard" })).not.toBeChecked();
 
     await page.locator("[data-node-id='card']").click();
@@ -3281,6 +3290,36 @@ test.describe("canvas editor", () => {
     await expect(radius).toHaveValue("8");
     await expect.poll(async () => (await frameNodeOf(page, id, "native", "card"))?.radius).toBe(8);
     await expect(page.locator("[data-node-id='card']")).toHaveCSS("border-radius", "8px");
+  });
+
+  test("a native frame with two pages moves to the second page and undo brings it back", async ({ page }) => {
+    const scene = emptyScene();
+    scene.pages.push({ id: "page-2", name: "Second page" });
+    scene.frames.push(nativeFrameOf(scene, 0));
+    const id = await newCanvas(page, "Properties page move", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator(".canvas-frame[data-frame-id='native']")).toBeVisible();
+    await selectNativeFrame(page, "native");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
+    const picker = panel.getByRole("combobox", { name: "Page" });
+    await expect(picker).toBeEnabled();
+    await expect(picker).toHaveText("Page 1");
+    await picker.click();
+    await page
+      .getByRole("listbox", { name: "Page" })
+      .getByRole("option", { name: /Second page/ })
+      .click();
+    await expect.poll(async () => await framePageOf(page, id, "native")).toBe("page-2");
+    await expect(panel).toContainText("Nothing selected");
+
+    const undo = buttonByName(page, "Undo");
+    await expect(undo).toBeEnabled({ timeout: 5_000 });
+    await undo.click();
+    await expect.poll(async () => await framePageOf(page, id, "native")).toBe("page-1");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
+    await expect(picker).toHaveText("Page 1");
   });
 
   test("a locked HTML and native artboard show values, unlock to edit and lock again", async ({ page }) => {
