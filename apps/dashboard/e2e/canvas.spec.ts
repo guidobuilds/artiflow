@@ -572,7 +572,7 @@ test.describe("canvas editor", () => {
       await selectFrame(page, "Orders");
       const spot = await elementSpot(page, "orders", 60, 45);
       await page.mouse.click(spot.x, spot.y);
-      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["h1"] })).toBeVisible();
       if ((await propertiesOf(page).count()) === 0) await propertiesToggle(page).click();
       const panel = propertiesOf(page);
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
@@ -3715,7 +3715,7 @@ test.describe("canvas editor", () => {
         timeout: 20_000,
       });
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title", { timeout: 10_000 });
-      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["h1"] })).toBeVisible();
       await page.waitForTimeout(350);
       expect(puts() - before).toBe(0);
     } finally {
@@ -3816,7 +3816,7 @@ test.describe("canvas editor", () => {
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders");
       await selectFrame(page, "Checkout");
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout", { timeout: 10_000 });
-      await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["p"] })).toHaveCount(0);
       await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue);
       await page.waitForTimeout(350);
       expect(puts() - before).toBe(0);
@@ -3946,7 +3946,7 @@ test.describe("canvas editor", () => {
       });
       await expect(content).toHaveValue(expected.bValue);
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText(expected.heading);
-      await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toBeVisible();
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["p"] })).toBeVisible();
       await expect(statusButton).not.toHaveAttribute("aria-label", "You’re offline");
       await page.waitForTimeout(350);
       expect(puts() - before).toBe(0);
@@ -4008,8 +4008,8 @@ test.describe("canvas editor", () => {
     });
     await expect(content).toHaveValue(expected.bValue);
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText(expected.heading);
-    await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Element actions for div", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["p"] })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["div"] })).toHaveCount(0);
     await page.waitForTimeout(350);
     expect(puts() - before).toBe(0);
     await content.fill("Changed by A");
@@ -4071,8 +4071,8 @@ test.describe("canvas editor", () => {
       { timeout: 20_000 },
     );
     await expect(panel).toContainText("Nothing selected", { timeout: 20_000 });
-    await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Element actions for button", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["p"] })).toHaveCount(0);
+    await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["button"] })).toHaveCount(0);
     await page.waitForTimeout(350);
     expect(puts() - before).toBe(0);
   });
@@ -4128,8 +4128,8 @@ test.describe("canvas editor", () => {
         timeout: 20_000,
       });
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title");
-      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["h1"] })).toBeVisible();
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["p"] })).toHaveCount(0);
       await expect(content).toHaveValue("Checkout title");
       await expect(statusButton).not.toHaveAttribute("aria-label", "You’re offline");
       await page.waitForTimeout(350);
@@ -6741,7 +6741,7 @@ test.describe("Properties sheet boundary on touch", () => {
       await page.getByRole("button", { name: "Select Orders", exact: true }).tap();
       const spot = await elementSpot(page, "orders", 60, 45);
       await page.touchscreen.tap(spot.x, spot.y);
-      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      await expect(page.getByRole("toolbar", { name: INTERIOR_NAMES["h1"] })).toBeVisible();
       if ((await propertiesOf(page).count()) === 0) await propertiesToggle(page).tap();
       const panel = propertiesOf(page);
       await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
