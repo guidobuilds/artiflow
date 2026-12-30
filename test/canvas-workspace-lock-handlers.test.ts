@@ -953,7 +953,7 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 
 test("the stage, renderers, design system and notice wire the lock reason", () => {
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
-  assert.match(stage, /ARTBOARD_LOCKED_REASON/);
+  assert.match(stage, /frameIsLocked\(entry\)/);
   const elementBar = source("../apps/dashboard/src/canvas/stage/ElementBar.tsx");
   assert.match(elementBar, /writeReason/);
   const renderers = source("../apps/dashboard/src/canvas/stage/useNodeRenderers.tsx");
@@ -962,6 +962,12 @@ test("the stage, renderers, design system and notice wire the lock reason", () =
   assert.match(system, /ARTBOARD_LOCKED_REASON/);
   const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
   assert.match(workspace, /StagePill/);
+  assert.match(
+    workspace,
+    /writeReason=\{writeReason \?\? \(inspectorLocked \? ARTBOARD_LOCKED_REASON : null\)\}/,
+    "the selection bar says why a locked artboard blocks its actions",
+  );
+  assert.match(workspace, /arrange=\{nodesEditControlOf\(arrangeControl, scene, inspectorNodeIds\)\}/);
   const editing = source("../apps/dashboard/src/canvas/canvas-editing.tsx");
   assert.match(editing, /ARTBOARD_LOCKED_REASON/);
 });

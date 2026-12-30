@@ -199,7 +199,7 @@ test("an element lists edit text, insert, duplicate, select parent, delete and p
   assert.deepEqual(bar, {
     kind: "element",
     key: elementTarget().key,
-    name: "<button>",
+    name: "Button",
     count: null,
     actions: [
       { id: "edit-text", control: ENABLED, group: 0 },

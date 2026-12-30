@@ -1599,7 +1599,7 @@ test("the rendered editor components narrow editing controls by access", () => {
   assert.equal(withShim(createElement(ElementBar, { ...elementBarBase, controls: view })), "");
   assert.match(
     withShim(createElement(ElementBar, { ...elementBarBase, controls: edit })),
-    /aria-label="Actions for &lt;div&gt;"/,
+    /aria-label="Actions for Container"/,
   );
   const box = { x: 0, y: 0, width: 100, height: 60 };
   const hit = { id: "node-1", tag: "div", role: "box", box, styles: {}, inline: "", children: [] };

@@ -111,7 +111,7 @@ test("the stage mounts the selection bar and text toolbar before the scaled surf
     false,
     "the element bar is no longer inside the scaled surface",
   );
-  assert.match(source, /showHandles=\{interiorSelectedBox !== null && !textEditingHere\}/);
+  assert.match(source, /showHandles=\{overlaySelectedBox !== null && !textEditingHere && !selectionLocked\}/);
 });
 
 test("the text toolbar keeps style, bold and done fixed and moves the rest through More", () => {

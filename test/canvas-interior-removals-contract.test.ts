@@ -354,6 +354,7 @@ test("delete B, colour previously unstyled C, undo colour, undo delete, redo del
     retain: false,
     recorded: true,
     baseDigest: digest(afterUndoColour),
+    restores: digest(HTML),
   });
   assert.equal(await step.redo(), true);
   assert.equal(world.html, afterUndoColour);
@@ -361,6 +362,7 @@ test("delete B, colour previously unstyled C, undo colour, undo delete, redo del
     retain: false,
     recorded: true,
     baseDigest: digest(restoredExpected),
+    restores: digest(afterUndoColour),
   });
 });
 

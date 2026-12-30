@@ -264,7 +264,12 @@ test("R11 readers select an HTML element by press and see only its outline", () 
   const stage = read("stage/CanvasStage.tsx");
   assert.match(stage, /const readOnlyOverlay = edits === undefined;/);
   assert.match(stage, /interiorOverlayOf\(\{/);
-  assert.match(stage, /overlaySelectedBox === null \|\| textEditingHere \|\| !controls\.elementBar \? null :/);
+  assert.doesNotMatch(stage, /<ElementBar\b/, "the stage overlay draws no element bar");
+  assert.match(
+    read("canvas-workspace.tsx"),
+    /<CanvasSelectionBar[\s\S]*?canEdit=\{controls\.elementBar\}/,
+    "a reader's element selection gets no editing bar",
+  );
   assert.match(
     stage,
     /showHandles=\{overlaySelectedBox !== null && !textEditingHere && !selectionLocked\}/,
@@ -326,9 +331,11 @@ test("R13 workspace access is required and the element bar follows its own contr
   const workspace = read("canvas-workspace.tsx");
   assert.match(workspace, /readonly access: CanvasAccess;/);
   assert.doesNotMatch(workspace, /access = "edit"/, "a forgotten prop never grants editing");
-  const stage = read("stage/CanvasStage.tsx");
-  assert.match(stage, /!controls\.elementBar \? null :/);
-  assert.doesNotMatch(stage, /\|\| !controls\.dragResize \? null :/);
+  assert.match(workspace, /<CanvasSelectionBar[\s\S]*?canEdit=\{controls\.elementBar\}/);
+  assert.match(
+    read("selection-actions.ts"),
+    /if \(target\.kind === "element"\) return input\.canEdit \? elementBarOf\(input, target\) : null;/,
+  );
 });
 
 test("R12 element read comes from the interior session and artboard commands are built once", () => {

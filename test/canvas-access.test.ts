@@ -159,7 +159,12 @@ test("the stage hands the control table to the element bar and the overlay and t
   assert.match(selectionBar, /useDismissLayer\(focusInside, handlers\.onFocusStage, DISMISS_LEVEL\.selectionBar\)/);
   const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
   assert.match(workspace, /useArtboardCommands\(\{/, "the workspace creates one artboard command object");
-  assert.match(workspace, /artboardCommands=\{artboardCommands\}/, "the panel and the bar share it");
+  assert.match(workspace, /commands=\{commands\}/, "the panel uses it");
+  assert.match(
+    workspace,
+    /artboardCommands=\{propertiesTarget\.kind === "artboard" \? commands : null\}/,
+    "the bar shares the panel's commands and only for an artboard",
+  );
 });
 
 test("every component that gates on the table imports its type", () => {

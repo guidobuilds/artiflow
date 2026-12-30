@@ -175,8 +175,8 @@ Preconditions:
   `Copy link to this artboard`, `Download PNG`, `Properties` and `More` when actions do not fit. Choose
   `Copy link to this artboard`: a status line reads `Link copied`. Choose `Properties` inside that
   toolbar: the `Properties` region opens with the bar button pressed; choose it again and the region
-  closes without moving the canvas. Select the seeded note: `Actions for Text` shows `Bring to front`,
-  `Send to back`, `Delete` and `Properties`. Select an element inside a screen: `Actions for <h1>`
+  closes without moving the canvas. Select the seeded note: the toolbar `Actions for Note` followed by its text shows `Bring to front`,
+  `Send to back`, `Delete` and `Properties`. Select a heading inside a screen: `Actions for Heading “Board one”`
   shows `Edit text`, `Insert`, `Duplicate`, `Select parent` when it has a parent, `Delete` and
   `Properties`. With the stage focused, press `Enter` to open the `Text editing` toolbar: `Text style`,
   `Bold`, `Italic`, `Underline`, `Text colour`, `Add link` or `Edit link`, `Alignment`, `Lists` and
