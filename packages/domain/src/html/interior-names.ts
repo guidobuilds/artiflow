@@ -300,6 +300,7 @@ const typeOf = (node: InteriorNode): InteriorLayerType => {
 const isContainerNamingType = (type: InteriorLayerType): boolean => type !== "artboard" && !OWN_TEXT_TYPES.has(type);
 
 const isWrapperNode = (node: InteriorNode, displayedChildCount: number): boolean => {
+  if (node.naming?.hidden === true || node.naming?.assistive === true) return false;
   if (displayedChildCount !== 1) return false;
   if (hasOwnVisibleText(node)) return false;
   if (normalize(node.naming?.name) !== "") return false;

@@ -475,7 +475,9 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  box-sizing: border-box;
   min-width: 0;
+  padding-left: var(--canvas-interior-indent, 4px);
   min-height: 26px;
   border: 1px solid transparent;
   border-radius: 7px;
@@ -542,10 +544,15 @@
   transform: rotate(-90deg);
 }
 .canvas-interior-chev {
+  width: 14px;
+  height: 14px;
+  flex: none;
   transition: transform 120ms ease;
 }
 .canvas-interior-glyph,
 .canvas-interior-link {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: 14px;
   height: 14px;
@@ -557,6 +564,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  margin-left: 3px;
 }
 .canvas-interior-type {
   color: var(--fg-muted);
@@ -596,27 +604,53 @@
 @container (width < 681px) {
   .canvas-interior-row {
     min-height: 44px;
+    padding-left: calc(var(--canvas-interior-indent, 4px) - 4px);
   }
   .canvas-interior-toggle {
     width: 44px;
     height: 44px;
+    margin-right: -14px;
+  }
+  .canvas-interior-item-selected .canvas-interior-label {
+    display: block;
+  }
+  .canvas-interior-item-selected .canvas-interior-type,
+  .canvas-interior-item-selected .canvas-interior-named,
+  .canvas-interior-item-selected .canvas-interior-name,
+  .canvas-interior-item-selected .canvas-interior-quote,
+  .canvas-interior-item-selected .canvas-interior-number {
+    display: inline;
+    white-space: normal;
   }
   .canvas-interior-item-selected .canvas-interior-name {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
-    overflow-wrap: anywhere;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
 }
 @media (hover: none), (pointer: coarse) {
   .canvas-interior-tooltip {
     display: none;
   }
+  .canvas-interior-item-selected .canvas-interior-label {
+    display: block;
+  }
+  .canvas-interior-item-selected .canvas-interior-type,
+  .canvas-interior-item-selected .canvas-interior-named,
+  .canvas-interior-item-selected .canvas-interior-name,
+  .canvas-interior-item-selected .canvas-interior-quote,
+  .canvas-interior-item-selected .canvas-interior-number {
+    display: inline;
+    white-space: normal;
+  }
   .canvas-interior-item-selected .canvas-interior-name {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
-    overflow-wrap: anywhere;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
 }
 @media (prefers-reduced-motion: reduce) {

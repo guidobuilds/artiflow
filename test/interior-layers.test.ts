@@ -243,6 +243,7 @@ test("row anatomy shows muted type, quoted bdi name, number, glyph and no tag", 
   const { element } = markup(viewOf());
   const button = rowOf(element, "0/0/1");
   const text = textOf(button);
+  assert.equal(text, "Button “Save” 1");
   assert.match(text, /Button/);
   assert.match(text, /“Save”/);
   assert.match(text, /1/);
@@ -280,7 +281,7 @@ test("indentation is 12px per level for five levels and 4px after that", () => {
   assert.equal(interiorTreeIndentOf(7), 72);
   const { element } = markup(viewOf());
   const buttonRow = collect(rowOf(element, "0/0/1"), (entry) => entry.props["className"] === "canvas-interior-row")[0];
-  assert.deepEqual(buttonRow?.props.style, { paddingLeft: 28 });
+  assert.deepEqual(buttonRow?.props.style, { "--canvas-interior-indent": "28px" });
 });
 
 test("hidden rows read Hidden as text, not only through color", () => {
@@ -324,7 +325,7 @@ test("chevron is a span mouse target, hidden from assistive technology and toggl
   assert.deepEqual(selected, ["0/1"]);
 });
 
-test("every row has a shared tooltip with the complete name or type word and the tag as an h3", () => {
+test("every row has a shared tooltip with the complete name or type word and the tag in a div between angle brackets", () => {
   const view = viewOf();
   const { element } = markup(view);
   const tooltips = collect(element, (entry) => entry.props["disableHoverableContent"] === true);
@@ -345,7 +346,7 @@ test("every row has a shared tooltip with the complete name or type word and the
   assert.equal(
     contents.some((content) => {
       const [name, tag, kind] = lines(content);
-      return name === "Save" && tag === "button" && kind === "h3";
+      return name === "Save" && tag === "<button>" && kind === "div";
     }),
     true,
   );
@@ -356,7 +357,7 @@ test("every row has a shared tooltip with the complete name or type word and the
   assert.equal(
     contents.some((content) => {
       const [name, tag, kind] = lines(content);
-      return name === "Walnut tray" && tag === "img" && kind === "h3";
+      return name === "Walnut tray" && tag === "<img>" && kind === "div";
     }),
     true,
   );
@@ -365,13 +366,46 @@ test("every row has a shared tooltip with the complete name or type word and the
   assert.equal(isElement(tagLine) && tagLine.props["className"], "canvas-interior-tooltip-tag");
   const artboard = contents.find((content) => lines(content)[0] === "Orders");
   assert.notEqual(artboard, undefined);
-  assert.deepEqual(lines(artboard as Element).slice(0, 3), ["Orders", "body", "h3"]);
+  assert.deepEqual(lines(artboard as Element).slice(0, 3), ["Orders", "<body>", "div"]);
+  assert.equal(collect(element, (entry) => entry.type === "h3").length, 0);
   assert.equal(
-    contents.some((content) => lines(content)[1] === "h3"),
+    contents.some((content) => lines(content)[1] === "h3" || lines(content)[1] === "<h3>"),
     false,
   );
+  assert.equal(collect(element, (entry) => entry.type === "button").length, 0);
+  assert.equal(collect(element, (entry) => entry.type === "img").length, 0);
   const buttonText = textOf(rowOf(element, "0/0/1"));
   assert.equal(buttonText.includes("button"), false);
+});
+
+test("the tooltip tag is an angle-bracketed div for an h3 and an article, never a created element", () => {
+  const tagged: InteriorSnapshot = {
+    ...snapshot,
+    root: node([], {
+      tag: "body",
+      children: [
+        node([0], { tag: "h3", role: "text", naming: { text: "Heading", hasText: true } }),
+        node([1], {
+          tag: "article",
+          role: "column",
+          styles: { "background-color": "#ffffff" },
+          children: [node([1, 0], { tag: "p", role: "text", naming: { text: "Body", hasText: true } })],
+        }),
+      ],
+    }),
+  };
+  const view = interiorTreeViewOf({ snapshot: tagged, expanded: [INTERIOR_TREE_ROOT, "0/1"] });
+  const { element } = markup(view, {}, { artboardName: "Orders" });
+  const contents = collect(element, (entry) => entry.props["className"] === "canvas-interior-tooltip");
+  const tagOfContent = (name: string): string | undefined => {
+    const content = contents.find((entry) => childrenOf(entry)[0] === name);
+    if (content === undefined) return undefined;
+    const tag = childrenOf(content)[1];
+    return isElement(tag) ? `${String(tag.type)}:${textOf(tag)}` : undefined;
+  };
+  assert.equal(tagOfContent("Heading"), "div:<h3>");
+  assert.equal(tagOfContent("Body"), "div:<article>");
+  assert.equal(collect(element, (entry) => entry.type === "h3" || entry.type === "article").length, 0);
 });
 
 test("a row without a name shows its type word and the tag in the tooltip", () => {
@@ -395,8 +429,8 @@ test("a row without a name shows its type word and the tag in the tooltip", () =
   const row = contents.find((content) => childrenOf(content)[0] === "Row");
   assert.notEqual(row, undefined);
   const tag = childrenOf(row as Element)[1];
-  assert.equal(isElement(tag) && tag.type, "h3");
-  assert.equal(isElement(tag) && textOf(tag), "div");
+  assert.equal(isElement(tag) && tag.type, "div");
+  assert.equal(isElement(tag) && textOf(tag), "<div>");
 });
 
 test("the footer and Show more use the tree count", () => {
@@ -884,6 +918,37 @@ test("the css uses the 681px container layout, coarse wrapping, reduced motion a
     /@media \(hover: none\), \(pointer: coarse\) \{[^}]*\.canvas-interior-tooltip \{[^}]*display: none;/s,
   );
   assert.doesNotMatch(css, /canvas-interior-item-selected \.canvas-interior-row \{[^}]*align-items: flex-start/s);
+});
+
+test("the css keeps the chevron 14px, rows 26px inside the border, a 5px icon gap and narrow indentation", () => {
+  const css = dashboardCss();
+  assert.match(css, /\.canvas-interior-row \{[^}]*box-sizing: border-box;[^}]*min-height: 26px;/s);
+  assert.match(css, /\.canvas-interior-row \{[^}]*gap: 2px;/s);
+  assert.match(css, /\.canvas-interior-row \{[^}]*padding-left: var\(--canvas-interior-indent, 4px\);/s);
+  assert.match(css, /\.canvas-interior-label \{[^}]*margin-left: 3px;/s);
+  assert.match(css, /\.canvas-interior-chev \{[^}]*width: 14px;[^}]*height: 14px;/s);
+  assert.match(
+    css,
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;[^}]*padding-left: calc\(var\(--canvas-interior-indent, 4px\) - 4px\);/,
+  );
+  assert.match(
+    css,
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;[^}]*margin-right: -14px;/,
+  );
+});
+
+test("selected labels flow inline in narrow and coarse layouts and break words only when needed", () => {
+  const css = dashboardCss();
+  const inline = [
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
+    /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
+    /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
+    /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
+  ];
+  for (const pattern of inline) assert.match(css, pattern);
+  assert.doesNotMatch(css, /canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow-wrap: anywhere/s);
 });
 
 test("the tree is keyed by the artboard content so a local snapshot survives and a newer draft resets it", () => {

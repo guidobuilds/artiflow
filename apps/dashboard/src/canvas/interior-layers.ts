@@ -244,6 +244,18 @@ const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps, tabS
   const icon = row.artboard
     ? createElement(Icon, { name: "artboard", className: "canvas-interior-glyph" })
     : glyph("role", INTERIOR_ROLE_GLYPH[row.role], "canvas-interior-glyph");
+  const named =
+    row.name === null
+      ? null
+      : createElement(
+          "span",
+          { className: "canvas-interior-named" },
+          createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "“"),
+          createElement("bdi", { className: "canvas-interior-name" }, row.name),
+          createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "”"),
+        );
+  const number =
+    row.number === null ? null : createElement("span", { className: "canvas-interior-number" }, String(row.number));
   const label = row.artboard
     ? createElement(
         "span",
@@ -254,20 +266,17 @@ const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps, tabS
         "span",
         { className: "canvas-interior-label" },
         createElement("span", { className: "canvas-interior-type" }, row.word),
-        row.name === null
-          ? null
-          : createElement(
-              "span",
-              { className: "canvas-interior-named" },
-              createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "“"),
-              createElement("bdi", { className: "canvas-interior-name" }, row.name),
-              createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "”"),
-            ),
-        row.number === null ? null : createElement("span", { className: "canvas-interior-number" }, String(row.number)),
+        named === null ? null : " ",
+        named,
+        number === null ? null : " ",
+        number,
       );
   const content = createElement(
     "div",
-    { className: "canvas-interior-row", style: { paddingLeft: interiorTreeIndentOf(row.depth) } },
+    {
+      className: "canvas-interior-row",
+      style: { "--canvas-interior-indent": `${interiorTreeIndentOf(row.depth)}px` },
+    },
     chevron,
     icon,
     label,
@@ -314,7 +323,7 @@ const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps, tabS
       TooltipContent,
       { side: "right", className: "canvas-interior-tooltip" },
       row.name ?? row.word,
-      createElement("h3", { className: "canvas-interior-tooltip-tag" }, row.tag),
+      createElement("div", { className: "canvas-interior-tooltip-tag" }, `<${row.tag}>`),
     ),
   );
 };

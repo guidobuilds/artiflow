@@ -564,6 +564,69 @@ test("an assistive-only element keeps a Hidden text row without using its text a
   assert.equal(rows.find((entry) => entry.id === "0/0/0/0")?.row.name, null);
 });
 
+test("a hidden container with one displayed child keeps its own row and does not collapse", () => {
+  const hiddenNote = namingNode("0/0/0", { hidden: true, hasText: true }, { tag: "p", role: "text" });
+  const visible = namingNode("0/1", { text: "Visible", hasText: true }, { tag: "p", role: "text" });
+  const hiddenRoot = bodyWith(
+    node("0/0", { tag: "div", role: "column", naming: { hidden: true } }, [hiddenNote]),
+    visible,
+  );
+  const hiddenTree = interiorDisplayedTreeOf({ root: hiddenRoot });
+  assert.equal(hiddenTree.count, 4);
+  assert.deepEqual(
+    flattenRows(hiddenTree.root).map((entry) => [
+      entry.id,
+      entry.depth,
+      entry.row.type,
+      entry.row.name,
+      entry.row.hidden,
+    ]),
+    [
+      ["0", 0, "artboard", null, false],
+      ["0/0", 1, "column", null, true],
+      ["0/0/0", 2, "text", null, true],
+      ["0/1", 1, "text", "Visible", false],
+    ],
+  );
+
+  const shown = namingNode("0/0/0", { text: "Shown", hasText: true }, { tag: "p", role: "text" });
+  const visibilityRoot = bodyWith(node("0/0", { tag: "div", role: "column", naming: { hidden: true } }, [shown]));
+  const visibilityTree = interiorDisplayedTreeOf({ root: visibilityRoot });
+  assert.equal(visibilityTree.count, 3);
+  assert.deepEqual(
+    flattenRows(visibilityTree.root).map((entry) => [
+      entry.id,
+      entry.depth,
+      entry.row.type,
+      entry.row.name,
+      entry.row.hidden,
+    ]),
+    [
+      ["0", 0, "artboard", null, false],
+      ["0/0", 1, "column", null, true],
+      ["0/0/0", 2, "text", "Shown", false],
+    ],
+  );
+
+  const assistiveRoot = bodyWith(node("0/0", { tag: "div", role: "column", naming: { assistive: true } }, [shown]));
+  const assistiveTree = interiorDisplayedTreeOf({ root: assistiveRoot });
+  assert.equal(assistiveTree.count, 3);
+  assert.deepEqual(
+    flattenRows(assistiveTree.root).map((entry) => [
+      entry.id,
+      entry.depth,
+      entry.row.type,
+      entry.row.name,
+      entry.row.hidden,
+    ]),
+    [
+      ["0", 0, "artboard", null, false],
+      ["0/0", 1, "column", null, true],
+      ["0/0/0", 2, "text", "Shown", false],
+    ],
+  );
+});
+
 test("every kind of container borrows its first heading then its first text", () => {
   const heading = namingNode("0/0/0", { text: "Orders", hasText: true }, { tag: "h1", role: "text" });
   assert.deepEqual(nameOf(node("0/0", { tag: "header", role: "column" }, [heading])), {

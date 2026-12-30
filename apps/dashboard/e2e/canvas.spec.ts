@@ -2702,7 +2702,10 @@ test.describe("canvas editor", () => {
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toContainText("View order");
-    await expect(tooltip.locator("h3")).toHaveText("button");
+    const tag = tooltip.locator(".canvas-interior-tooltip-tag");
+    await expect(tag).toHaveText("<button>");
+    await expect(tooltip.locator("h3")).toHaveCount(0);
+    await expect(tooltip.locator("button")).toHaveCount(0);
     const tip = await tooltip.innerText();
     for (const secret of ["fictional-token", "Hidden note", "fictional-secret"])
       expect(tip.includes(secret), `${secret} in ${tip}`).toBe(false);

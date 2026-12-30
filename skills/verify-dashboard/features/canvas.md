@@ -78,7 +78,7 @@ Preconditions:
   `Text First seeded artboard.` row. Press `--key Enter` to select it. Press `--key b`: focus moves to
   `Heading Board one` by its name. Wait for `node scripts/verify-dashboard.mjs wait --role tooltip` and
   `eval --expr "document.querySelector('[role=\"tooltip\"]').innerText"` contains `Board one` and the
-  tag `h1`. Press `--key Escape` to close the tooltip and again to close the panel.
+  tag `<h1>`. Press `--key Escape` to close the tooltip and again to close the panel.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
