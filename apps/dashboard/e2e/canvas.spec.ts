@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Browser, Download, Locator, Page } from "@playwright/test";
+import type { Browser, Download, Locator, Page, Route } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
@@ -2381,21 +2381,28 @@ test.describe("canvas editor", () => {
     const blocked = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route(`**/api/artifacts/${id}/scene`, async (route) => {
+    const holdRead = async (route: Route) => {
       if (route.request().method() === "GET" && holding) {
         held += 1;
         await blocked;
         held -= 1;
       }
       await route.continue().catch(() => {});
-    });
+    };
+    const scenePattern = `**/api/artifacts/${id}/scene`;
+    const pickPattern = `**/api/artifacts/${id}/frames/*/pick**`;
+    await page.route(scenePattern, holdRead);
+    await page.route(pickPattern, holdRead);
     return {
       hold: () => {
         holding = true;
       },
       held: () => held,
       release,
-      unroute: () => page.unroute(`**/api/artifacts/${id}/scene`),
+      unroute: async () => {
+        await page.unroute(scenePattern);
+        await page.unroute(pickPattern);
+      },
     };
   };
 
@@ -2536,32 +2543,43 @@ test.describe("canvas editor", () => {
           await expect.poll(() => cut.puts()).toBe(1);
           await waitFirstEditOnServer(page, id, kind);
           const data = await paragraphChangeData(page, id, "Orders text from B");
-          const answerDone =
-            mode === "lost"
-              ? page.waitForResponse(
-                  (response) =>
-                    response.request().method() === "GET" &&
-                    response.url().includes("/frames/orders/html") &&
-                    response.url().includes("opId="),
-                )
-              : page.waitForResponse(
-                  (response) => response.request().method() === "PUT" && response.url().includes("/frames/orders/html"),
-                );
-          cut.release();
-          await answerDone;
           scenes.hold();
-          await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
           await saveParagraphChange(page, id, data);
-          expect(scenes.held()).toBeGreaterThan(0);
+          if (mode === "lost") {
+            cut.release();
+            const status = conflictTitle(page);
+            await expect(status.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 20_000 });
+            const receiptDone = page.waitForResponse(
+              (response) =>
+                response.request().method() === "GET" &&
+                response.url().includes("/frames/orders/html") &&
+                response.url().includes("opId="),
+            );
+            await status.getByRole("button", { name: "Try again" }).click();
+            const receipt = (await (await receiptDone).json()) as {
+              readonly htmlDigest: string;
+              readonly opHtmlDigest: string;
+            };
+            expect(receipt.htmlDigest).not.toBe(receipt.opHtmlDigest);
+            await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+          } else {
+            const putDone = page.waitForResponse(
+              (response) => response.request().method() === "PUT" && response.url().includes("/frames/orders/html"),
+            );
+            cut.release();
+            await putDone;
+            await expect(ordersElement(page, "p")).toContainText("Orders text");
+            await expect(ordersElement(page, "p")).not.toContainText("Orders text from B");
+          }
           await pickOrdersElement(page, "p");
           const panel = await ensureProperties(page);
           await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
           const content = panel.getByRole("textbox", { name: "Content" });
           await content.fill("Orders text before read");
-          expect(scenes.held()).toBeGreaterThan(0);
+          if (mode === "lost") expect(scenes.held()).toBeGreaterThan(0);
           await content.press("ControlOrMeta+Enter");
           await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
-          expect(scenes.held()).toBeGreaterThan(0);
+          if (mode === "lost") expect(scenes.held()).toBeGreaterThan(0);
           expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
           expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
         } finally {
