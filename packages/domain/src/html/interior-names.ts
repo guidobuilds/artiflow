@@ -50,6 +50,7 @@ export type InteriorDisplayedRow = {
   readonly total: number;
   readonly branch: boolean;
   readonly forcedOpen: boolean;
+  readonly selectionOnly: boolean;
   readonly children: readonly InteriorDisplayedRow[];
 };
 
@@ -539,6 +540,7 @@ export function interiorDisplayedTreeOf(input: {
       total: 1,
       branch: children.length > 0,
       forcedOpen,
+      selectionOnly: forced,
       children,
     };
   };
@@ -577,6 +579,7 @@ export function interiorDisplayedTreeOf(input: {
       total: 1,
       branch: children.length > 0,
       forcedOpen: true,
+      selectionOnly: true,
       children,
     };
   };
@@ -615,6 +618,7 @@ export function interiorDisplayedTreeOf(input: {
     total: 1,
     branch: rootChildren.length > 0,
     forcedOpen: false,
+    selectionOnly: false,
     children: rootChildren,
   };
   return {

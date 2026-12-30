@@ -59,6 +59,7 @@ export type InteriorTreeView = {
   readonly available: boolean;
   readonly rows: readonly InteriorTreeRow[];
   readonly total: number;
+  readonly shown: number;
   readonly hidden: number;
   readonly more: number;
   readonly truncation: readonly InteriorTruncation[];
@@ -112,6 +113,7 @@ const unavailableView: InteriorTreeView = {
   available: false,
   rows: [],
   total: 0,
+  shown: 0,
   hidden: 0,
   more: 0,
   truncation: [],
@@ -154,6 +156,7 @@ export function interiorTreeViewOf(input: {
   const limit = Math.max(1, Math.floor(input.limit ?? INTERIOR_TREE_LIMIT));
   const artboardName = nameOfArtboard(input.artboardName);
   const ordered: InteriorTreeRow[] = [];
+  let shown = 0;
   const visit = (row: InteriorDisplayedRow, depth: number, parentId: string | null): void => {
     const artboard = row.type === "artboard";
     const word = wordOf(row);
@@ -169,6 +172,7 @@ export function interiorTreeViewOf(input: {
         ? input.artboardSelected === true
         : selected === displayed.artboardId || selected === displayed.bodyId
       : selected === row.id;
+    if (ordered.length < limit && !row.selectionOnly) shown += 1;
     ordered.push({
       id: row.id,
       depth,
@@ -196,11 +200,12 @@ export function interiorTreeViewOf(input: {
   visit(displayed.root, 0, null);
   const rows = ordered.slice(0, limit);
   const total = displayed.count;
-  const hidden = Math.max(0, total - rows.length);
+  const hidden = Math.max(0, total - shown);
   return {
     available: true,
     rows,
     total,
+    shown,
     hidden,
     more: Math.max(0, ordered.length - rows.length),
     truncation: snapshot.truncation,

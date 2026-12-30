@@ -346,7 +346,7 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
       "div",
       { className: "canvas-interior-head" },
       createElement("p", { className: "canvas-panel-heading" }, "Element layers"),
-      createElement("span", { className: "canvas-interior-count" }, `${view.rows.length}/${view.total}`),
+      createElement("span", { className: "canvas-interior-count" }, `${view.shown}/${view.total}`),
     ),
     view.available
       ? createElement(

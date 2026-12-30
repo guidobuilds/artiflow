@@ -215,6 +215,138 @@ test("a selected wrapper appears open and a selected svg part keeps its chain op
   assert.equal(svgView.rows[3]?.parentId, "0/0/0");
 });
 
+test("a selected collapsed wrapper is shown but not counted, and limits count only rendered layers", () => {
+  const snapshot = snapshotOf(
+    node("0", { tag: "body" }, [
+      node("0/0", { tag: "div", role: "column" }, [
+        namingNode("0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+      namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+    ]),
+  );
+  const plain = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  assert.equal(plain.total, 3);
+  assert.equal(plain.shown, 3);
+  const selected = interiorTreeViewOf({
+    snapshot,
+    expanded: [INTERIOR_TREE_ROOT],
+    selected: "0/0",
+  });
+  assert.deepEqual(idsOf(selected.rows), ["0", "0/0", "0/0/0", "0/1"]);
+  assert.equal(selected.rows[1]?.selected, true);
+  assert.equal(selected.total, 3);
+  assert.equal(selected.shown, 3);
+  assert.equal(selected.hidden, 0);
+  assert.equal(selected.footer, null);
+  assert.equal(selected.more, 0);
+  for (const [limit, expected] of [
+    [1, { ids: ["0"], shown: 1, hidden: 2, more: 3, footer: "… 2 more not shown" }],
+    [2, { ids: ["0", "0/0"], shown: 1, hidden: 2, more: 2, footer: "… 2 more not shown" }],
+    [3, { ids: ["0", "0/0", "0/0/0"], shown: 2, hidden: 1, more: 1, footer: "… 1 more not shown" }],
+  ] as const) {
+    const view = interiorTreeViewOf({
+      snapshot,
+      expanded: [INTERIOR_TREE_ROOT],
+      selected: "0/0",
+      limit,
+    });
+    assert.deepEqual(idsOf(view.rows), expected.ids);
+    assert.equal(view.total, 3, `limit ${limit}`);
+    assert.equal(view.shown, expected.shown, `limit ${limit}`);
+    assert.equal(view.hidden, expected.hidden, `limit ${limit}`);
+    assert.equal(view.more, expected.more, `limit ${limit}`);
+    assert.equal(view.footer, expected.footer, `limit ${limit}`);
+  }
+
+  const nested = snapshotOf(
+    node("0", { tag: "body" }, [
+      node("0/0", { tag: "div", role: "column" }, [
+        node("0/0/0", { tag: "div", role: "column" }, [
+          namingNode("0/0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+        ]),
+      ]),
+      namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+    ]),
+  );
+  const nestedView = interiorTreeViewOf({
+    snapshot: nested,
+    expanded: [INTERIOR_TREE_ROOT],
+    selected: "0/0/0",
+  });
+  assert.deepEqual(idsOf(nestedView.rows), ["0", "0/0/0", "0/0/0/0", "0/1"]);
+  assert.equal(nestedView.rows[1]?.selected, true);
+  assert.equal(nestedView.total, 3);
+  assert.equal(nestedView.shown, 3);
+  assert.equal(nestedView.footer, null);
+});
+
+test("selected SVG parts below the svg row are shown but not counted at every limit", () => {
+  const snapshot = snapshotOf(
+    node("0", { tag: "body" }, [
+      node("0/0", { tag: "svg", role: "graphic" }, [
+        node("0/0/0", { tag: "g", role: "graphic" }, [node("0/0/0/0", { tag: "path", role: "graphic" })]),
+      ]),
+      namingNode("0/1", { text: "B", hasText: true }, { tag: "p", role: "text" }),
+    ]),
+  );
+  const selected = interiorTreeViewOf({
+    snapshot,
+    expanded: [INTERIOR_TREE_ROOT],
+    selected: "0/0/0/0",
+  });
+  assert.deepEqual(idsOf(selected.rows), ["0", "0/0", "0/0/0", "0/0/0/0", "0/1"]);
+  assert.equal(selected.total, 3);
+  assert.equal(selected.shown, 3);
+  assert.equal(selected.hidden, 0);
+  assert.equal(selected.footer, null);
+  assert.equal(selected.more, 0);
+  for (const [limit, expected] of [
+    [1, { shown: 1, hidden: 2, more: 4, footer: "… 2 more not shown" }],
+    [2, { shown: 2, hidden: 1, more: 3, footer: "… 1 more not shown" }],
+    [3, { shown: 2, hidden: 1, more: 2, footer: "… 1 more not shown" }],
+    [4, { shown: 2, hidden: 1, more: 1, footer: "… 1 more not shown" }],
+    [5, { shown: 3, hidden: 0, more: 0, footer: null }],
+  ] as const) {
+    const view = interiorTreeViewOf({
+      snapshot,
+      expanded: [INTERIOR_TREE_ROOT],
+      selected: "0/0/0/0",
+      limit,
+    });
+    assert.equal(view.total, 3, `limit ${limit}`);
+    assert.equal(view.shown, expected.shown, `limit ${limit}`);
+    assert.equal(view.hidden, expected.hidden, `limit ${limit}`);
+    assert.equal(view.more, expected.more, `limit ${limit}`);
+    assert.equal(view.footer, expected.footer, `limit ${limit}`);
+  }
+});
+
+test("the default 300 row slice keeps a selected wrapper uncounted and reports the missing counted layers", () => {
+  const others = Array.from({ length: 305 }, (_entry, index) =>
+    namingNode(`0/${index + 1}`, { text: `Item ${index}`, hasText: true }, { tag: "p", role: "text" }),
+  );
+  const snapshot = snapshotOf(
+    node("0", { tag: "body" }, [
+      node("0/0", { tag: "div", role: "column" }, [
+        namingNode("0/0/0", { text: "A", hasText: true }, { tag: "p", role: "text" }),
+      ]),
+      ...others,
+    ]),
+  );
+  const view = interiorTreeViewOf({
+    snapshot,
+    expanded: [INTERIOR_TREE_ROOT],
+    selected: "0/0",
+  });
+  assert.equal(view.rows.length, INTERIOR_TREE_LIMIT);
+  assert.equal(view.rows[1]?.selected, true);
+  assert.equal(view.total, 307);
+  assert.equal(view.shown, 299);
+  assert.equal(view.hidden, 8);
+  assert.equal(view.more, 8);
+  assert.equal(view.footer, "… 8 more not shown");
+});
+
 test("technical elements and collapsed wrappers have no rows and are not counted", () => {
   const snapshot = snapshotOf(
     node("0", { tag: "body" }, [

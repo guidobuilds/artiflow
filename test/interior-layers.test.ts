@@ -454,6 +454,156 @@ test("the footer and Show more use the tree count", () => {
   assert.equal(textOf(more as Element), "Show more (6)");
 });
 
+test("the panel header and footer count only rendered layers, not selection-only rows", () => {
+  const rendered = (view: InteriorTreeView) => {
+    const { element } = markup(view);
+    const count = collect(element, (entry) => entry.props["className"] === "canvas-interior-count")[0];
+    const footer = collect(
+      element,
+      (entry) => entry.type === "p" && entry.props["className"] === "canvas-interior-footer",
+    )[0];
+    const more = collect(element, (entry) => entry.props["className"] === "canvas-interior-more")[0];
+    return {
+      header: textOf(count as Element),
+      footer: footer === undefined ? null : textOf(footer),
+      more: more === undefined ? null : textOf(more),
+    };
+  };
+  const snapshotWithRoot = (root: InteriorNode): InteriorSnapshot => ({ ...snapshot, root });
+  const wrapperRoot = node([], {
+    tag: "body",
+    children: [
+      node([0], {
+        tag: "div",
+        role: "column",
+        children: [node([0, 0], { tag: "p", role: "text", naming: { text: "A", hasText: true } })],
+      }),
+      node([1], { tag: "p", role: "text", naming: { text: "B", hasText: true } }),
+    ],
+  });
+  const wrapper = snapshotWithRoot(wrapperRoot);
+  const selectedWrapper = (limit?: number) =>
+    interiorTreeViewOf({
+      snapshot: wrapper,
+      expanded: [INTERIOR_TREE_ROOT],
+      selected: "0/0",
+      ...(limit === undefined ? {} : { limit }),
+    });
+  assert.deepEqual(rendered(selectedWrapper()), { header: "3/3", footer: null, more: null });
+  assert.deepEqual(rendered(selectedWrapper(1)), {
+    header: "1/3",
+    footer: "… 2 more not shown",
+    more: "Show more (3)",
+  });
+  assert.deepEqual(rendered(selectedWrapper(2)), {
+    header: "1/3",
+    footer: "… 2 more not shown",
+    more: "Show more (2)",
+  });
+  assert.deepEqual(rendered(selectedWrapper(3)), {
+    header: "2/3",
+    footer: "… 1 more not shown",
+    more: "Show more (1)",
+  });
+
+  const nestedRoot = node([], {
+    tag: "body",
+    children: [
+      node([0], {
+        tag: "div",
+        role: "column",
+        children: [
+          node([0, 0], {
+            tag: "div",
+            role: "column",
+            children: [node([0, 0, 0], { tag: "p", role: "text", naming: { text: "A", hasText: true } })],
+          }),
+        ],
+      }),
+      node([1], { tag: "p", role: "text", naming: { text: "B", hasText: true } }),
+    ],
+  });
+  assert.deepEqual(
+    rendered(
+      interiorTreeViewOf({
+        snapshot: snapshotWithRoot(nestedRoot),
+        expanded: [INTERIOR_TREE_ROOT],
+        selected: "0/0/0",
+      }),
+    ),
+    { header: "3/3", footer: null, more: null },
+  );
+
+  const svgRoot = node([], {
+    tag: "body",
+    children: [
+      node([0], {
+        tag: "svg",
+        role: "graphic",
+        children: [
+          node([0, 0], {
+            tag: "g",
+            role: "graphic",
+            children: [node([0, 0, 0], { tag: "path", role: "graphic" })],
+          }),
+        ],
+      }),
+      node([1], { tag: "p", role: "text", naming: { text: "B", hasText: true } }),
+    ],
+  });
+  const svg = snapshotWithRoot(svgRoot);
+  const selectedSvg = (limit?: number) =>
+    interiorTreeViewOf({
+      snapshot: svg,
+      expanded: [INTERIOR_TREE_ROOT],
+      selected: "0/0/0/0",
+      ...(limit === undefined ? {} : { limit }),
+    });
+  assert.deepEqual(rendered(selectedSvg()), { header: "3/3", footer: null, more: null });
+  assert.deepEqual(rendered(selectedSvg(2)), {
+    header: "2/3",
+    footer: "… 1 more not shown",
+    more: "Show more (3)",
+  });
+  assert.deepEqual(rendered(selectedSvg(3)), {
+    header: "2/3",
+    footer: "… 1 more not shown",
+    more: "Show more (2)",
+  });
+  assert.deepEqual(rendered(selectedSvg(4)), {
+    header: "2/3",
+    footer: "… 1 more not shown",
+    more: "Show more (1)",
+  });
+
+  const others = Array.from({ length: 305 }, (_entry, index) =>
+    node([index + 1], { tag: "p", role: "text", naming: { text: `Item ${index}`, hasText: true } }),
+  );
+  const large = snapshotWithRoot(
+    node([], {
+      tag: "body",
+      children: [
+        node([0], {
+          tag: "div",
+          role: "column",
+          children: [node([0, 0], { tag: "p", role: "text", naming: { text: "A", hasText: true } })],
+        }),
+        ...others,
+      ],
+    }),
+  );
+  assert.deepEqual(
+    rendered(
+      interiorTreeViewOf({
+        snapshot: large,
+        expanded: [INTERIOR_TREE_ROOT],
+        selected: "0/0",
+      }),
+    ),
+    { header: "299/307", footer: "… 8 more not shown", more: "Show more (8)" },
+  );
+});
+
 test("a document with no visible elements renders only the artboard row without a chevron", () => {
   const empty: InteriorSnapshot = {
     ...snapshot,
