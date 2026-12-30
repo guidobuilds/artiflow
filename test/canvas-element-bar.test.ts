@@ -12,108 +12,150 @@ const between = (text: string, start: string, end: string): string => {
   return text.slice(from, to + end.length);
 };
 
-const elementBar = (): string => between(canvasEditorSource(), "export function ElementBar(", "\n}\n");
+const source = canvasEditorSource();
+const elementBar = (): string => between(source, "export function ElementBar(", "\n}\n");
+const selectionBar = (): string => between(source, "export function SelectionBar(", "\n}\n");
+const selectionBarSection = (): string => between(source, "const LABEL: Record<", "\n  return (\n");
+const placement = (): string => between(source, "export function useBarPlacement(", "\n}\n");
 
-const popoverSource = (): string =>
-  readFileSync(new URL("../apps/dashboard/src/components/ui/popover.tsx", import.meta.url), "utf8");
-
-test("the element bar starts as one icon on the selection anchor", () => {
+test("ElementBar is a thin element adapter around SelectionBar and keeps writeReason", () => {
   const bar = elementBar();
-  assert.match(bar, /const label = `Element actions for \$\{tag\}`;/, "the label names the selected element");
-  assert.match(bar, /const \[open, setOpen\] = useState\(false\);/, "the bar starts collapsed");
-  assert.match(
-    bar,
-    /label=\{label\}\s*floating\s*className="canvas-element-bar"\s*data-anchor=\{anchor\}\s*aria-busy=\{busy\}\s*style=\{\{ left, top, "--canvas-interior-inverse": String\(inverse\) \} as CSSProperties\}/,
-    "the collapsed bar keeps the anchor, the position and the scale compensation of the old bar",
-  );
-  assert.equal((bar.match(/icon="more"/g) ?? []).length, 1, "the collapsed bar shows a single icon");
-  assert.match(
-    bar,
-    /trigger=\{<ToolbarButton label=\{label\} icon="more" pressed=\{open\} size="sm" \/>\}/,
-    "the icon is the panel trigger and reports its own expanded state",
-  );
-  assert.doesNotMatch(bar, /title=/, "no native title tooltips");
+  assert.match(bar, /writeReason: string \| null;/);
+  assert.match(bar, /selectionBarOf\(\{/);
+  assert.match(bar, /<SelectionBar\b/);
+  assert.equal(bar.includes("Popover"), false, "the old popover is gone");
+  assert.equal(bar.includes('icon="more"'), false, "the element bar no longer hides every action behind an ellipsis");
+  assert.equal(bar.includes("useState"), false, "the adapter owns no collapse state");
 });
 
-test("the icon toggles the full action bar inside one floating panel", () => {
-  const bar = elementBar();
-  const panel = between(bar, "<Popover", "</Popover>");
-  assert.match(panel, /open=\{open\}\s*onOpenChange=\{setOpen\}/, "the icon toggles the panel and closes it again");
-  assert.match(
-    panel,
-    /side=\{anchor === "above" \? "top" : "bottom"\}/,
-    "the panel opens on the side the anchor already leaves free",
-  );
-  for (const label of ["Select parent", "Edit text", "Insert", "Duplicate", "Delete"]) {
-    assert.match(panel, new RegExp(`label="${label}"`), `${label} stays available in the panel`);
+test("SelectionBar draws one toolbar from the model with the approved labels, icons and shortcuts", () => {
+  const bar = selectionBar();
+  const section = selectionBarSection();
+  for (const text of [
+    '"Edit text"',
+    '"Insert"',
+    '"Duplicate"',
+    '"Select parent"',
+    '"Delete"',
+    '"Properties"',
+    '"Lock artboard"',
+    '"Move to page"',
+    '"Copy link to this artboard"',
+    '"Download PNG"',
+    '"Bring to front"',
+    '"Send to back"',
+    '"More"',
+  ]) {
+    assert.equal(section.includes(text), true, `${text} is rendered`);
   }
-  assert.match(panel, /INTERIOR_INSERT_ACTIONS\.map/, "the Insert menu offers every insert action");
-  assert.equal(panel.includes('label="Comment"'), false, "the comment action left the bar for the edit toolbar");
-  assert.match(
-    bar,
-    /<\/Popover>\s*<\/Toolbar>\s*\);/,
-    "the panel lives inside the anchored bar, so the stage keeps handing the position through props",
-  );
+  assert.match(section, /(?:"edit-text"|edit-text): "pencil"/);
+  assert.match(section, /(?:"select-parent"|select-parent): "parent"/);
+  assert.match(section, /(?:"delete"|delete): "trash"/);
+  assert.match(section, /(?:"properties"|properties): "sliders"/);
+  assert.match(section, /(?:"lock"|lock): "lock"/);
+  assert.match(section, /(?:"copy-link"|copy-link): "link"/);
+  assert.match(section, /(?:"download"|download): "down"/);
+  assert.match(section, /(?:"front"|front): "front"/);
+  assert.match(section, /(?:"back"|back): "back"/);
+  assert.match(section, /shortcutOf/);
+  assert.match(section, /id === "edit-text"\s*\?\s*"Enter"/);
+  assert.match(section, /id === "delete"\s*\?\s*"Del"/);
+  assert.match(section, /id === "properties"\s*\?\s*"I"/);
+  assert.match(bar, /aria-controls=\{action.id === "properties" \? PROPERTIES_PANEL_ID : undefined\}/);
+  assert.match(bar, /Actions for \$\{model.count\} selected items/);
+  assert.match(bar, /\{model.count\} selected/);
+  assert.match(bar, /LEFT_ORDER|SELECTION_LEAVE_ORDER\[model.kind\]/);
+  assert.equal(bar.includes("INTERIOR_INSERT_ACTIONS.map"), true, "Insert lists the shared insert actions");
+  assert.match(bar, /DropdownMenuRadioGroup/, "Move to page marks the current page");
+  assert.match(bar, /\[1, 2\] as const/, "Download offers 1x and 2x");
+  assert.match(bar, /aria-busy=\{busy \? true : undefined\}/);
 });
 
-test("the bar and the panel keep the pointer from dropping the selection", () => {
-  const bar = elementBar();
+test("the bar keeps pointer and double click to itself and starts hidden until placed", () => {
+  const bar = selectionBar();
+  assert.match(bar, /onPointerDown: \(event: PointerEvent<HTMLDivElement>\) => event\.stopPropagation\(\)/);
+  assert.match(bar, /onDoubleClick: \(event: MouseEvent<HTMLDivElement>\) => event\.stopPropagation\(\)/);
+  assert.match(bar, /style: \{ visibility: "hidden" as const \}/);
+  assert.match(bar, /inert: placementSide === null \? true : undefined/);
+  assert.match(bar, /useDismissLayer\(focusInside, handlers\.onFocusStage, DISMISS_LEVEL\.selectionBar\)/);
+  assert.match(bar, /key=\{action\.id\}/, "actions are keyed by id so focus stays on the same action");
+  assert.equal(source.includes("const source = canvasEditorSource();"), false, "no copied rule is inserted");
+});
+
+test("the bar locates itself inside the stage and hides when placement is missing", () => {
+  const hook = placement();
+  assert.match(hook, /placeSelectionBar\(\{/);
+  assert.match(hook, /MutationObserver/);
+  assert.match(hook, /ResizeObserver/);
+  assert.match(hook, /visualViewport/);
+  assert.match(hook, /requestAnimationFrame/);
+  assert.match(hook, /elementElement\.style\.visibility = "hidden"/);
+  assert.match(hook, /elementElement\.inert = true/);
+  assert.match(hook, /elementElement\.style\.visibility = "visible"/);
+  assert.match(hook, /\[data-artifact-frame\]/);
+  assert.match(source, /if \(selection === null \|\| barRect|if \(hiddenRef\.current \|\| current === null/);
+});
+
+test("the stage mounts the selection bar and text toolbar before the scaled surface and leaves the overlay alone", () => {
+  const stage = source.slice(source.indexOf("export function CanvasStage("));
+  assert.match(stage, /selectionBar = null/);
+  const root = between(stage, 'className="canvas-stage"', "{hasSurface ? (");
+  const selectionAt = root.indexOf("{selectionBar}");
+  const textAt = root.indexOf("<InteriorTextToolbar");
+  assert.notEqual(selectionAt, -1, "the selection bar is a direct stage child");
+  assert.notEqual(textAt, -1, "the text toolbar is a direct stage child");
+  assert.ok(selectionAt < textAt, "the selection bar comes first");
+  assert.match(source, /className="canvas-surface"/);
   assert.equal(
-    (bar.match(/onPointerDown=\{\(event\) => event\.stopPropagation\(\)\}/g) ?? []).length,
-    2,
-    "the collapsed bar and the panel both stop the pointer",
+    source.includes("<ElementBar\n                  controls={controls}"),
+    false,
+    "the element bar is no longer inside the scaled surface",
   );
-  const panel = between(bar, "<Popover", "</Popover>");
-  assert.match(
-    panel,
-    /onPointerDown=\{\(event\) => event\.stopPropagation\(\)\}/,
-    "a click inside the panel never reaches the stage selection",
-  );
+  assert.match(source, /showHandles=\{interiorSelectedBox !== null && !textEditingHere\}/);
 });
 
-test("the panel closes on Escape and outside clicks and gives the focus back", () => {
-  const bar = elementBar();
-  const panel = between(bar, "<Popover", "</Popover>");
-  assert.match(panel, /ref=\{panelRef\}/, "the panel holds its own node");
-  assert.match(panel, /tabIndex=\{-1\}/, "the panel can take the focus from the icon");
-  assert.match(
-    bar,
-    /useEffect\(\(\) => \{\s*if \(open\) panelRef\.current\?\.focus\(\{ preventScroll: true \}\);\s*\}, \[open\]\);/,
-    "opening the panel moves the focus into it",
+test("the text toolbar keeps style, bold and done fixed and moves the rest through More", () => {
+  const toolbar = readFileSync(
+    new URL("../apps/dashboard/src/canvas/interior-text-toolbar.tsx", import.meta.url),
+    "utf8",
   );
-  const popover = popoverSource();
-  assert.match(
-    popover,
-    /useDismissLayer\(open, \(\) => setOpen\(false\), useFloatingDismissLevel\(DISMISS_LEVEL\.popover\)\)/,
-    "Escape closes",
+  const hook = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useActionOverflow.ts", import.meta.url),
+    "utf8",
   );
-  assert.match(popover, /PopoverPrimitive\.Trigger asChild/, "the trigger owns aria-expanded and aria-haspopup");
-  assert.match(popover, /sideOffset = 6/, "the panel stays glued to its icon");
+  assert.match(toolbar, /useBarPlacement\(\{ stage, element: shellRef, selection \}\)/);
+  assert.match(toolbar, /useActionOverflow\(\{/);
+  assert.match(toolbar, /leaveOrder: SELECTION_LEAVE_ORDER\.text/);
+  assert.match(hook, /selectionOverflowOf\(\{/);
+  assert.match(hook, /ResizeObserver/);
+  assert.match(hook, /stageWidth/);
+  assert.match(hook, /narrow/);
+  assert.match(toolbar, /const TEXT_ACTIONS/);
+  assert.match(toolbar, /DropdownMenuCheckboxItem/);
+  assert.match(toolbar, /DropdownMenuSub/);
+  assert.match(toolbar, /label="Done"/);
+  assert.match(toolbar, /showLabel=\{!narrow\}/);
+  assert.match(toolbar, /returnFocus: colorReturnRef/);
+  assert.match(toolbar, /returnFocus: linkReturnRef/);
+  assert.match(toolbar, /BUTTON_TOUCH/);
 });
 
-test("a new selection collapses the bar again", () => {
-  const bar = elementBar();
-  assert.match(bar, /const identity = `\$\{tag\}\|\$\{left\}\|\$\{top\}`;/, "the identity follows the selected box");
-  assert.match(
-    bar,
-    /if \(shown !== identity\) \{\s*setShown\(identity\);\s*setOpen\(false\);\s*\}/,
-    "a different element starts collapsed",
-  );
-  const guarded = bar.indexOf("if (!controls.elementBar) return null;");
-  assert.ok(
-    guarded > bar.indexOf("const [shown, setShown] = useState(identity);"),
-    "the state is built before the gate",
-  );
+test("the gestures publish one dragging boolean while a drag or resize is under way", () => {
+  const gestures = between(source, "export function useStageGestures(", "\nexport type StageGestures");
+  assert.match(gestures, /const \[dragging, setDragging\] = useState\(false\);/);
+  assert.match(gestures, /setDragging\(true\)/);
+  assert.match(gestures, /setDragging\(false\)/);
+  assert.match(source, /dragging,\s*\n\s*noteEdit,/);
+  assert.match(source, /hidden=\{gestures\.dragging \|\| interior\.interiorMoveOffset !== null\}/);
 });
 
-test("the shortcuts keep working without opening the panel", () => {
-  const bar = elementBar();
-  assert.doesNotMatch(bar, /addEventListener|useCanvasShortcuts/, "the bar owns no keyboard shortcut");
-  const page = canvasEditorSource();
-  assert.match(page, /interiorStructureRef\.current\("duplicate"\);/, "duplicate answers the shortcut outside the bar");
-  assert.match(
-    page,
-    /if \(event\.key === "Delete" \|\| event\.key === "Backspace"\) \{/,
-    "delete answers the shortcut outside the bar",
-  );
+test("Enter starts text editing from the shortcut hook, never from the bar itself", () => {
+  const shortcuts = source.slice(source.indexOf("export function useCanvasShortcuts("));
+  assert.match(shortcuts, /event\.key === "Enter"/);
+  assert.match(shortcuts, /enterTargetBlocked\(event\.target\)/);
+  assert.match(shortcuts, /canvasFocused\(event\.target\)/);
+  assert.match(shortcuts, /beginTextEdit\(interiorSelection\.hit\)/);
+  assert.equal(elementBar().includes("addEventListener|useCanvasShortcuts"), false);
+  assert.match(source, /interiorStructureRef\.current\("duplicate"\)/);
+  assert.match(source, /event\.key === "Delete" \|\| event\.key === "Backspace"/);
 });

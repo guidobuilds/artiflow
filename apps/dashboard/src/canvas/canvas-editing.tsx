@@ -18,6 +18,7 @@ import { useCanvasShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
 import { useInteriorEdits } from "./hooks/useInteriorEdits.ts";
 import { interiorLeftIssueNoticeOf, useInteriorSession } from "./hooks/useInteriorSession.ts";
+import { useInteriorRemovals, type InteriorRemovalRecorder } from "./hooks/useInteriorRemovals.ts";
 import { useInteriorWrites } from "./hooks/useInteriorWrites.ts";
 import { useSceneActions } from "./hooks/useSceneActions.ts";
 import { useSceneHistory, type InteriorHistoryStep } from "./hooks/useSceneHistory.ts";
@@ -93,6 +94,11 @@ export function EditingCanvas({
   const writeFateRef = useRef<
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => void
   >(() => undefined);
+  const historyApiRef = useRef<{
+    recordInteriorStep?: (step: InteriorHistoryStep) => void;
+    canEditFrame?: (frameId: string) => boolean;
+  }>({});
+  const removalsRef = useRef<InteriorRemovalRecorder | null>(null);
   const writes = useInteriorWrites({
     artifactId: initial.artifactId,
     frame,
@@ -102,7 +108,15 @@ export function EditingCanvas({
     retryRemote,
     previewWrite: (input) => previewSessionRef.current?.previewWrite(input) ?? Promise.resolve(false),
     onWriteLanded: (input) => writeFateRef.current(input),
+    onBatchSettled: (event) => removalsRef.current?.onBatchSettled(event),
   });
+  const removals = useInteriorRemovals({
+    enqueue: writes.enqueue,
+    waitForFrame: writes.waitForFrame,
+    recordInteriorStep: (step) => historyApiRef.current.recordInteriorStep?.(step),
+    canEditFrame: (frameId) => historyApiRef.current.canEditFrame?.(frameId) ?? false,
+  });
+  removalsRef.current = removals;
   const { bindPick, bindRun, bound } = writes;
   const removalDraft = useRef<SceneDraft | null>(null);
   const removedElement = useRef<string | null>(null);
@@ -135,10 +149,6 @@ export function EditingCanvas({
   }, [bindPick, bindRun, bound, pick.data, pickFrameId]);
   const writesSettled =
     !writes.holdsEdits && writes.status !== "saving" && writes.status !== "conflict" && writes.status !== "error";
-  const historyApiRef = useRef<{
-    recordInteriorStep?: (step: InteriorHistoryStep) => void;
-    canEditFrame?: (frameId: string) => boolean;
-  }>({});
   const historyQueue: InteriorHistoryQueue = {
     enqueue: (ops, fallback, frameId, name, options) => writes.enqueue(ops, fallback, frameId, name, options),
     waitForFrame: (frameId) => writes.waitForFrame(frameId),
@@ -159,6 +169,7 @@ export function EditingCanvas({
     onRetryWrite: () => writes.retry(),
     onDiscardFailedWrite: () => writes.discardFailed(),
     focusCanvas: () => stage.current?.focus({ preventScroll: true }),
+    removals,
   });
   previewSessionRef.current = interior;
   const prepareFrameLock = useCallback(
@@ -327,6 +338,7 @@ export function EditingCanvas({
     setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
     setSelected,
     onLockedAttempt: announceLocked,
+    beginTextEdit: interior.beginTextEdit,
   });
   const selectArtboard = useArtboardSelection({
     showFrame: navigation.showFrame,

@@ -174,7 +174,7 @@ const paths = {
     </>
   ),
   layers: <path d="m12 4 8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 16l8 4 8-4" />,
-  parent: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5" />,
+  parent: <path d="M4 4h16v16H4zM12 16V8m-3.5 3.5L12 8l3.5 3.5" />,
   underline: <path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" />,
   "align-left": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
   "align-center": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,

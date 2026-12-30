@@ -70,6 +70,13 @@ export const EDITABLE_TAGS: ReadonlySet<string> = new Set<string>(INTERIOR_TEXT_
 export const GUARDED_PARENTS: ReadonlySet<string> = new Set<string>(INTERIOR_GUARDED_PARENT_TAGS);
 export const LOCKED_TAGS: ReadonlySet<string> = new Set(["html", "head", "body"]);
 
+export type ArtboardRestore = {
+  readonly parentId: string;
+  readonly index: number;
+  readonly offset: number;
+  readonly html: string;
+};
+
 export type ArtboardOp =
   | { readonly kind: "patch"; readonly nodeId: string; readonly ops: readonly InteriorPatchOp[] }
   | { readonly kind: "content"; readonly nodeId: string; readonly html: string }
@@ -82,7 +89,8 @@ export type ArtboardOp =
     }
   | { readonly kind: "duplicate"; readonly nodeId: string }
   | { readonly kind: "remove"; readonly nodeId: string }
-  | { readonly kind: "move"; readonly nodeId: string; readonly parentId: string; readonly index: number };
+  | { readonly kind: "move"; readonly nodeId: string; readonly parentId: string; readonly index: number }
+  | ({ readonly kind: "restore" } & ArtboardRestore);
 
 export const ARTBOARD_OP_FAILURES = [
   "unknown-op",
@@ -180,12 +188,21 @@ export const artboardOpFailureOf = (op: unknown, index: number): ArtboardOpRejec
       if (!interiorMoveIndexIsValid(op.index)) return rejection(index, "move", op.nodeId, "invalid-index");
       return null;
     }
+    case "restore": {
+      if (!interiorEditNodeIdIsValid(op.parentId)) return rejection(index, "restore", null, "invalid-node");
+      if (!interiorMoveIndexIsValid(op.index)) return rejection(index, "restore", op.parentId, "invalid-index");
+      if (typeof op.offset !== "number" || !Number.isSafeInteger(op.offset) || op.offset < 0)
+        return rejection(index, "restore", op.parentId, "invalid-value");
+      if (typeof op.html !== "string" || op.html === "")
+        return rejection(index, "restore", op.parentId, "invalid-value");
+      return null;
+    }
     default:
       return rejection(index, op.kind, null, "unknown-op");
   }
 };
 
-export const ARTBOARD_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move"];
+export const ARTBOARD_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move", "restore"];
 
 export const artboardOpsFailureOf = (ops: unknown): ArtboardOpRejection | null => {
   if (!Array.isArray(ops) || ops.length === 0) return rejection(0, "unknown", null, "unknown-op");

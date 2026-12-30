@@ -136,9 +136,30 @@ test("the stage hands the control table to the element bar and the overlay and t
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
   assert.match(
     stage,
-    /textGeometry === null \|\| textOutline === null \|\| interiorText === null \|\| !controls\.textBar \? null :/,
-    "a reader gets no interior text toolbar",
+    /textOutline === null \|\| interiorText === null \|\| !controls\.textBar \? null :/,
+    "a reader gets no interior text outline",
   );
+  assert.match(
+    stage,
+    /textEditingHere && textOutline !== null && interiorText !== null && controls\.textBar/,
+    "a reader gets no text toolbar",
+  );
+  const textToolbar = source("../apps/dashboard/src/canvas/interior-text-toolbar.tsx");
+  assert.match(
+    textToolbar,
+    /useBarPlacement\(\{ stage, element: shellRef, selection \}\)/,
+    "the text toolbar uses the shared placement hook",
+  );
+  assert.match(textToolbar, /useActionOverflow\(\{/, "the text toolbar uses the shared overflow hook");
+  assert.match(textToolbar, /SELECTION_LEAVE_ORDER\.text/, "the text toolbar uses the text leave order");
+  const overflowHook = source("../apps/dashboard/src/canvas/hooks/useActionOverflow.ts");
+  assert.match(overflowHook, /selectionOverflowOf\(\{/, "the shared overflow hook uses the overflow rule");
+  const selectionBar = source("../apps/dashboard/src/canvas/stage/SelectionBar.tsx");
+  assert.match(selectionBar, /useBarPlacement\(/);
+  assert.match(selectionBar, /useDismissLayer\(focusInside, handlers\.onFocusStage, DISMISS_LEVEL\.selectionBar\)/);
+  const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
+  assert.match(workspace, /useArtboardCommands\(\{/, "the workspace creates one artboard command object");
+  assert.match(workspace, /artboardCommands=\{artboardCommands\}/, "the panel and the bar share it");
 });
 
 test("every component that gates on the table imports its type", () => {

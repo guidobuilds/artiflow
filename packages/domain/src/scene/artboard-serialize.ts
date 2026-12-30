@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256HexOfUtf8 } from "../sha256.ts";
 
 import * as markup from "./artboard-markup.ts";
 import type {
@@ -10,7 +10,7 @@ import type {
   ArtboardWrite,
 } from "./artboard-markup.ts";
 
-const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+const sha256 = (text: string): string => sha256HexOfUtf8(text);
 
 export {
   ARTBOARD_MAX_ATTRIBUTE_VALUE,

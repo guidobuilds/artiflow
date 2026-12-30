@@ -29,6 +29,9 @@ the top bar.
   `Go to current version`.
 - `canvas-properties-refusal` keeps a refused save beside its field with `Try again` and
   `Use saved value`.
+- `canvas-actions` shows the selection bar for an element, several items or an artboard, moves actions
+  that do not fit into `More`, keeps the bar inside the stage and shows the text editing toolbar with
+  its own `More` overflow.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
 - `canvas-layers` lists the selected artboard's layers in **Pages and layers**, names each layer from its
   visible content, numbers repeated names, marks hidden layers, and selects, navigates or moves layers
@@ -87,7 +90,7 @@ Preconditions:
 - **Properties.** Open the canvas and run
   `node scripts/verify-dashboard.mjs click --role button --name "Select Artboard 1"`. The artboard is
   selected and `eval --expr "document.querySelectorAll('#canvas-properties').length"` answers `0`. Run
-  `node scripts/verify-dashboard.mjs click --role button --name "Properties"`: the `Properties` region
+  `node scripts/verify-dashboard.mjs click --selector '[role="toolbar"][aria-label="Properties"] button[aria-label="Properties"]'`: the `Properties` region
   appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
   before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
   goes away and the artboard stays selected.
@@ -166,6 +169,18 @@ Preconditions:
   tag `<h1>`. Press `node scripts/verify-dashboard.mjs press --key Escape`: the selection clears, no row
   keeps `aria-selected="true"` and the tree stays open. Press `--key Escape` again: no `treeitem`
   remains, the panel closes and focus returns to the `Pages and layers` button.
+- **Contextual actions.** Open `Canvas boards`, then run
+  `node scripts/verify-dashboard.mjs click --role button --name "Select Artboard 1"`. The toolbar
+  `Actions for Artboard 1` shows `Lock artboard`, `Move to page` when the Design has two pages,
+  `Copy link to this artboard`, `Download PNG`, `Properties` and `More` when actions do not fit. Choose
+  `Copy link to this artboard`: a status line reads `Link copied`. Choose `Properties` inside that
+  toolbar: the `Properties` region opens with the bar button pressed; choose it again and the region
+  closes without moving the canvas. Select the seeded note: `Actions for Text` shows `Bring to front`,
+  `Send to back`, `Delete` and `Properties`. Select an element inside a screen: `Actions for <h1>`
+  shows `Edit text`, `Insert`, `Duplicate`, `Select parent` when it has a parent, `Delete` and
+  `Properties`. With the stage focused, press `Enter` to open the `Text editing` toolbar: `Text style`,
+  `Bold`, `Italic`, `Underline`, `Text colour`, `Add link` or `Edit link`, `Alignment`, `Lists` and
+  `Done`; at 390 px some actions move under `More` while `Text style`, `Bold` and `Done` stay.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
