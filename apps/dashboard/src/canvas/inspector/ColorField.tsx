@@ -125,7 +125,7 @@ export function ColorField({
           label={`${label} swatches`}
           open={open}
           onOpenChange={setOpen}
-          className="w-[188px] max-[681px]:w-auto"
+          className="w-[188px] max-[682px]:w-auto"
           trigger={
             <button
               type="button"
@@ -147,7 +147,7 @@ export function ColorField({
                 aria-label={swatch}
                 aria-pressed={swatch === color.hex}
                 className={cn(
-                  "size-6 cursor-pointer rounded-[5px] border border-line-strong max-[681px]:size-11",
+                  "size-6 cursor-pointer rounded-[5px] border border-line-strong max-[682px]:size-11",
                   swatch === color.hex && "outline-2 outline-offset-1 outline-fg",
                 )}
                 style={{ background: swatch }}

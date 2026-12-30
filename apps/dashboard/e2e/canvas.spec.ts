@@ -4956,6 +4956,133 @@ test.describe("canvas with touch", () => {
   });
 });
 
+type PanelControlSize = { readonly name: string; readonly height: number };
+
+const panelControlSizes = (panel: Locator): Promise<readonly PanelControlSize[]> =>
+  panel.evaluate((node) =>
+    [...node.querySelectorAll("button, input, select, textarea")].flatMap((entry) => {
+      const rect = entry.getBoundingClientRect();
+      const style = getComputedStyle(entry);
+      if (rect.width === 0 || rect.height === 0 || style.visibility === "hidden") return [];
+      return [
+        {
+          name: entry.getAttribute("aria-label") ?? entry.textContent?.trim() ?? entry.tagName,
+          height: rect.height,
+        },
+      ];
+    }),
+  );
+
+const expectPanelAtLeast = (controls: readonly PanelControlSize[], height: number): void => {
+  expect(controls.length).toBeGreaterThan(0);
+  for (const control of controls) {
+    expect(control.height, control.name).toBeGreaterThanOrEqual(height);
+  }
+};
+
+test.describe("Properties sheet boundary on touch", () => {
+  test.use({ viewport: { width: 680, height: 900 }, hasTouch: true });
+
+  for (const width of [680, 681, 682]) {
+    const sheet = width <= 681;
+    test(`Properties ${sheet ? "uses the bottom sheet" : "stays a side panel"} at ${width}px`, async ({ page }) => {
+      if ((await readSession(page)) === null) await writeSession(page, await signIn());
+      await page.setViewportSize({ width, height: 900 });
+      const id = await newCanvas(page, `Properties boundary ${width}`, propertiesScene());
+      await page.goto(`/canvas/${id}`);
+      await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+      await page.getByRole("button", { name: "Select Orders", exact: true }).tap();
+      const spot = await elementSpot(page, "orders", 60, 45);
+      await page.touchscreen.tap(spot.x, spot.y);
+      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      if ((await propertiesOf(page).count()) === 0) await propertiesToggle(page).tap();
+      const panel = propertiesOf(page);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders title");
+      if (sheet) {
+        await expect.poll(async () => Math.abs(((await panel.boundingBox())?.y ?? 0) - 900 * 0.45)).toBeLessThan(2);
+      } else {
+        await expect.poll(async () => Math.round((await panel.boundingBox())?.y ?? 0)).toBe(124);
+      }
+      const box = await panel.boundingBox();
+      if (box === null) throw new Error("the Properties panel has no box");
+      if (sheet) {
+        expect(Math.round(box.x)).toBe(0);
+        expect(Math.round(box.width)).toBe(width);
+        expect(Math.abs(box.y - 900 * 0.45)).toBeLessThan(2.5);
+        expect(Math.abs(box.y + box.height - 900)).toBeLessThan(2.5);
+      } else {
+        expect(Math.round(box.x)).toBe(width - 16 - 320);
+        expect(Math.round(box.y)).toBe(124);
+        expect(Math.round(box.width)).toBe(320);
+      }
+      const controls = await panelControlSizes(panel);
+      if (sheet) {
+        expectPanelAtLeast(controls, 43.9);
+      } else {
+        expect(controls.length).toBeGreaterThan(0);
+        expect(Math.min(...controls.map((control) => control.height))).toBeLessThan(44);
+        const close = await panel.getByRole("button", { name: "Close", exact: true }).boundingBox();
+        if (close === null) throw new Error("the Close button has no box");
+        expect(Math.round(close.height)).toBe(36);
+      }
+      const scroller = panel.locator(":scope > div.overflow-y-auto");
+      const surface = page.locator(".canvas-surface");
+      const transform = await surface.getAttribute("style");
+      expect(await scroller.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      const scrollerBox = await scroller.boundingBox();
+      if (scrollerBox === null) throw new Error("the Properties body has no box");
+      await page.mouse.move(scrollerBox.x + scrollerBox.width / 2, scrollerBox.y + scrollerBox.height / 2);
+      await page.mouse.wheel(0, 400);
+      await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await surface.getAttribute("style")).toBe(transform);
+    });
+  }
+
+  test("a rectangle uses the Properties bottom sheet at 681px", async ({ page }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+    await page.setViewportSize({ width: 681, height: 900 });
+    const id = await newCanvas(page, "Properties rectangle 681", elementPropertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const at = await elementSpot(page, "native", 320, 320);
+    await page.touchscreen.tap(at.x, at.y);
+    await page.locator("[data-node-id='card']").tap();
+    if ((await propertiesOf(page).count()) === 0) await propertiesToggle(page).tap();
+    const panel = propertiesOf(page);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
+    await expect(panel.getByRole("textbox", { name: "Radius", exact: true })).toBeVisible();
+    await expect.poll(async () => Math.abs(((await panel.boundingBox())?.y ?? 0) - 900 * 0.45)).toBeLessThan(2);
+    const box = await panel.boundingBox();
+    if (box === null) throw new Error("the Properties panel has no box");
+    expect(Math.round(box.x)).toBe(0);
+    expect(Math.round(box.width)).toBe(681);
+    expect(Math.abs(box.y - 900 * 0.45)).toBeLessThan(2.5);
+    expect(Math.abs(box.y + box.height - 900)).toBeLessThan(2.5);
+    expectPanelAtLeast(await panelControlSizes(panel), 43.9);
+  });
+
+  test("Comments keeps its narrow panel layout at 681px as before", async ({ page }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+    await page.setViewportSize({ width: 681, height: 900 });
+    const id = await newCanvas(page, "Comments boundary 681", propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await page.getByRole("button", { name: "Comments", exact: true }).tap();
+    const panel = page.locator("aside[aria-label='Comments']");
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    if (box === null) throw new Error("the Comments panel has no box");
+    expect(Math.round(box.x)).toBe(681 - 320);
+    expect(Math.round(box.y)).toBe(52);
+    expect(Math.round(box.width)).toBe(320);
+    expect(Math.abs(box.y + box.height - 900)).toBeLessThan(2.5);
+    const close = await panel.getByRole("button", { name: "Close", exact: true }).boundingBox();
+    if (close === null) throw new Error("the Comments Close button has no box");
+    expect(Math.round(close.height)).toBe(36);
+  });
+});
+
 type LayerTreeMetric = { readonly width: number; readonly height: number };
 type LayerTreeRowMetric = LayerTreeMetric & { readonly selected: boolean };
 type SelectedNameMetrics = {

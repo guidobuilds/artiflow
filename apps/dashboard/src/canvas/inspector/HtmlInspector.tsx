@@ -242,7 +242,7 @@ export function RefusalNotice({
         <Button
           variant="secondary"
           size="sm"
-          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
           onClick={onTryAgain}
         >
           Try again
@@ -250,7 +250,7 @@ export function RefusalNotice({
         <Button
           variant="ghost"
           size="sm"
-          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
           onClick={onUseSaved}
         >
           Use saved value
@@ -1497,7 +1497,7 @@ function ExportSection({
               <SegmentedItem
                 key={entry}
                 pressed={scale === entry}
-                className="w-full justify-center @max-[681px]:h-11"
+                className="w-full justify-center @max-[682px]:h-11"
                 onClick={() => setScale(entry)}
               >
                 {entry}x

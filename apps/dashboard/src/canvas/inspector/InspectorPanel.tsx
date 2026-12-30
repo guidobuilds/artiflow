@@ -218,7 +218,7 @@ function AlignSegmented({
             key={option}
             pressed={!mixed && value === option}
             disabled={disabled}
-            className="w-full justify-center @max-[681px]:h-11"
+            className="w-full justify-center @max-[682px]:h-11"
             onClick={() => onChange(option)}
           >
             {option}
@@ -412,7 +412,7 @@ function ArtboardSections({
                   <SegmentedItem
                     key={entry}
                     pressed={scale === entry}
-                    className="w-full justify-center @max-[681px]:h-11"
+                    className="w-full justify-center @max-[682px]:h-11"
                     onClick={() => setScale(entry)}
                   >
                     {entry}x
@@ -424,7 +424,7 @@ function ArtboardSections({
                 icon="down"
                 size="sm"
                 showLabel
-                className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+                className="@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3"
                 disabledReason={commands?.download.pending ? "Exporting…" : (downloadReason ?? undefined)}
                 onClick={() => commands?.download.run(scale)}
               />
@@ -528,7 +528,7 @@ function ActionRows({
   const hasCopy = actions.includes("copy-link");
   const hasPlay = actions.includes("play");
   const reason = hasOrder || hasDelete ? orderReason : copyReason;
-  const size = "@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3";
+  const size = "@max-[682px]:h-11 @max-[682px]:min-w-11 @max-[682px]:px-3";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1.5">

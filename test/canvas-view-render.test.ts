@@ -1238,8 +1238,8 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/);
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
   assert.match(tagBefore(locked, 'role="switch"', "button"), /\sdisabled(?:\s|=|>)/);
-  assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
-  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
+  assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[682px\]:h-11/);
+  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[682px\]:min-w-11/);
 });
 
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
