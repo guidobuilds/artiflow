@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Browser, Download, Page } from "@playwright/test";
+import type { Browser, Download, Locator, Page } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
@@ -249,6 +249,84 @@ const propertiesScene = (): SceneShape => {
   scene.frames.push(frameOf(scene, "checkout", "Checkout", { ...size, x: 720, html: PROPERTIES_HTML("Checkout") }));
   scene.nodes.push(noteOf("note-1", "A review note", 0, 520));
   return scene;
+};
+
+const LONG_LAYER_NAME = "A very long heading name that should wrap instead of being cut on touch";
+
+const LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"><title>Orders</title></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui"><section style="display:flex;flex-direction:column;gap:8px;width:460px;padding:16px;box-sizing:border-box"><h2 style="margin:0">Recent purchases this week</h2><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Juniper desk lamp</p><button style="width:96px;height:32px">View order</button></article><article style="display:flex;flex-direction:row;gap:12px;align-items:center"><p style="margin:0">Oak side table</p><button style="width:96px;height:32px">View order</button></article><div style="display:flex;flex-direction:row;gap:12px;align-items:center"><div><button aria-label="Close" style="width:32px;height:32px"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2 L14 14" stroke="currentColor"></path></svg></button></div><img alt="Walnut tray" width="80" height="60" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div><p hidden>Hidden note for reviewers</p><input type="password" placeholder="Password" value="fictional-secret"><p style="margin:0">A very long heading name that should wrap instead of being cut on touch</p></section><script>const token = "fictional-token";</script></body></html>`;
+
+const layersScene = (): SceneShape => {
+  const scene = emptyScene();
+  scene.frames.push(frameOf(scene, "orders", "Orders", { w: 1200, h: 900, html: LAYERS_HTML }));
+  return scene;
+};
+
+const layersSceneOf = (html: string, width = 1200, height = 900): SceneShape => {
+  const scene = emptyScene();
+  scene.frames.push(frameOf(scene, "orders", "Orders", { w: width, h: height, html }));
+  return scene;
+};
+
+const PARENT_WRAPPER_HTML = `<!doctype html><html style="width:640px;height:420px"><head><meta charset="utf-8"></head><body style="margin:0;width:640px;height:420px;font:16px/1.5 system-ui"><div><p>Wrapped text</p></div><p>Other text</p></body></html>`;
+
+const SVG_STROKE_HTML = `<!doctype html><html style="width:640px;height:420px"><head><meta charset="utf-8"></head><body style="margin:0;width:640px;height:420px;font:16px/1.5 system-ui"><h1>Icon card</h1><svg width="64" height="64" viewBox="0 0 64 64" style="display:block"><g><path d="M12 12 L52 52" stroke="#111111" stroke-width="6" fill="none"></path></g></svg><p>Icon caption</p></body></html>`;
+
+const LARGE_LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui"><div><p style="margin:0">Wrapped near top</p></div>${Array.from(
+  { length: 305 },
+  () => `<p style="margin:0">Repeated</p>`,
+).join("")}</body></html>`;
+
+const SCROLL_LAYERS_HTML = `<!doctype html><html style="width:1200px;height:900px"><head><meta charset="utf-8"></head><body style="margin:0;width:1200px;height:900px;font:16px/1.4 system-ui">${Array.from(
+  { length: 40 },
+  (_, index) => `<p style="margin:0">Short ${index}</p>`,
+).join("")}</body></html>`;
+
+const ORDER_ROWS = [
+  "Orders",
+  "Column Recent purchases this week",
+  "Heading Recent purchases this week",
+  "Row Juniper desk lamp",
+  "Text Juniper desk lamp",
+  "Button View order",
+  "Row Oak side table",
+  "Text Oak side table",
+  "Button View order",
+  "Row",
+  "Button Close",
+  "Image Walnut tray",
+  "Hidden text",
+  "Password field Password",
+  "Text A very long heading name that should wrap instead of being cut on touch",
+];
+
+const frameHtmlOf = async (page: Page, id: string, frame: string): Promise<string> => {
+  const { scene } = await sceneOf(page, id);
+  return String(scene.frames.find((entry) => entry.id === frame)?.html ?? "");
+};
+
+const elementLayersTree = (page: Page) => page.getByRole("tree", { name: "Element layers" });
+
+const layerCount = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-count");
+
+const layerFooter = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-footer");
+
+const layerShowMore = (page: Page) => page.locator(".canvas-element-layers .canvas-interior-more");
+
+const openOrdersLayers = async (page: Page): Promise<Locator> => {
+  await page.getByRole("button", { name: "Pages and layers", exact: true }).click();
+  const tree = elementLayersTree(page);
+  await expect(tree).toBeVisible();
+  await expect(tree.getByRole("treeitem").first()).toHaveAttribute("aria-label", "Orders");
+  return tree;
+};
+
+const expandOrdersRows = async (tree: Locator): Promise<void> => {
+  for (const label of ["Column Recent purchases this week", "Row Juniper desk lamp", "Row Oak side table", "Row"]) {
+    const row = tree.getByRole("treeitem", { name: label, exact: true });
+    await expect(row).toBeVisible();
+    if ((await row.getAttribute("aria-expanded")) === "false") await row.locator(".canvas-interior-toggle").click();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+  }
 };
 
 const selectFrame = (page: Page, name: string) =>
@@ -1896,7 +1974,7 @@ test.describe("canvas editor", () => {
         async () => {
           await page.getByRole("button", { name: "Pages and layers" }).click();
           await page.getByRole("treeitem").first().click();
-          await expect(heading).toHaveText("<html>");
+          await expect(heading).toHaveText("Orders");
           await page.getByRole("button", { name: "Pages and layers" }).click();
         },
       ],
@@ -2628,6 +2706,379 @@ test.describe("canvas editor", () => {
     await expect(panel.getByRole("button", { name: "Close" })).toBeInViewport();
   });
 
+  test("element layer names show readable roles and names without tags, hidden text, script text or field values", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders layers names", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const desktopMetrics = await tree.evaluate((node) => ({
+      rows: Array.from(node.querySelectorAll('[role="treeitem"]')).map((entry) => entry.getBoundingClientRect().height),
+      toggles: Array.from(
+        node.querySelectorAll('[role="treeitem"] .canvas-interior-toggle:not(.canvas-interior-toggle-empty)'),
+      ).map((entry) => entry.getBoundingClientRect().height),
+    }));
+    expect(desktopMetrics.rows.length).toBeGreaterThan(0);
+    expect(desktopMetrics.toggles.length).toBeGreaterThan(0);
+    for (const height of desktopMetrics.rows) expect.soft(height).toBeCloseTo(26, 1);
+    for (const height of desktopMetrics.toggles) expect.soft(height).toBeCloseTo(26, 1);
+    const rows = tree.getByRole("treeitem");
+    const labels = await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(labels).toEqual(ORDER_ROWS);
+    for (const label of labels) {
+      expect(label).not.toMatch(/<\/?[a-z]/i);
+      for (const secret of ["fictional-token", "Hidden note", "fictional-secret"])
+        expect(label.includes(secret), `${secret} in ${label}`).toBe(false);
+    }
+    const visible = await tree.innerText();
+    for (const forbidden of ["<button>", "<div>", "<section>", "fictional-token", "Hidden note", "fictional-secret"])
+      expect(visible.includes(forbidden), forbidden).toBe(false);
+    const viewOrder = tree.getByRole("treeitem", { name: "Button View order", exact: true }).first();
+    await viewOrder.hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("View order");
+    const tag = tooltip.locator(".canvas-interior-tooltip-tag");
+    await expect(tag).toHaveText("<button>");
+    await expect(tooltip.locator("h3")).toHaveCount(0);
+    await expect(tooltip.locator("button")).toHaveCount(0);
+    const tip = await tooltip.innerText();
+    for (const secret of ["fictional-token", "Hidden note", "fictional-secret"])
+      expect(tip.includes(secret), `${secret} in ${tip}`).toBe(false);
+  });
+
+  test("the second View order selects with the mouse or the keyboard, outlines its element and keeps Properties closed", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders layers selection", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const viewOrders = tree.getByRole("treeitem", { name: "Button View order", exact: true });
+    await expect(viewOrders).toHaveCount(2);
+    const heading = tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true });
+    const secondId = await viewOrders.nth(1).getAttribute("data-node-id");
+    if (secondId === null) throw new Error("the second View order has no node id");
+    const outline = page.locator(".canvas-interior-outline");
+    const secondButton = page
+      .frameLocator(".canvas-frame[data-frame-id='orders'] iframe")
+      .getByRole("button", { name: "View order", exact: true })
+      .nth(1);
+    const assertOutlineOnSecond = async () => {
+      await expect(outline).toHaveCount(1);
+      await expect(outline).toHaveAttribute("data-interior-element", secondId);
+      await expect(outline).toHaveAttribute("data-interior-tag", "button");
+      const target = await secondButton.boundingBox();
+      const box = await outline.boundingBox();
+      if (target === null || box === null) throw new Error("the outline or the second button has no box");
+      expect(Math.abs(box.x + box.width / 2 - (target.x + target.width / 2))).toBeLessThan(3);
+      expect(Math.abs(box.y + box.height / 2 - (target.y + target.height / 2))).toBeLessThan(3);
+    };
+    await viewOrders.nth(1).click();
+    await expect(viewOrders.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(heading).toHaveAttribute("aria-selected", "false");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await assertOutlineOnSecond();
+    await heading.click();
+    await expect(heading).toHaveAttribute("aria-selected", "true");
+    await expect(outline).toHaveAttribute("data-interior-tag", "h2");
+    await tree.getByRole("treeitem").first().focus();
+    await expect(tree.getByRole("treeitem").first()).toBeFocused();
+    for (let step = 0; step < 8; step += 1) await page.keyboard.press("ArrowDown");
+    await expect(page.locator('[role="treeitem"]:focus')).toHaveAttribute("data-node-id", secondId);
+    await page.keyboard.press("Enter");
+    await expect(viewOrders.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(heading).toHaveAttribute("aria-selected", "false");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await assertOutlineOnSecond();
+  });
+
+  test("typing i and pressing Right in the tree neither open Properties nor change the artboard", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers keys", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const before = await frameHtmlOf(page, id, "orders");
+    const orders = tree.getByRole("treeitem", { name: "Orders", exact: true });
+    await orders.click();
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".canvas-frame[data-frame-id='orders']")).toHaveAttribute(
+      "data-artboard-selected",
+      "true",
+    );
+    await page.keyboard.press("i");
+    await expect(tree.getByRole("treeitem", { name: "Image Walnut tray", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".canvas-frame[data-frame-id='orders']")).toHaveAttribute(
+      "data-artboard-selected",
+      "true",
+    );
+    expect(await frameHtmlOf(page, id, "orders")).toBe(before);
+  });
+
+  test("a saved heading edit updates its row and keeps selection, branches, scroll and focus", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers edit", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const headingRow = tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true });
+    await headingRow.click();
+    const headingId = await headingRow.getAttribute("data-node-id");
+    if (headingId === null) throw new Error("the heading row has no node id");
+    await expect(headingRow).toHaveAttribute("aria-selected", "true");
+    const list = page.locator(".canvas-interior-tree");
+    await list.evaluate((node) => {
+      (node as HTMLElement).scrollTop = 40;
+    });
+    const scroll = await list.evaluate((node) => (node as HTMLElement).scrollTop);
+    expect(scroll).toBeGreaterThan(0);
+    const rowsBefore = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    const headingBox = await page
+      .frameLocator(".canvas-frame[data-frame-id='orders'] iframe")
+      .getByRole("heading", { name: "Recent purchases this week" })
+      .boundingBox();
+    if (headingBox === null) throw new Error("the heading has no box");
+    const held = await holdWrites(page, id);
+    await page.mouse.dblclick(headingBox.x + 20, headingBox.y + headingBox.height / 2);
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Updated purchases");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-text-editing='true']")).toHaveCount(0);
+    await expect.poll(() => held.sent()).toBeGreaterThan(0);
+    const focusOf = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return {
+          tag: el?.tagName ?? "",
+          role: el?.getAttribute("role") ?? "",
+          id: el?.getAttribute("data-node-id") ?? "",
+        };
+      });
+    const focusBefore = await focusOf();
+    held.release();
+    const updated = tree.getByRole("treeitem", { name: "Heading Updated purchases", exact: true });
+    await expect(updated).toBeVisible();
+    await expect(updated).toHaveAttribute("data-node-id", headingId);
+    await expect(updated).toHaveAttribute("aria-selected", "true");
+    await expect(tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true })).toHaveCount(
+      0,
+    );
+    await expect.poll(async () => await frameHtmlOf(page, id, "orders")).toContain("Updated purchases");
+    const rowsAfter = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(rowsAfter).toEqual(
+      rowsBefore.map((label) =>
+        label === "Heading Recent purchases this week"
+          ? "Heading Updated purchases"
+          : label === "Column Recent purchases this week"
+            ? "Column Updated purchases"
+            : label,
+      ),
+    );
+    expect(await list.evaluate((node) => (node as HTMLElement).scrollTop)).toBe(scroll);
+    const focusAfter = await focusOf();
+    expect(focusAfter).toEqual(focusBefore);
+    expect(focusAfter.role).not.toBe("treeitem");
+  });
+
+  test("Select parent shows a wrapper row and the row goes away when the selection changes", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers parent", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const close = tree.getByRole("treeitem", { name: "Button Close", exact: true });
+    await close.click();
+    await expect(close).toHaveAttribute("aria-selected", "true");
+    await expect(close).toHaveAttribute("aria-level", "4");
+    await page.getByRole("button", { name: "Element actions for button", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(wrapper).toHaveAttribute("aria-expanded", "true");
+    await expect(tree.getByRole("treeitem", { name: "Button Close", exact: true })).toHaveAttribute("aria-level", "5");
+    await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-tag", "div");
+    await tree.getByRole("treeitem", { name: "Heading Recent purchases this week", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
+    await expect(tree.getByRole("treeitem", { name: "Button Close", exact: true })).toHaveAttribute("aria-level", "4");
+  });
+
+  test("Select parent from a text inside a collapsed wrapper keeps the header at N/N", async ({ page }) => {
+    const id = await newCanvas(page, "Orders wrapper count", layersSceneOf(PARENT_WRAPPER_HTML, 640, 420));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("3/3");
+    const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped text", exact: true });
+    await wrapped.click();
+    await expect(wrapped).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Element actions for p", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(layerCount(page)).toHaveText("3/3");
+    await tree.getByRole("treeitem", { name: "Text Other text", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
+    await expect(layerCount(page)).toHaveText("3/3");
+  });
+
+  test("clicking an svg stroke selects the path inside the g and keeps the svg row in place at N/N", async ({
+    page,
+  }) => {
+    const id = await newCanvas(page, "Orders svg count", layersSceneOf(SVG_STROKE_HTML, 640, 420));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("4/4");
+    const icon = tree.getByRole("treeitem", { name: "Icon", exact: true });
+    const iconId = await icon.getAttribute("data-node-id");
+    if (iconId === null) throw new Error("the svg row has no node id");
+    await expect(icon).toHaveAttribute("aria-level", "2");
+    await selectFrame(page, "Orders");
+    const path = page.frameLocator(".canvas-frame[data-frame-id='orders'] iframe").locator("svg path");
+    await expect(path).toHaveCount(1);
+    const box = await path.boundingBox();
+    if (box === null) throw new Error("the svg stroke has no box");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const selected = tree.locator('[role="treeitem"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toBeVisible();
+    await expect(selected).toHaveAttribute("aria-label", "Group");
+    await expect(selected).toHaveAttribute("aria-level", "4");
+    await expect(layerCount(page)).toHaveText("4/4");
+    await expect(icon).toHaveAttribute("data-node-id", iconId);
+    await expect(icon).toHaveAttribute("aria-level", "2");
+    await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toBeVisible();
+    const labels = await tree
+      .getByRole("treeitem")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+    expect(labels.slice(0, 4)).toEqual(["Orders", "Heading Icon card", "Icon", "Column"]);
+  });
+
+  test("a selected wrapper in a large tree keeps its selection, numbers and N/N after Show more", async ({ page }) => {
+    const id = await newCanvas(page, "Orders large count", layersSceneOf(LARGE_LAYERS_HTML));
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expect(layerCount(page)).toHaveText("300/307");
+    await expect(layerFooter(page)).toHaveText("… 7 more not shown");
+    await expect(layerShowMore(page)).toHaveText("Show more (7)");
+    const repeatedLabels = async () =>
+      tree
+        .getByRole("treeitem")
+        .evaluateAll((items) =>
+          items
+            .map((item) => [item.getAttribute("data-node-id"), item.getAttribute("aria-label")] as const)
+            .filter((entry) => (entry[1] ?? "").startsWith("Text Repeated, ")),
+        );
+    const before = new Map(await repeatedLabels());
+    expect(before.size).toBe(298);
+    const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped near top", exact: true });
+    await wrapped.click();
+    await page.getByRole("button", { name: "Element actions for p", exact: true }).click();
+    await page.getByRole("button", { name: "Select parent", exact: true }).click();
+    const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    await expect(layerCount(page)).toHaveText("299/307");
+    await expect(layerFooter(page)).toHaveText("… 8 more not shown");
+    await expect(layerShowMore(page)).toHaveText("Show more (8)");
+    for (const [entryId, label] of await repeatedLabels()) expect(before.get(entryId)).toBe(label);
+    await layerShowMore(page).click();
+    await expect(layerCount(page)).toHaveText("307/307");
+    await expect(layerFooter(page)).toHaveCount(0);
+    await expect(layerShowMore(page)).toHaveCount(0);
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveAttribute("aria-selected", "true");
+    const after = await repeatedLabels();
+    expect(after.length).toBe(305);
+    for (const [index, [entryId, label]] of after.entries()) {
+      expect(label).toBe(`Text Repeated, ${index + 1} of 305`);
+      const beforeLabel = before.get(entryId);
+      if (beforeLabel !== undefined) expect(label).toBe(beforeLabel);
+    }
+  });
+
+  test("a layer row moves as the editor", async ({ page }) => {
+    const id = await newCanvas(page, "Orders layers move", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const tree = await openOrdersLayers(page);
+    await expandOrdersRows(tree);
+    const juniper = tree.getByRole("treeitem", { name: "Row Juniper desk lamp", exact: true });
+    const oak = tree.getByRole("treeitem", { name: "Row Oak side table", exact: true });
+    await expect(juniper).toHaveAttribute("draggable", "true");
+    await expect(oak).toHaveAttribute("draggable", "true");
+    await oak.dragTo(juniper, { targetPosition: { x: 40, y: 2 } });
+    await expect
+      .poll(async () => {
+        const labels = await tree
+          .getByRole("treeitem")
+          .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+        return labels.indexOf("Row Oak side table") < labels.indexOf("Row Juniper desk lamp");
+      })
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const html = await frameHtmlOf(page, id, "orders");
+        return html.indexOf("Oak side table") < html.indexOf("Juniper desk lamp");
+      })
+      .toBe(true);
+  });
+
+  test("a view-only reader sees the same layer names and cannot drag rows", async ({ page, browser }) => {
+    const scene = layersScene();
+    const id = await newCanvas(page, "Orders layers reader", scene);
+    await saveSceneRevision(page, id, scene);
+    const cookie = await addReader(page, id);
+    const context = await browser.newContext();
+    await context.addCookies([
+      {
+        name: "artiflow.session_token",
+        value: cookie,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const reader = await context.newPage();
+    try {
+      await reader.goto(`${ORIGIN}/canvas/${id}`);
+      await expect(reader.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+      await selectFrame(reader, "Orders");
+      const tree = await openOrdersLayers(reader);
+      await expandOrdersRows(tree);
+      const labels = await tree
+        .getByRole("treeitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+      expect(labels).toEqual(ORDER_ROWS);
+      const draggable = await tree
+        .getByRole("treeitem")
+        .evaluateAll((items) => items.map((item) => (item as HTMLElement).draggable));
+      expect(draggable.every((value) => value === false)).toBe(true);
+      await expect(tree.getByRole("treeitem").first()).not.toHaveAttribute("draggable", "true");
+      const viewOrder = tree.getByRole("treeitem", { name: "Button View order", exact: true }).nth(1);
+      await viewOrder.click();
+      await expect(viewOrder).toHaveAttribute("aria-selected", "true");
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+
   test("a reader opens Properties and cannot edit from it", async ({ page, browser }) => {
     const scene = propertiesScene();
     const id = await newCanvas(page, "Properties reader", scene);
@@ -2735,5 +3186,1061 @@ test.describe("canvas with touch", () => {
     await expect(panel).toHaveCount(0);
     await tap("orders");
     await expect(panel).toHaveCount(0);
+  });
+
+  test("a narrow canvas gives the layer tree 44px targets, tap selection and a wrapped selected name", async ({
+    page,
+  }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+    const id = await newCanvas(page, "Layers touch", layersScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    await page.getByRole("button", { name: "Pages and layers", exact: true }).tap();
+    const tree = elementLayersTree(page);
+    await expect(tree).toBeVisible();
+    await expect(tree.getByRole("treeitem").first()).toHaveAttribute("aria-label", "Orders");
+    const section = tree.getByRole("treeitem", { name: "Column Recent purchases this week", exact: true });
+    await section.locator(".canvas-interior-toggle").tap();
+    await expect(section).toHaveAttribute("aria-expanded", "true");
+    const longRow = tree.getByRole("treeitem", {
+      name: "Text A very long heading name that should wrap instead of being cut on touch",
+      exact: true,
+    });
+    await expect(longRow).toBeVisible();
+    const metrics = await tree.evaluate((node) => ({
+      items: Array.from(node.querySelectorAll('[role="treeitem"]')).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
+      rows: Array.from(node.querySelectorAll('[role="treeitem"] .canvas-interior-row')).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
+      toggles: Array.from(
+        node.querySelectorAll('[role="treeitem"] .canvas-interior-toggle:not(.canvas-interior-toggle-empty)'),
+      ).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
+    }));
+    expect(metrics.items.length).toBeGreaterThan(0);
+    expect(metrics.rows.length).toBeGreaterThan(0);
+    expect(metrics.toggles.length).toBeGreaterThan(0);
+    for (const [width, height] of metrics.items) {
+      expect.soft(width).toBeGreaterThan(0);
+      expect.soft(height).toBeCloseTo(44, 1);
+    }
+    for (const [width, height] of metrics.rows) {
+      expect.soft(width).toBeGreaterThan(0);
+      expect.soft(height).toBeCloseTo(44, 1);
+    }
+    for (const [width, height] of metrics.toggles) {
+      expect.soft(width).toBeCloseTo(44, 1);
+      expect.soft(height).toBeCloseTo(44, 1);
+    }
+    const ordersRow = tree.getByRole("treeitem", { name: "Orders", exact: true });
+    await tree.evaluate((node) => {
+      (node as HTMLElement).scrollTop = 0;
+    });
+    await ordersRow.tap();
+    await expect(ordersRow).toHaveAttribute("aria-selected", "true");
+    expect(await tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBe(0);
+    await tree.evaluate((node) => {
+      const entry = node as HTMLElement;
+      entry.scrollTop = entry.scrollHeight;
+    });
+    expect(await tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(0);
+    await longRow.tap();
+    await expect(longRow).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(async () =>
+        tree.evaluate((node) => {
+          const selected = node.querySelector('[role="treeitem"][aria-selected="true"]');
+          if (!(selected instanceof HTMLElement)) return false;
+          const rowRect = selected.getBoundingClientRect();
+          const treeRect = node.getBoundingClientRect();
+          return rowRect.top >= treeRect.top - 0.5 && rowRect.bottom <= treeRect.bottom + 0.5;
+        }),
+      )
+      .toBe(true);
+    const longId = await longRow.getAttribute("data-node-id");
+    await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId ?? "");
+    await expect(propertiesOf(page)).toHaveCount(0);
+    const name = await longRow.locator(".canvas-interior-name").evaluate((node) => {
+      const entry = node as HTMLElement;
+      const style = getComputedStyle(entry);
+      const rect = entry.getBoundingClientRect();
+      return {
+        whiteSpace: style.whiteSpace,
+        overflow: style.overflow,
+        textOverflow: style.textOverflow,
+        scrollWidth: entry.scrollWidth,
+        clientWidth: entry.clientWidth,
+        height: rect.height,
+        text: entry.textContent,
+      };
+    });
+    expect(name.whiteSpace).toBe("normal");
+    expect(name.overflow).toBe("visible");
+    expect(name.textOverflow).toBe("clip");
+    expect(name.height).toBeGreaterThan(20);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1);
+    expect(name.text).toBe("A very long heading name that should wrap instead of being cut on touch");
+  });
+});
+
+type LayerTreeMetric = { readonly width: number; readonly height: number };
+type LayerTreeRowMetric = LayerTreeMetric & { readonly selected: boolean };
+type SelectedNameMetrics = {
+  readonly whiteSpace: string;
+  readonly overflow: string;
+  readonly textOverflow: string;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly height: number;
+  readonly text: string | null;
+};
+
+const layerTreeMetrics = (
+  tree: Locator,
+): Promise<{
+  readonly items: readonly LayerTreeMetric[];
+  readonly rows: readonly LayerTreeRowMetric[];
+  readonly toggles: readonly LayerTreeMetric[];
+}> =>
+  tree.evaluate((node) => {
+    const sizeOf = (entry: Element): LayerTreeMetric => {
+      const rect = entry.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    };
+    return {
+      items: Array.from(node.querySelectorAll('[role="treeitem"]')).map(sizeOf),
+      rows: Array.from(node.querySelectorAll('[role="treeitem"] .canvas-interior-row')).map((entry) => ({
+        ...sizeOf(entry),
+        selected: entry.closest('[role="treeitem"]')?.getAttribute("aria-selected") === "true",
+      })),
+      toggles: Array.from(
+        node.querySelectorAll('[role="treeitem"] .canvas-interior-toggle:not(.canvas-interior-toggle-empty)'),
+      ).map(sizeOf),
+    };
+  });
+
+const selectedNameOf = (row: Locator): Promise<SelectedNameMetrics> =>
+  row.locator(".canvas-interior-name").evaluate((node) => {
+    const entry = node as HTMLElement;
+    const style = getComputedStyle(entry);
+    const rect = entry.getBoundingClientRect();
+    return {
+      whiteSpace: style.whiteSpace,
+      overflow: style.overflow,
+      textOverflow: style.textOverflow,
+      scrollWidth: entry.scrollWidth,
+      clientWidth: entry.clientWidth,
+      height: rect.height,
+      text: entry.textContent,
+    };
+  });
+
+const selectedRowInsideTree = (tree: Locator): Promise<boolean> =>
+  tree.evaluate((node) => {
+    const selected = node.querySelector('[role="treeitem"][aria-selected="true"]');
+    if (!(selected instanceof HTMLElement)) return false;
+    const rowRect = selected.getBoundingClientRect();
+    const treeRect = node.getBoundingClientRect();
+    return (
+      rowRect.top >= treeRect.top - 0.5 &&
+      rowRect.bottom <= treeRect.bottom + 0.5 &&
+      rowRect.left >= treeRect.left - 0.5 &&
+      rowRect.right <= treeRect.right + 0.5
+    );
+  });
+
+const assertSelectedName = (name: SelectedNameMetrics, narrow: boolean, coarse: boolean, expected: string): void => {
+  expect(name.text).toBe(expected);
+  if (narrow || coarse) {
+    expect(name.whiteSpace).toBe("normal");
+    expect(name.overflow).toBe("visible");
+    expect(name.textOverflow).toBe("clip");
+    expect(name.height).toBeGreaterThan(20);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1);
+  } else {
+    expect(name.whiteSpace).toBe("nowrap");
+    expect(name.overflow).toBe("hidden");
+    expect(name.textOverflow).toBe("ellipsis");
+    expect(name.height).toBeLessThanOrEqual(20);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+  }
+};
+
+const activate = async (target: Locator, coarse: boolean): Promise<void> => {
+  if (coarse) await target.tap();
+  else await target.click();
+};
+
+const stageWidthOf = (page: Page): Promise<number> =>
+  page.locator(".canvas-stage").evaluate((node) => node.getBoundingClientRect().width);
+
+const commentsPanel = (page: Page) => page.locator("aside[aria-label='Comments']");
+
+const commentsPanelWidthOf = async (page: Page): Promise<number> => {
+  await expect(commentsPanel(page)).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        return stage === null ? 0 : window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    )
+    .toBeGreaterThan(0);
+  return page.evaluate(() => {
+    const stage = document.querySelector(".canvas-stage");
+    if (stage === null) throw new Error("the canvas stage is missing");
+    return window.innerWidth - stage.getBoundingClientRect().width;
+  });
+};
+
+const prepareCommentsWindow = async (page: Page, coarse: boolean, canvasWidth: number): Promise<number> => {
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  const panelWidth = await commentsPanelWidthOf(page);
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  const windowWidth = panelWidth + canvasWidth;
+  await page.setViewportSize({ width: windowWidth, height: 900 });
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  expect(await page.evaluate(() => window.innerWidth)).toBe(windowWidth);
+  return windowWidth;
+};
+
+const assertLayerTreeLayout = async (page: Page, tree: Locator, width: number, coarse: boolean): Promise<void> => {
+  const narrow = width <= 681;
+  const stage = page.locator(".canvas-stage");
+  await expect(stage).toHaveCount(1);
+  expect(await stage.evaluate((node) => node.getBoundingClientRect().width)).toBe(width);
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(coarse);
+  const section = tree.getByRole("treeitem", { name: "Column Recent purchases this week", exact: true });
+  const sectionToggle = section.locator(".canvas-interior-toggle");
+  if (coarse) await sectionToggle.tap();
+  else await sectionToggle.click();
+  await expect(section).toHaveAttribute("aria-expanded", "true");
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await expect(longRow).toBeVisible();
+  await expect(longRow).toHaveAttribute("aria-selected", "false");
+  const metrics = await layerTreeMetrics(tree);
+  expect(metrics.items.length).toBeGreaterThan(0);
+  expect(metrics.rows.length).toBeGreaterThan(0);
+  expect(metrics.toggles.length).toBeGreaterThan(0);
+  for (const item of metrics.items) {
+    expect.soft(item.width).toBeGreaterThan(0);
+    expect.soft(item.height).toBeCloseTo(narrow ? 44 : 26, 1);
+  }
+  for (const row of metrics.rows) {
+    expect.soft(row.width).toBeGreaterThan(0);
+    expect.soft(row.height).toBeCloseTo(narrow ? 44 : 26, 1);
+  }
+  for (const toggle of metrics.toggles) {
+    expect.soft(toggle.width).toBeCloseTo(narrow ? 44 : 16, 1);
+    expect.soft(toggle.height).toBeCloseTo(narrow ? 44 : 26, 1);
+  }
+  if (coarse) await longRow.tap();
+  else await longRow.click();
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  const longId = await longRow.getAttribute("data-node-id");
+  if (longId === null) throw new Error("the long layer row has no node id");
+  await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId);
+  await expect(propertiesOf(page)).toHaveCount(0);
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  assertSelectedName(await selectedNameOf(longRow), narrow, coarse, LONG_LAYER_NAME);
+  const branch = tree.getByRole("treeitem", { name: "Row Juniper desk lamp", exact: true });
+  const branchToggle = branch.locator(".canvas-interior-toggle");
+  await expect(branch).toHaveAttribute("aria-expanded", "false");
+  if (coarse) await branchToggle.tap();
+  else await branchToggle.click();
+  await expect(branch).toHaveAttribute("aria-expanded", "true");
+  await expect(tree.getByRole("treeitem", { name: "Text Juniper desk lamp", exact: true })).toBeVisible();
+  await expect(branch).toHaveAttribute("aria-selected", "false");
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId);
+  await expect(propertiesOf(page)).toHaveCount(0);
+  if (coarse) await branchToggle.tap();
+  else await branchToggle.click();
+  await expect(branch).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.getByRole("treeitem", { name: "Text Juniper desk lamp", exact: true })).toHaveCount(0);
+  await expect(branch).toHaveAttribute("aria-selected", "false");
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId);
+  await expect(propertiesOf(page)).toHaveCount(0);
+};
+
+const runLayerTreeTableCase = async (
+  page: Page,
+  width: number,
+  coarse: boolean,
+  commentsOpen: boolean,
+): Promise<void> => {
+  const id = await newCanvas(
+    page,
+    `Layers ${width} ${coarse ? "coarse" : "fine"}${commentsOpen ? " comments" : ""}`,
+    layersScene(),
+  );
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  await expect(page.locator("[data-artifact-frame]")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  if (commentsOpen) {
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
+    const panel = commentsPanel(page);
+    await expect(panel).toBeVisible();
+    const panelWidth = await commentsPanelWidthOf(page);
+    await page.setViewportSize({ width: panelWidth + width, height: 900 });
+    await expect(panel).toBeVisible();
+    await expect.poll(() => stageWidthOf(page)).toBe(width);
+  }
+  await assertLayerTreeLayout(page, tree, width, coarse);
+};
+
+type OpenCloseState = {
+  readonly page: Page;
+  readonly tree: Locator;
+  readonly windowWidth: number;
+  readonly canvasWidth: number;
+  readonly coarse: boolean;
+  readonly selectedId: string;
+  readonly expandedIds: readonly string[];
+  readonly count: string;
+  readonly longName?: string;
+  readonly revealedShort?: boolean;
+};
+
+const assertOpenCloseState = async ({
+  page,
+  tree,
+  windowWidth,
+  canvasWidth,
+  coarse,
+  selectedId,
+  expandedIds,
+  count,
+  longName,
+  revealedShort = false,
+}: OpenCloseState): Promise<void> => {
+  const narrow = canvasWidth <= 681;
+  const rowHeight = narrow ? 44 : 26;
+  const toggleWidth = narrow ? 44 : 16;
+  expect(await page.evaluate(() => window.innerWidth)).toBe(windowWidth);
+  await expect.poll(() => stageWidthOf(page)).toBe(canvasWidth);
+  await expect
+    .poll(async () => {
+      const metrics = await layerTreeMetrics(tree);
+      return metrics.rows[0]?.height ?? 0;
+    })
+    .toBeCloseTo(rowHeight, 1);
+  const metrics = await layerTreeMetrics(tree);
+  expect(metrics.rows.length).toBeGreaterThan(0);
+  expect(metrics.toggles.length).toBeGreaterThan(0);
+  const selected = tree.locator('[role="treeitem"][aria-selected="true"]');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveAttribute("data-node-id", selectedId);
+  for (const row of metrics.rows) {
+    expect.soft(row.width).toBeGreaterThan(0);
+    if (row.selected) {
+      if (narrow) expect.soft(row.height).toBeGreaterThanOrEqual(43.5);
+      else if (coarse && longName !== undefined) expect.soft(row.height).toBeGreaterThanOrEqual(25.5);
+      else expect.soft(row.height).toBeCloseTo(26, 1);
+    } else {
+      expect.soft(row.height).toBeCloseTo(narrow ? 44 : 26, 1);
+    }
+  }
+  for (const toggle of metrics.toggles) {
+    expect.soft(toggle.width).toBeCloseTo(toggleWidth, 1);
+    expect.soft(toggle.height).toBeCloseTo(rowHeight, 1);
+  }
+  if (longName !== undefined) assertSelectedName(await selectedNameOf(selected), narrow, coarse, longName);
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  if (revealedShort) {
+    await expect.poll(async () => await tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(0);
+  }
+  await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", selectedId);
+  await expect(propertiesOf(page)).toHaveCount(0);
+  const nowExpanded = await tree.evaluate((node) =>
+    Array.from(node.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).map(
+      (entry) => entry.getAttribute("data-node-id") ?? "",
+    ),
+  );
+  expect(nowExpanded).toEqual(expandedIds);
+  await expect(layerCount(page)).toHaveText(count);
+};
+
+const expandedIdsOf = (tree: Locator): Promise<string[]> =>
+  tree.evaluate((node) =>
+    Array.from(node.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).map(
+      (entry) => entry.getAttribute("data-node-id") ?? "",
+    ),
+  );
+
+const runOpenCloseCase = async (page: Page, coarse: boolean, targetCanvasWidth: number): Promise<void> => {
+  const id = await newCanvas(
+    page,
+    `Layers open close ${targetCanvasWidth} ${coarse ? "coarse" : "fine"}`,
+    layersScene(),
+  );
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  const windowWidth = await prepareCommentsWindow(page, coarse, targetCanvasWidth);
+  const section = tree.getByRole("treeitem", { name: "Column Recent purchases this week", exact: true });
+  await activate(section.locator(".canvas-interior-toggle"), coarse);
+  await expect(section).toHaveAttribute("aria-expanded", "true");
+  const branch = tree.getByRole("treeitem", { name: "Row Juniper desk lamp", exact: true });
+  await activate(branch.locator(".canvas-interior-toggle"), coarse);
+  await expect(branch).toHaveAttribute("aria-expanded", "true");
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await expect(longRow).toBeVisible();
+  await activate(longRow, coarse);
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  const selectedId = await longRow.getAttribute("data-node-id");
+  if (selectedId === null) throw new Error("the long layer row has no node id");
+  const count = (await layerCount(page).textContent()) ?? "";
+  expect(count).toMatch(/^\d+\/\d+$/);
+  const expandedIds = await expandedIdsOf(tree);
+  expect(expandedIds.length).toBeGreaterThanOrEqual(2);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: targetCanvasWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+};
+
+const runScrollRevealCase = async (page: Page, coarse: boolean): Promise<void> => {
+  const id = await newCanvas(
+    page,
+    `Layers scroll reveal ${coarse ? "coarse" : "fine"}`,
+    layersSceneOf(SCROLL_LAYERS_HTML),
+  );
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  const windowWidth = await prepareCommentsWindow(page, coarse, 681);
+  const shortRow = tree.getByRole("treeitem", { name: "Text Short 10", exact: true });
+  await expect(shortRow).toBeVisible();
+  await activate(shortRow, coarse);
+  await expect(shortRow).toHaveAttribute("aria-selected", "true");
+  const selectedId = await shortRow.getAttribute("data-node-id");
+  if (selectedId === null) throw new Error("the short layer row has no node id");
+  const count = (await layerCount(page).textContent()) ?? "";
+  expect(count).toMatch(/^\d+\/\d+$/);
+  const expandedIds = await expandedIdsOf(tree);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+  });
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    revealedShort: true,
+  });
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+  });
+};
+
+const treeLayoutStable = (tree: Locator, expectedRowHeight = 44): Promise<boolean> =>
+  tree.evaluate(async (node, expected) => {
+    const measure = () => {
+      const row = node.querySelector('[role="treeitem"] .canvas-interior-row');
+      return {
+        height: node.scrollHeight,
+        rowHeight: row?.getBoundingClientRect().height ?? 0,
+      };
+    };
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const first = measure();
+    await frame();
+    const second = measure();
+    await frame();
+    const third = measure();
+    return (
+      first.height === second.height &&
+      second.height === third.height &&
+      third.rowHeight >= expected - 0.5 &&
+      third.rowHeight <= expected + 0.5
+    );
+  }, expectedRowHeight);
+
+const runReducedMotionRevealCase = async (page: Page): Promise<void> => {
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  const id = await newCanvas(page, "Layers reduced motion reveal", layersScene());
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  const panelWidth = await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        return stage === null ? 0 : window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    )
+    .toBeGreaterThan(0)
+    .then(async () =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        if (stage === null) throw new Error("the canvas stage is missing");
+        return window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    );
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  const windowWidth = panelWidth + 681;
+  await page.setViewportSize({ width: windowWidth, height: 900 });
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  expect(await page.evaluate(() => window.innerWidth)).toBe(windowWidth);
+  await expandOrdersRows(tree);
+  const expandedIds = await expandedIdsOf(tree);
+  expect(expandedIds).toHaveLength(5);
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await longRow.click();
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
+  const commentsOpen = commentsPanel(page);
+  await expect(commentsOpen).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await expect.poll(() => treeLayoutStable(tree)).toBe(true);
+  expect(await selectedRowInsideTree(tree)).toBe(true);
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+};
+
+const assertLayerMediaQueries = async (page: Page, coarse: boolean, reduced: boolean): Promise<void> => {
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(coarse);
+  expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(coarse);
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reduced);
+};
+
+const openLayersTree = async (page: Page, title: string, scene: SceneShape = layersScene()): Promise<Locator> => {
+  const id = await newCanvas(page, title, scene);
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  return openOrdersLayers(page);
+};
+
+const selectLongRow = async (
+  page: Page,
+  tree: Locator,
+  coarse: boolean,
+): Promise<{ readonly selectedId: string; readonly count: string; readonly expandedIds: readonly string[] }> => {
+  await expandOrdersRows(tree);
+  const expandedIds = await expandedIdsOf(tree);
+  expect(expandedIds).toHaveLength(5);
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await activate(longRow, coarse);
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  const selectedId = await longRow.getAttribute("data-node-id");
+  if (selectedId === null) throw new Error("the long layer row has no node id");
+  const count = (await layerCount(page).textContent()) ?? "";
+  expect(count).toMatch(/^\d+\/\d+$/);
+  return { selectedId, count, expandedIds };
+};
+
+const assertTreeStep = async (tree: Locator, expectedRowHeight: number): Promise<void> => {
+  await expect.poll(() => treeLayoutStable(tree, expectedRowHeight)).toBe(true);
+};
+
+const runCommentsMotionCase = async (
+  page: Page,
+  canvasWidth: number,
+  coarse: boolean,
+  reduced: boolean,
+): Promise<void> => {
+  const tree = await openLayersTree(
+    page,
+    `Layers motion ${canvasWidth} ${coarse ? "coarse" : "fine"} ${reduced ? "reduced" : "normal"}`,
+  );
+  const windowWidth = await prepareCommentsWindow(page, coarse, canvasWidth);
+  await assertLayerMediaQueries(page, coarse, reduced);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, coarse);
+  const state = { page, tree, windowWidth, coarse, selectedId, expandedIds, count, longName: LONG_LAYER_NAME };
+  await assertTreeStep(tree, 26);
+  await assertOpenCloseState({ ...state, canvasWidth: windowWidth });
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(canvasWidth);
+  await assertTreeStep(tree, canvasWidth <= 681 ? 44 : 26);
+  await assertOpenCloseState({ ...state, canvasWidth });
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "false");
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  await assertTreeStep(tree, 26);
+  await assertOpenCloseState({ ...state, canvasWidth: windowWidth });
+};
+
+const startScrollRecorder = (tree: Locator): Promise<void> =>
+  tree.evaluate((node) => {
+    const host = window as unknown as { __layerScrollRecorder?: { samples: number[]; frame: number; active: boolean } };
+    const entry = { samples: [(node as HTMLElement).scrollTop], frame: 0, active: true };
+    const tick = () => {
+      if (!entry.active) return;
+      entry.samples.push((node as HTMLElement).scrollTop);
+      entry.frame = requestAnimationFrame(tick);
+    };
+    entry.frame = requestAnimationFrame(tick);
+    host.__layerScrollRecorder = entry;
+  });
+
+const stopScrollRecorder = (page: Page): Promise<number[]> =>
+  page.evaluate(() => {
+    const host = window as unknown as { __layerScrollRecorder?: { samples: number[]; frame: number; active: boolean } };
+    const entry = host.__layerScrollRecorder;
+    if (entry === undefined) throw new Error("the scroll recorder is missing");
+    entry.active = false;
+    cancelAnimationFrame(entry.frame);
+    delete host.__layerScrollRecorder;
+    return entry.samples;
+  });
+
+const runScrollJumpCase = async (page: Page, coarse: boolean, reduced: boolean): Promise<void> => {
+  const tree = await openLayersTree(page, `Layers motion scroll ${reduced ? "reduced" : "normal"}`);
+  const windowWidth = await prepareCommentsWindow(page, coarse, 681);
+  await assertLayerMediaQueries(page, coarse, reduced);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, coarse);
+  await assertTreeStep(tree, 26);
+  const before = await tree.evaluate((node) => (node as HTMLElement).scrollTop);
+  if (reduced) await startScrollRecorder(tree);
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await assertTreeStep(tree, 44);
+  if (reduced) {
+    await tree.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const samples = await stopScrollRecorder(page);
+    const jumps = samples.filter((value, index) => index === 0 || value !== samples[index - 1]);
+    expect(jumps).toHaveLength(2);
+    expect(jumps[0]).toBe(before);
+    expect(jumps[1]).toBeGreaterThan(before);
+    const final = await tree.evaluate((node) => (node as HTMLElement).scrollTop);
+    expect(jumps[1]).toBe(final);
+    expect(await selectedRowInsideTree(tree)).toBe(true);
+  } else {
+    await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+    await expect.poll(() => tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(before);
+  }
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+};
+
+const runReducedMotionResizeCase = async (page: Page): Promise<void> => {
+  const tree = await openLayersTree(page, "Layers reduced motion resize");
+  await page.setViewportSize({ width: 682, height: 900 });
+  await expect.poll(() => stageWidthOf(page)).toBe(682);
+  await assertLayerMediaQueries(page, false, true);
+  await expect(commentsPanel(page)).toHaveCount(0);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, false);
+  for (const width of [682, 681, 680, 681, 682]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => stageWidthOf(page)).toBe(width);
+    expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+    await assertTreeStep(tree, width <= 681 ? 44 : 26);
+    await assertOpenCloseState({
+      page,
+      tree,
+      windowWidth: width,
+      canvasWidth: width,
+      coarse: false,
+      selectedId,
+      expandedIds,
+      count,
+      longName: LONG_LAYER_NAME,
+    });
+  }
+};
+
+const runReducedMotionScrollRevealCase = async (page: Page, coarse: boolean): Promise<void> => {
+  await assertLayerMediaQueries(page, coarse, true);
+  await runScrollRevealCase(page, coarse);
+};
+
+const runReducedMotionWrapperCase = async (page: Page, coarse: boolean): Promise<void> => {
+  await assertLayerMediaQueries(page, coarse, true);
+  await runWrapperOpenCloseCase(page, coarse);
+};
+
+const runReducedMotionFocusCase = async (page: Page): Promise<void> => {
+  await assertLayerMediaQueries(page, false, true);
+  await runFocusOpenCloseCase(page);
+};
+
+const runReducedMotionButtonFocusCase = async (page: Page): Promise<void> => {
+  const tree = await openLayersTree(page, "Layers reduced motion button focus");
+  const windowWidth = await prepareCommentsWindow(page, false, 681);
+  await assertLayerMediaQueries(page, false, true);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, false);
+  const commentsButton = page.getByRole("button", { name: "Comments", exact: true });
+  await commentsButton.click();
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(commentsButton).toBeFocused();
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await assertTreeStep(tree, 44);
+  await expect(commentsButton).toBeFocused();
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse: false,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+  await expect(commentsButton).toBeFocused();
+};
+
+const runWrapperOpenCloseCase = async (page: Page, coarse: boolean): Promise<void> => {
+  const id = await newCanvas(
+    page,
+    `Layers wrapper open close ${coarse ? "coarse" : "fine"}`,
+    layersSceneOf(PARENT_WRAPPER_HTML, 640, 420),
+  );
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  const windowWidth = await prepareCommentsWindow(page, coarse, 681);
+  await expect(layerCount(page)).toHaveText("3/3");
+  const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped text", exact: true });
+  await activate(wrapped, coarse);
+  await expect(wrapped).toHaveAttribute("aria-selected", "true");
+  await activate(page.getByRole("button", { name: "Element actions for p", exact: true }), coarse);
+  await activate(page.getByRole("button", { name: "Select parent", exact: true }), coarse);
+  const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+  await expect(wrapper).toBeVisible();
+  await expect(wrapper).toHaveAttribute("aria-selected", "true");
+  const selectedId = await wrapper.getAttribute("data-node-id");
+  if (selectedId === null) throw new Error("the wrapper row has no node id");
+  const count = (await layerCount(page).textContent()) ?? "";
+  expect(count).toBe("3/3");
+  const expandedIds = await expandedIdsOf(tree);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+  });
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+  });
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: windowWidth,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+  });
+  await expect(layerCount(page)).toHaveText("3/3");
+  await expect(wrapper).toHaveAttribute("aria-selected", "true");
+};
+
+const tabStopsOf = (tree: Locator): Promise<string[]> =>
+  tree
+    .locator('[role="treeitem"][tabindex="0"]')
+    .evaluateAll((items) => items.map((entry) => entry.getAttribute("data-node-id") ?? ""));
+
+const runFocusOpenCloseCase = async (page: Page): Promise<void> => {
+  const id = await newCanvas(page, "Layers focus open close", layersScene());
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  const tree = await openOrdersLayers(page);
+  const windowWidth = await prepareCommentsWindow(page, false, 681);
+  const section = tree.getByRole("treeitem", { name: "Column Recent purchases this week", exact: true });
+  await section.locator(".canvas-interior-toggle").click();
+  await expect(section).toHaveAttribute("aria-expanded", "true");
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await longRow.click();
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  await longRow.focus();
+  await page.keyboard.press("ArrowUp");
+  const focused = await page.evaluate(() => ({
+    role: document.activeElement?.getAttribute("role") ?? "",
+    id: document.activeElement?.getAttribute("data-node-id") ?? "",
+  }));
+  expect(focused.role).toBe("treeitem");
+  expect(focused.id).not.toBe("");
+  const selectedId = await longRow.getAttribute("data-node-id");
+  expect(focused.id).not.toBe(selectedId);
+  expect(await tabStopsOf(tree)).toEqual([focused.id]);
+  await page.getByRole("button", { name: "Comments", exact: true }).evaluate((node) => (node as HTMLElement).click());
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-node-id") ?? "")).toBe(focused.id);
+  expect(await tabStopsOf(tree)).toEqual([focused.id]);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-node-id") ?? "")).toBe(focused.id);
+  expect(await tabStopsOf(tree)).toEqual([focused.id]);
+};
+
+test.describe("layer tree layout across the 681px boundary", () => {
+  test.beforeEach(async ({ page }) => {
+    if ((await readSession(page)) === null) await writeSession(page, await signIn());
+  });
+
+  for (const width of [680, 681, 682]) {
+    for (const coarse of [false, true]) {
+      test.describe(`${width}px with a ${coarse ? "coarse" : "fine"} pointer`, () => {
+        test.use({ viewport: { width, height: 900 }, hasTouch: coarse });
+
+        test("gives the layer tree its targets and wraps or cuts the selected long name", async ({ page }) => {
+          await runLayerTreeTableCase(page, width, coarse, false);
+        });
+      });
+
+      test.describe(`${width}px with a ${coarse ? "coarse" : "fine"} pointer and Comments open`, () => {
+        test.use({ viewport: { width: 1280, height: 900 }, hasTouch: coarse });
+
+        test("gives the layer tree its targets and wraps or cuts the selected long name", async ({ page }) => {
+          await runLayerTreeTableCase(page, width, coarse, true);
+        });
+      });
+    }
+  }
+
+  for (const coarse of [false, true]) {
+    test.describe(`Comments open and close on a 681px canvas with a ${coarse ? "coarse" : "fine"} pointer`, () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: coarse });
+
+      test("flips the layout and keeps the selection, outline, open branches and count", async ({ page }) => {
+        await runOpenCloseCase(page, coarse, 681);
+      });
+
+      test("reveals a short selected row that would leave a scrolled tall tree", async ({ page }) => {
+        await runScrollRevealCase(page, coarse);
+      });
+    });
+
+    test.describe(`Comments open and close on a 682px canvas with a ${coarse ? "coarse" : "fine"} pointer`, () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: coarse });
+
+      test("keeps the rows wide", async ({ page }) => {
+        await runOpenCloseCase(page, coarse, 682);
+      });
+    });
+
+    test.describe(`Comments open and close with a selected collapsed wrapper at 681px and a ${coarse ? "coarse" : "fine"} pointer`, () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: coarse });
+
+      test("keeps the header at 3/3 and the wrapper selected", async ({ page }) => {
+        await runWrapperOpenCloseCase(page, coarse);
+      });
+    });
+  }
+
+  test.describe("Comments open and close with keyboard focus on a 681px canvas", () => {
+    test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false });
+
+    test("keeps focus on the row and keeps one tree tab stop", async ({ page }) => {
+      await runFocusOpenCloseCase(page);
+    });
+  });
+
+  test.describe("Comments open on a 681px canvas with reduced motion", () => {
+    test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+    test("keeps the last selected long row inside the tree after the layout flips", async ({ page }) => {
+      await runReducedMotionRevealCase(page);
+    });
+  });
+
+  test.describe("681px with a fine pointer", () => {
+    test.use({ viewport: { width: 681, height: 900 }, hasTouch: false });
+
+    test("a selected collapsed wrapper keeps the header at N/N", async ({ page }) => {
+      const id = await newCanvas(page, "Layers wrapper count narrow", layersSceneOf(PARENT_WRAPPER_HTML, 640, 420));
+      await page.goto(`/canvas/${id}`);
+      await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+      const frame = page.locator("[data-artifact-frame]");
+      await expect(frame).toHaveCount(1);
+      expect(await frame.evaluate((node) => node.getBoundingClientRect().width)).toBe(681);
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(false);
+      const tree = await openOrdersLayers(page);
+      await expect(layerCount(page)).toHaveText("3/3");
+      const wrapped = tree.getByRole("treeitem", { name: "Text Wrapped text", exact: true });
+      await wrapped.click();
+      await expect(wrapped).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("button", { name: "Element actions for p", exact: true }).click();
+      await page.getByRole("button", { name: "Select parent", exact: true }).click();
+      const wrapper = tree.getByRole("treeitem", { name: "Column", exact: true });
+      await expect(wrapper).toBeVisible();
+      await expect(wrapper).toHaveAttribute("aria-selected", "true");
+      await expect(layerCount(page)).toHaveText("3/3");
+      await tree.getByRole("treeitem", { name: "Text Other text", exact: true }).click();
+      await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
+      await expect(layerCount(page)).toHaveText("3/3");
+    });
+  });
+
+  test.describe("layer tree motion across the 681px boundary", () => {
+    for (const reduced of [false, true]) {
+      for (const coarse of [false, true]) {
+        for (const width of [680, 681, 682]) {
+          test.describe(`Comments open and close at ${width}px with a ${coarse ? "coarse" : "fine"} pointer and ${reduced ? "reduced" : "normal"} motion`, () => {
+            test.use({
+              viewport: { width: 1280, height: 900 },
+              hasTouch: coarse,
+              reducedMotion: reduced ? "reduce" : "no-preference",
+            });
+
+            test("resizes the rows and keeps the last selected long row inside the tree", async ({ page }) => {
+              await runCommentsMotionCase(page, width, coarse, reduced);
+            });
+          });
+        }
+      }
+    }
+
+    for (const reduced of [false, true]) {
+      test.describe(`Comments open scroll with ${reduced ? "reduced" : "normal"} motion at 681px`, () => {
+        test.use({
+          viewport: { width: 1280, height: 900 },
+          hasTouch: false,
+          reducedMotion: reduced ? "reduce" : "no-preference",
+        });
+
+        test("reaches the end with the selected long row inside the tree", async ({ page }) => {
+          await runScrollJumpCase(page, false, reduced);
+        });
+      });
+    }
+
+    test.describe("no panel resize with reduced motion", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("keeps the selected row visible across 682, 681, 680, 681 and 682 px", async ({ page }) => {
+        await runReducedMotionResizeCase(page);
+      });
+    });
+
+    test.describe("reduced motion reveal of a short row and a collapsed wrapper", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("reveals a short selected row that would leave a scrolled tall tree", async ({ page }) => {
+        await runReducedMotionScrollRevealCase(page, false);
+      });
+
+      test("keeps the header at 3/3 and the wrapper selected", async ({ page }) => {
+        await runReducedMotionWrapperCase(page, false);
+      });
+    });
+
+    test.describe("reduced motion focus on a 681px canvas", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("keeps the focus on the Comments button when the mouse opens the panel", async ({ page }) => {
+        await runReducedMotionButtonFocusCase(page);
+      });
+
+      test("keeps the focus on the row when the panel closes", async ({ page }) => {
+        await runReducedMotionFocusCase(page);
+      });
+    });
   });
 });

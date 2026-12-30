@@ -17,6 +17,25 @@ Scroll to move across the canvas, and hold Ctrl or Cmd while scrolling to zoom. 
 the bottom right include **Fit to screen**. Open **Pages and layers** at the bottom left to switch
 pages or choose **Add page**.
 
+## Find a layer
+
+Open **Pages and layers** at the bottom left to see the layers of the selected screen. Indented rows
+sit inside the row above them. The first row is the screen itself, followed by what it contains.
+
+Each row starts with its type, such as `Heading`, `Button` or `Text`, followed by a name in quotes when
+it has one. The name comes from what people can see on the screen: a heading takes its own text, a button
+or link takes its label, and a section or card takes its first heading or first text. When you change
+visible text, the layer name follows the new text.
+
+When two or more layers on the same level would have the same type and name, each gets a number after
+its name, starting at `1`. Hidden layers stay in the list with `Hidden` before the type, and their
+children stay listed under them. When a name is too long for the panel, it is cut with three dots;
+hover over the row, or move keyboard focus to it, to see the full name and the element's tag in a
+tooltip.
+
+Choose a row to select that layer on the screen. See [Keyboard shortcuts](/docs/use/shortcuts/) for
+moving through the list with the keyboard.
+
 ## Change something
 
 1. Click a screen name to select the screen, then click inside it to select an element.

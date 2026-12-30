@@ -369,6 +369,55 @@ test("deleting the title while a sibling reindexes onto its route resolves the t
   );
 });
 
+test("adding captured naming data keeps an existing comment anchored", () => {
+  const before = heading("0/1", "Start free");
+  const anchor = anchorOn(before);
+  const withNaming = heading(
+    "0/1",
+    "Start free",
+    {},
+    {
+      naming: { label: "Start free", text: "Start free", hasText: true },
+    },
+  );
+  const snapshot = flat([node("0/0"), withNaming]);
+  assert.equal(interiorNodeDigestOf(before), interiorNodeDigestOf(withNaming));
+  assert.equal(interiorAnchorStatusOf(frameId, snapshot, anchor), "anchored");
+  assert.deepEqual(
+    interiorThreadPlacement(snapshot, frameId, [{ id: "thread-naming", anchor }]).pins.map((pin) => pin.changed),
+    [false],
+  );
+});
+
+test("hidden, role, input type and assistive naming never move an existing comment anchor", () => {
+  const before = heading("0/1", "Start free");
+  const anchor = anchorOn(before);
+  const withNaming = heading(
+    "0/1",
+    "Start free",
+    {},
+    {
+      naming: {
+        label: "Label",
+        text: "Start free",
+        name: "Explicit",
+        role: "button",
+        inputType: "password",
+        hidden: true,
+        hasText: true,
+        assistive: true,
+      },
+    },
+  );
+  const snapshot = flat([node("0/0"), withNaming]);
+  assert.equal(interiorNodeDigestOf(before), interiorNodeDigestOf(withNaming));
+  assert.equal(interiorAnchorStatusOf(frameId, snapshot, anchor), "anchored");
+  assert.deepEqual(
+    interiorThreadPlacement(snapshot, frameId, [{ id: "thread-naming-full", anchor }]).pins.map((pin) => pin.changed),
+    [false],
+  );
+});
+
 test("a unique digest elsewhere is a move even when the route holds another element of the same tag", () => {
   const title = heading("0/1/0", "Start free");
   const anchor = anchorOn(title);

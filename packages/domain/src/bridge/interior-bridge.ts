@@ -14,6 +14,10 @@ import {
   INTERIOR_GRAPHIC_TAGS,
   INTERIOR_LIMITS,
   INTERIOR_MAX_REQUEST_ID,
+  INTERIOR_NAMING_MAX_INPUT_TYPE,
+  INTERIOR_NAMING_MAX_LENGTH,
+  INTERIOR_NAMING_ROLES,
+  INTERIOR_NAMING_TEXT_LIMIT,
   INTERIOR_STYLE_PROPERTIES,
   INTERIOR_VERSION,
 } from "../html/interior-protocol.ts";
@@ -45,6 +49,14 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const STYLE_PROPERTIES = ${literal(INTERIOR_STYLE_PROPERTIES)};
   const GRAPHIC_TAGS = ${literal(INTERIOR_GRAPHIC_TAGS)};
   const BUTTON_ROLES = ${literal(INTERIOR_BUTTON_ROLES)};
+  const NAMING_TEXT_LIMIT = ${literal(INTERIOR_NAMING_TEXT_LIMIT)};
+  const NAMING_MAX_LENGTH = ${literal(INTERIOR_NAMING_MAX_LENGTH)};
+  const NAMING_INPUT_TYPE_LIMIT = ${literal(INTERIOR_NAMING_MAX_INPUT_TYPE)};
+  const NAMING_ROLES = ${literal(INTERIOR_NAMING_ROLES)};
+  const NAMING_ROLE_SET = new Set(NAMING_ROLES);
+  const NAMING_SKIP_TAGS = new Set(["html", "head", "body", "script", "style", "template", "noscript", "meta", "link", "title", "base", "br", "wbr", "source", "track", "param", "option", "optgroup", "datalist"]);
+  const TEXT_SKIP_TAGS = new Set(["script", "style", "template", "noscript", "title", "option", "optgroup", "select", "textarea", "input", "meta", "link", "base", "canvas", "datalist"]);
+  const LABELABLE_TAGS = new Set(["input", "select", "textarea", "button", "meter", "output", "progress"]);
   const DEFAULT_LIMITS = ${literal(INTERIOR_LIMITS)};
   const REQUEST_ID_LIMIT = ${literal(INTERIOR_MAX_REQUEST_ID)};
   const EDIT_STYLE_PROPERTIES = ${literal(INTERIOR_EDIT_STYLE_PROPERTIES)};
@@ -107,15 +119,6 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       return () => "";
     }
   };
-  const stylesOf = (element) => {
-    const read = computedOf(element);
-    const styles = {};
-    for (const property of STYLE_PROPERTIES) {
-      const value = String(read(property) || "").trim();
-      if (value !== "") styles[property] = value;
-    }
-    return styles;
-  };
   const roleOf = (tag, styles, element) => {
     const display = String(styles.display || "").toLowerCase();
     const direction = String(styles["flex-direction"] || "").toLowerCase();
@@ -133,6 +136,432 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     if (display === "inline" || display === "inline-block") return "text";
     const children = element.children ? element.children.length : 0;
     return children > 0 ? "column" : "text";
+  };
+  let namingReadCache = new WeakMap();
+  let namingDirectCache = new WeakMap();
+  let namingAggregateCache = new WeakMap();
+  let namingAccessibleCache = new WeakMap();
+  const resetNamingCaches = () => {
+    namingReadCache = new WeakMap();
+    namingDirectCache = new WeakMap();
+    namingAggregateCache = new WeakMap();
+    namingAccessibleCache = new WeakMap();
+  };
+  const readOf = (element) => {
+    const cached = namingReadCache.get(element);
+    if (cached) return cached;
+    const read = computedOf(element);
+    namingReadCache.set(element, read);
+    return read;
+  };
+  const hasAttr = (element, name) => {
+    try { return element && element.getAttribute ? element.getAttribute(name) !== null : false; } catch (error) { return false; }
+  };
+  const lowerTagOf = (element) => String((element && element.tagName) || "").toLowerCase();
+  const isArtiflowElement = (element) => {
+    if (!element) return false;
+    const names = attributeNamesOf(element);
+    for (let index = 0; index < names.length; index += 1) {
+      const name = String(names[index] || "").toLowerCase();
+      if (name.indexOf("data-artiflow-") === 0 && name !== "data-artiflow-name" && name !== "data-artiflow-overridden") return true;
+    }
+    return false;
+  };
+  const editableOf = (element) => {
+    try {
+      if (!element || !element.getAttribute) return false;
+      const raw = element.getAttribute("contenteditable");
+      if (raw === null) return false;
+      return String(raw).trim().toLowerCase() !== "false";
+    } catch (error) { return false; }
+  };
+  const isAuthorEditable = (element) => {
+    let current = element;
+    let steps = 0;
+    while (current && steps < 512) {
+      if (editableOf(current) && !(edit && edit.element === current)) return true;
+      current = current.parentElement || null;
+      steps += 1;
+    }
+    return false;
+  };
+  const childNodesOf = (element) => {
+    try {
+      if (element && element.childNodes && typeof element.childNodes.length === "number") return Array.prototype.slice.call(element.childNodes);
+    } catch (error) {}
+    return [];
+  };
+  const displayHiddenOf = (element) => {
+    let current = element;
+    let steps = 0;
+    while (current && steps < 512) {
+      if (hasAttr(current, "hidden")) return true;
+      const display = String(readOf(current)("display") || "").trim().toLowerCase();
+      if (display === "none") return true;
+      current = current.parentElement || null;
+      steps += 1;
+    }
+    return false;
+  };
+  const visibilityHiddenOf = (element) => {
+    const visibility = String(readOf(element)("visibility") || "").trim().toLowerCase();
+    return visibility === "hidden" || visibility === "collapse";
+  };
+  const visuallyHiddenOf = (element) => {
+    const read = readOf(element);
+    const clipPath = String(read("clip-path") || "").trim().toLowerCase();
+    if (clipPath !== "" && clipPath !== "none") {
+      if (clipPath.indexOf("inset(") === 0 && (clipPath.indexOf("50%") !== -1 || clipPath.indexOf("100%") !== -1)) return true;
+      if (/^circle\\(\\s*0(?:px)?\\s*\\)$/.test(clipPath)) return true;
+    }
+    const clip = String(read("clip") || "").trim().toLowerCase();
+    if (clip === "rect(0, 0, 0, 0)" || clip === "rect(0px, 0px, 0px, 0px)" || clip === "rect(0px,0px,0px,0px)" || clip.indexOf("rect(1px") === 0) return true;
+    const position = String(read("position") || "").trim().toLowerCase();
+    const overflow = (String(read("overflow") || "") + " " + String(read("overflow-x") || "") + " " + String(read("overflow-y") || "")).toLowerCase();
+    const width = Number.parseFloat(String(read("width") || ""));
+    const height = Number.parseFloat(String(read("height") || ""));
+    return (position === "absolute" || position === "fixed") && overflow.indexOf("hidden") !== -1 && Number.isFinite(width) && Number.isFinite(height) && width <= 1 && height <= 1;
+  };
+  const segmenter = typeof Intl !== "undefined" && Intl && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  const graphemesOf = (text) => {
+    if (!segmenter) return Array.from(text);
+    const out = [];
+    for (const part of segmenter.segment(text)) out.push(part.segment);
+    return out;
+  };
+  const clampName = (raw) => {
+    const text = String(raw === null || raw === undefined ? "" : raw).replace(/\\s+/g, " ").trim();
+    if (text === "") return "";
+    const units = graphemesOf(text);
+    const capped = units.length > NAMING_TEXT_LIMIT || text.length > NAMING_MAX_LENGTH;
+    const kept = units.slice(0, NAMING_TEXT_LIMIT);
+    let result = kept.join("") + (capped ? "…" : "");
+    while (result.length > NAMING_MAX_LENGTH && kept.length > 0) {
+      kept.pop();
+      result = kept.join("") + (capped ? "…" : "");
+    }
+    if (result.length <= NAMING_MAX_LENGTH) return result;
+    let sliced = "";
+    for (const character of Array.from(result)) {
+      if (sliced.length + character.length > NAMING_MAX_LENGTH) break;
+      sliced += character;
+    }
+    return sliced;
+  };
+  const pushText = (state, text) => {
+    if (state.done || text === "") return;
+    if (state.raw.length >= NAMING_MAX_LENGTH + 1) { state.done = true; return; }
+    const remaining = NAMING_MAX_LENGTH + 1 - state.raw.length;
+    if (text.length > remaining) {
+      state.raw += text.slice(0, remaining);
+      state.done = true;
+      return;
+    }
+    state.raw += text;
+    if (state.raw.length > NAMING_TEXT_LIMIT && graphemesOf(state.raw).length > NAMING_TEXT_LIMIT + 1) state.done = true;
+  };
+  const collectTextOf = (rootElement, aggregate, includeAssistive) => {
+    const state = { raw: "", done: false };
+    const visit = (element) => {
+      if (state.done || !element) return;
+      const tag = lowerTagOf(element);
+      if (TEXT_SKIP_TAGS.has(tag)) return;
+      if (isArtiflowElement(element) || isAuthorEditable(element)) return;
+      if (displayHiddenOf(element)) return;
+      if (!includeAssistive && visuallyHiddenOf(element)) return;
+      const visibleHere = !visibilityHiddenOf(element);
+      const nodes = childNodesOf(element);
+      for (let index = 0; index < nodes.length; index += 1) {
+        if (state.done) return;
+        const node = nodes[index];
+        if (!node) continue;
+        if (node.nodeType === 3) {
+          if (visibleHere) pushText(state, String(node.textContent || ""));
+        } else if (node.nodeType === 1) {
+          if (aggregate) visit(node);
+        }
+      }
+    };
+    visit(rootElement);
+    return clampName(state.raw);
+  };
+  const directVisibleTextOf = (element) => {
+    const tag = lowerTagOf(element);
+    if (TEXT_SKIP_TAGS.has(tag) || isArtiflowElement(element) || isAuthorEditable(element) || displayHiddenOf(element) || visibilityHiddenOf(element) || visuallyHiddenOf(element)) return "";
+    const cached = namingDirectCache.get(element);
+    if (cached !== undefined) return cached;
+    const value = collectTextOf(element, false, false);
+    namingDirectCache.set(element, value);
+    return value;
+  };
+  const hasRawDirectText = (element) => {
+    const tag = lowerTagOf(element);
+    if (TEXT_SKIP_TAGS.has(tag) || isArtiflowElement(element) || isAuthorEditable(element)) return false;
+    const nodes = childNodesOf(element);
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      if (node && node.nodeType === 3 && String(node.textContent || "").replace(/\\s+/g, "") !== "") return true;
+    }
+    return false;
+  };
+  const aggregateVisibleTextOf = (element) => {
+    const cached = namingAggregateCache.get(element);
+    if (cached !== undefined) return cached;
+    const value = collectTextOf(element, true, false);
+    namingAggregateCache.set(element, value);
+    return value;
+  };
+  const accessibleTextOf = (element) => {
+    const cached = namingAccessibleCache.get(element);
+    if (cached !== undefined) return cached;
+    const value = collectTextOf(element, true, true);
+    namingAccessibleCache.set(element, value);
+    return value;
+  };
+  const findDirectChildTagOf = (element, tagName) => {
+    const children = element && element.children ? Array.prototype.slice.call(element.children) : [];
+    for (let index = 0; index < children.length; index += 1) {
+      if (lowerTagOf(children[index]) === tagName) return children[index];
+    }
+    return null;
+  };
+  const INLINE_TAGS = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "del", "dfn", "em", "i", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]);
+  const OWN_TEXT_ROLES = new Set(["button", "link", "tab", "menuitem", "heading"]);
+  const NATIVE_CONTAINER_TAGS = new Set(["nav", "header", "footer", "main", "form", "ul", "ol", "li", "table", "fieldset", "details", "dialog", "img", "picture", "svg", "video", "canvas", "iframe", "input", "textarea", "select"]);
+  const TEXT_CONTENT_TAGS = new Set(["p", "span", "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "i", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "strong", "sub", "sup", "time", "u", "var", "figcaption", "legend", "caption", "summary", "dt", "dd"]);
+  const NO_ROW_TAGS = new Set(["script", "style", "template", "noscript", "meta", "link", "title", "base", "source", "track", "param", "option", "optgroup", "datalist", "canvas"]);
+  const isInlineElement = (element) => {
+    const display = String(readOf(element)("display") || "").trim().toLowerCase();
+    if (display === "inline" || display === "inline-block" || display === "inline-flex" || display === "inline-grid") return true;
+    if (display !== "") return false;
+    return INLINE_TAGS.has(lowerTagOf(element));
+  };
+  const orderedVisibleTextOf = (element) => {
+    const state = { raw: "", done: false };
+    const rootTag = lowerTagOf(element);
+    if (TEXT_SKIP_TAGS.has(rootTag) || isArtiflowElement(element) || isAuthorEditable(element) || displayHiddenOf(element) || visuallyHiddenOf(element)) return "";
+    const rootVisible = !visibilityHiddenOf(element);
+    const visitChild = (node, visible) => {
+      if (state.done || !node) return;
+      if (node.nodeType === 3) {
+        if (visible) pushText(state, String(node.textContent || ""));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = lowerTagOf(node);
+      if (tag === "br") { pushText(state, " "); return; }
+      if (TEXT_SKIP_TAGS.has(tag) || isArtiflowElement(node) || isAuthorEditable(node) || displayHiddenOf(node) || visuallyHiddenOf(node)) return;
+      const here = !visibilityHiddenOf(node);
+      const nonInline = !isInlineElement(node);
+      if (nonInline) pushText(state, " ");
+      const nodes = childNodesOf(node);
+      for (let index = 0; index < nodes.length; index += 1) visitChild(nodes[index], here);
+      if (nonInline) pushText(state, " ");
+    };
+    const nodes = childNodesOf(element);
+    for (let index = 0; index < nodes.length; index += 1) visitChild(nodes[index], rootVisible);
+    return clampName(state.raw);
+  };
+  const hasVisibleTextContent = (element) => {
+    const rootVisible = !visibilityHiddenOf(element);
+    const visitChild = (node, visible) => {
+      if (!node) return false;
+      if (node.nodeType === 3) return visible && String(node.textContent || "").replace(/\\s+/g, "") !== "";
+      if (node.nodeType !== 1) return false;
+      const tag = lowerTagOf(node);
+      if (TEXT_SKIP_TAGS.has(tag) || isArtiflowElement(node) || displayHiddenOf(node) || visuallyHiddenOf(node)) return false;
+      const here = !visibilityHiddenOf(node);
+      const nodes = childNodesOf(node);
+      for (let index = 0; index < nodes.length; index += 1) if (visitChild(nodes[index], here)) return true;
+      return false;
+    };
+    const nodes = childNodesOf(element);
+    for (let index = 0; index < nodes.length; index += 1) if (visitChild(nodes[index], rootVisible)) return true;
+    return false;
+  };
+  const ownTextElementOf = (element, tag, roleRaw) => {
+    if (roleRaw !== "" && NAMING_ROLE_SET.has(roleRaw)) return OWN_TEXT_ROLES.has(roleRaw);
+    if (tag === "button") return true;
+    if (tag === "a" && String(attributeOf(element, "href") || "") !== "") return true;
+    if (/^h[1-6]$/.test(tag)) return true;
+    if (NATIVE_CONTAINER_TAGS.has(tag)) return false;
+    const children = element.children ? Array.prototype.slice.call(element.children) : [];
+    let allInline = true;
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index];
+      const childTag = lowerTagOf(child);
+      if (NO_ROW_TAGS.has(childTag)) continue;
+      if (!isInlineElement(child)) { allInline = false; break; }
+    }
+    if (!allInline) return false;
+    if (aggregateVisibleTextOf(element) === "") return false;
+    if (hasRawDirectText(element)) return true;
+    return TEXT_CONTENT_TAGS.has(tag);
+  };
+  const ariaLabelledByTextOf = (element) => {
+    const raw = String(attributeOf(element, "aria-labelledby") || "").trim();
+    if (raw === "") return "";
+    const ids = raw.split(/\\s+/).slice(0, 32);
+    const parts = [];
+    for (let index = 0; index < ids.length; index += 1) {
+      const id = ids[index];
+      if (!id) continue;
+      let target = null;
+      try { target = typeof document.getElementById === "function" ? document.getElementById(id) : null; } catch (error) { target = null; }
+      if (!target || isArtiflowElement(target)) continue;
+      if (displayHiddenOf(target) || visibilityHiddenOf(target)) continue;
+      const text = accessibleTextOf(target);
+      if (text !== "") parts.push(text);
+    }
+    return clampName(parts.join(" "));
+  };
+  const nativeLabelOf = (element, tag) => {
+    if (LABELABLE_TAGS.has(tag)) {
+      let labels = null;
+      try { labels = element.labels ? Array.prototype.slice.call(element.labels) : null; } catch (error) { labels = null; }
+      if (labels && labels.length > 0) {
+        const parts = [];
+        for (let index = 0; index < labels.length; index += 1) {
+          const text = accessibleTextOf(labels[index]);
+          if (text !== "") parts.push(text);
+        }
+        const joined = clampName(parts.join(" "));
+        if (joined !== "") return joined;
+      }
+    }
+    const inputType = tag === "input" ? String(attributeOf(element, "type") || "").trim().toLowerCase() : "";
+    if ((tag === "img" || (tag === "input" && inputType === "image")) && hasAttr(element, "alt")) {
+      return clampName(attributeOf(element, "alt"));
+    }
+    if (tag === "svg") {
+      const title = findDirectChildTagOf(element, "title");
+      if (title) {
+        const text = clampName(String(title.textContent || ""));
+        if (text !== "") return text;
+      }
+    }
+    if (tag === "fieldset") {
+      const legend = findDirectChildTagOf(element, "legend");
+      if (legend) {
+        const text = accessibleTextOf(legend);
+        if (text !== "") return text;
+      }
+    }
+    if (tag === "table") {
+      const caption = findDirectChildTagOf(element, "caption");
+      if (caption) {
+        const text = accessibleTextOf(caption);
+        if (text !== "") return text;
+      }
+    }
+    if (tag === "figure") {
+      const figcaption = findDirectChildTagOf(element, "figcaption");
+      if (figcaption) {
+        const text = accessibleTextOf(figcaption);
+        if (text !== "") return text;
+      }
+    }
+    return "";
+  };
+  const iconLabelOf = (element, tag) => {
+    const roleRaw = String(attributeOf(element, "role") || "").trim().toLowerCase().split(/\\s+/)[0] || "";
+    const roleIcon = (roleRaw === "button" || roleRaw === "link") && NAMING_ROLE_SET.has(roleRaw);
+    if (tag !== "button" && !(tag === "a" && String(attributeOf(element, "href") || "") !== "") && !roleIcon) return "";
+    if (aggregateVisibleTextOf(element) !== "") return "";
+    const parts = [];
+    const visit = (node) => {
+      if (!node || parts.length >= 16) return;
+      const nodeTag = lowerTagOf(node);
+      if (TEXT_SKIP_TAGS.has(nodeTag) || isArtiflowElement(node) || isAuthorEditable(node) || displayHiddenOf(node)) return;
+      if (visuallyHiddenOf(node)) {
+        const text = collectTextOf(node, true, true);
+        if (text !== "") parts.push(text);
+        return;
+      }
+      const children = node.children ? Array.prototype.slice.call(node.children) : [];
+      for (let index = 0; index < children.length; index += 1) visit(children[index]);
+    };
+    visit(element);
+    return clampName(parts.join(" "));
+  };
+  const placeholderLabelOf = (element, tag) => {
+    if (tag !== "input" && tag !== "textarea") return "";
+    if (!hasAttr(element, "placeholder")) return "";
+    return clampName(attributeOf(element, "placeholder"));
+  };
+  const accessibleLabelOf = (element, tag) => {
+    const labelledBy = ariaLabelledByTextOf(element);
+    if (labelledBy !== "") return labelledBy;
+    const ariaLabel = clampName(attributeOf(element, "aria-label"));
+    if (ariaLabel !== "") return ariaLabel;
+    const native = nativeLabelOf(element, tag);
+    if (native !== "") return native;
+    const icon = iconLabelOf(element, tag);
+    if (icon !== "") return icon;
+    return placeholderLabelOf(element, tag);
+  };
+  const namingOf = (element, info) => {
+    const tag = info.tag;
+    if (info.inputType === "hidden") return { inputType: "hidden" };
+    const explicit = clampName(attributeOf(element, "data-artiflow-name"));
+    const roleRaw = String(attributeOf(element, "role") || "").trim().toLowerCase().split(/\\s+/)[0] || "";
+    const role = NAMING_ROLE_SET.has(roleRaw) ? roleRaw : "";
+    const naming = {};
+    if (info.hidden) {
+      if (explicit !== "") naming.name = explicit;
+      if (role !== "") naming.role = role;
+      if (info.inputType !== "") naming.inputType = info.inputType;
+      if (hasRawDirectText(element)) naming.hasText = true;
+      if (info.assistive) naming.assistive = true;
+      naming.hidden = true;
+      return naming;
+    }
+    if (info.assistive) {
+      if (explicit !== "") naming.name = explicit;
+      if (role !== "") naming.role = role;
+      if (info.inputType !== "") naming.inputType = info.inputType;
+      if (hasRawDirectText(element)) naming.hasText = true;
+      naming.assistive = true;
+      return naming;
+    }
+    if (explicit !== "") naming.name = explicit;
+    const label = accessibleLabelOf(element, tag);
+    if (label !== "") naming.label = label;
+    const authorEditableSelf = editableOf(element) && !(edit && edit.element === element) && !displayHiddenOf(element) && !visibilityHiddenOf(element) && !visuallyHiddenOf(element);
+    const ordered = !authorEditableSelf && ownTextElementOf(element, tag, roleRaw);
+    const text = ordered ? orderedVisibleTextOf(element) : directVisibleTextOf(element);
+    if (text !== "") {
+      naming.text = text;
+      naming.hasText = true;
+    } else if (authorEditableSelf && hasVisibleTextContent(element)) {
+      naming.hasText = true;
+    }
+    if (role !== "") naming.role = role;
+    if (info.inputType !== "") naming.inputType = info.inputType;
+    return Object.keys(naming).length === 0 ? undefined : naming;
+  };
+  const inspectElement = (element, state) => {
+    const tag = lowerTagOf(element);
+    const read = readOf(element);
+    const styles = {};
+    for (const property of STYLE_PROPERTIES) {
+      const value = String(read(property) || "").trim();
+      if (value !== "") styles[property] = value;
+    }
+    const blockHidden = state.hiddenAncestor || hasAttr(element, "hidden") || String(styles.display || "").trim().toLowerCase() === "none";
+    const visibility = String(read("visibility") || "").trim().toLowerCase();
+    const hidden = blockHidden || visibility === "hidden" || visibility === "collapse";
+    const assistive = !hidden && visuallyHiddenOf(element);
+    const artiflow = state.inArtiflow || isArtiflowElement(element);
+    const inputType = tag === "input" ? String(attributeOf(element, "type") || "").trim().toLowerCase().slice(0, NAMING_INPUT_TYPE_LIMIT) : "";
+    const skipNaming = state.skipNaming || state.insideSvg || NAMING_SKIP_TAGS.has(tag) || artiflow;
+    const childState = {
+      hiddenAncestor: blockHidden,
+      skipNaming: state.skipNaming || tag === "head" || tag === "template" || tag === "noscript" || tag === "script" || tag === "style" || tag === "title" || tag === "datalist" || artiflow,
+      insideSvg: state.insideSvg || tag === "svg",
+      inArtiflow: artiflow,
+    };
+    return { tag, styles, hidden, assistive, inputType, skipNaming, childState };
   };
   const boxOf = (element) => {
     const rect = element.getBoundingClientRect();
@@ -155,20 +584,25 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     text: node.text,
     styles: node.styles,
     inline: node.inline,
+    ...(node.naming === undefined ? {} : { naming: node.naming }),
   }));
-  const describe = (element, path, limits) => {
-    const tag = String(element.tagName || "").toLowerCase();
-    const styles = stylesOf(element);
-    return {
+  const describe = (element, path, limits, state) => {
+    const info = inspectElement(element, state);
+    const node = {
       id: idOf(path),
-      tag,
-      role: roleOf(tag, styles, element),
+      tag: info.tag,
+      role: roleOf(info.tag, info.styles, element),
       box: boxOf(element),
       text: textOf(element, limits.textLimit),
-      styles,
+      styles: info.styles,
       inline: inlineOf(element),
       children: [],
     };
+    if (!info.skipNaming) {
+      const naming = namingOf(element, info);
+      if (naming !== undefined) node.naming = naming;
+    }
+    return { node, childState: info.childState };
   };
   const indexOfElement = (parent, child) => {
     const children = parent.children ? Array.prototype.slice.call(parent.children) : [];
@@ -214,11 +648,12 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     return current || null;
   };
   const snapshot = (request) => {
+    resetNamingCaches();
     const limits = limitsOf(request);
     const root = document.documentElement;
     const reasons = new Set();
     const budget = { nodes: 0, bytes: 0 };
-    const build = (element, path, level) => {
+    const build = (element, path, level, state) => {
       if (level > limits.maxDepth) {
         reasons.add("depth");
         return null;
@@ -227,7 +662,8 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         reasons.add("nodes");
         return null;
       }
-      const node = describe(element, path, limits);
+      const described = describe(element, path, limits, state);
+      const node = described.node;
       const measured = nodeBytesOf(node);
       if (budget.bytes + measured > limits.maxBytes) {
         reasons.add("bytes");
@@ -237,13 +673,13 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       budget.bytes += measured;
       const children = element.children ? Array.prototype.slice.call(element.children) : [];
       for (let index = 0; index < children.length; index += 1) {
-        const child = build(children[index], path.concat([index]), level + 1);
+        const child = build(children[index], path.concat([index]), level + 1, described.childState);
         if (child === null) break;
         node.children.push(child);
       }
       return node;
     };
-    const tree = build(root, [], 1);
+    const tree = build(root, [], 1, { hiddenAncestor: false, skipNaming: false, insideSvg: false, inArtiflow: false });
     if (!tree) return null;
     let depth = 0;
     const measureDepth = (node, level) => {
