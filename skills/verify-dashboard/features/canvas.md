@@ -18,7 +18,7 @@ the top bar.
   selection while it is open.
 - `canvas-properties-by-type` shows the sections and values Properties offers for each kind of
   selection: an artboard, a rectangle, text or a note, an image, a line, several objects, an element
-  of a screen, a form field and part of a graphic.
+  of a screen, a form field and a vector part.
 - `canvas-properties-edit` saves a value from Properties and Undo and Redo change the field, the
   preview and the stored Design.
 - `canvas-properties-lock` locks and unlocks an artboard from Properties, keeps its values visible
@@ -107,8 +107,9 @@ Preconditions:
   (`Asset`), a line shows `Stroke` (`Stroke color`, `Stroke width`), and several objects show their
   shared settings or `Summary` (`These objects have no properties in common.`) with `Actions`. On a
   screen with a form field and an SVG graphic, the form field shows `Size`, `Padding`, `Appearance`,
-  `Export` and `Technical details`, and part of the graphic shows `Size`, `Explanation` and
-  `Technical details` with `Select whole graphic` or `Select <name>`.
+  `Export` and `Technical details`, and a vector part is headed `Vector part`, its detail names the
+  graphic it belongs to, and it shows `Size`, `Explanation` and `Technical details` with
+  `Select whole graphic` or `Select <name>`.
 - **Properties edit and undo.** On `Canvas boards`, select `Artboard 1`, open `Pages and layers`
   and choose `Heading Board one`, then open `Properties`. Fill
   `Opacity` with `50` and press Enter: the field reads

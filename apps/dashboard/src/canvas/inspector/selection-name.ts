@@ -4,11 +4,12 @@ import { frameHtmlOf, type Scene, type SceneCanvasNode, type SceneFrame, type Sc
 import { interiorLayerLabelOf } from "../interior-layer-name.ts";
 import type { InteriorSelection } from "../interior-selection.ts";
 import { locateNode } from "../scene-api.ts";
-import { htmlNodeAt, type LocatedHtmlNode } from "./inspector-layout.ts";
+import { htmlLayoutOf, htmlNodeAt, type LocatedHtmlNode } from "./inspector-layout.ts";
 
 export const SELECTION_EXCERPT_LENGTH = 40;
 
 const ELEMENT_WORD = "Element";
+const VECTOR_PART_WORD = "Vector part";
 
 const WORDS = {
   artboard: "Artboard",
@@ -78,6 +79,9 @@ const elementContainerOf = (snapshot: InteriorSnapshot | null, nodeId: string, a
   return artboardPlaceOf(artboardName);
 };
 
+const fallbackWordOf = (snapshot: InteriorSnapshot | null, nodeId: string): string =>
+  htmlLayoutOf(snapshot, nodeId) === "H7" ? VECTOR_PART_WORD : ELEMENT_WORD;
+
 const elementNameOf = (
   snapshot: InteriorSnapshot | null,
   element: InteriorSelection,
@@ -86,7 +90,8 @@ const elementNameOf = (
   const label = interiorLayerLabelOf(snapshot, element.hit.id, artboardName ?? undefined);
   const container = elementContainerOf(snapshot, element.hit.id, artboardName);
   if (label === null) {
-    return { title: ELEMENT_WORD, type: ELEMENT_WORD, container, label: ELEMENT_WORD };
+    const word = fallbackWordOf(snapshot, element.hit.id);
+    return { title: word, type: word, container, label: word };
   }
   return {
     title: label.name ?? label.word,
@@ -102,7 +107,7 @@ export const elementTargetNameOf = (
   artboardName?: string | null,
 ): string => {
   const label = interiorLayerLabelOf(snapshot, nodeId, artboardName ?? undefined);
-  const name = label === null ? ELEMENT_WORD : label.text;
+  const name = label === null ? fallbackWordOf(snapshot, nodeId) : label.text;
   return `${name} in ${targetPlaceOf(artboardName)}`;
 };
 

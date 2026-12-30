@@ -233,7 +233,7 @@ test("HTML elements take their header from the layer label and never a tag", () 
     ["0/0/8", "Logo", "Icon", "Icon “Logo”", "Trail landing"],
     ["0/0/9", "Hidden text", "Hidden text", "Hidden text", "Trail landing"],
     ["0/0/10", "Group", "Group", "Group", "Trail landing"],
-    ["0/0/8/0", "Element", "Element", "Element", "Part of Icon “Logo”"],
+    ["0/0/8/0", "Vector part", "Vector part", "Vector part", "Part of Icon “Logo”"],
   ];
   for (const [id, title, type, spoken, container] of cases) {
     const name = nameOf({
@@ -268,9 +268,10 @@ test("the header text equals the layer row label for every kind of element", () 
     const header = nameOf({ element: elementOf("home", "div", id), snapshot, artboardName: "Home" });
     const label = interiorLayerLabelOf(snapshot, id, "Home");
     if (label === null) {
-      assert.equal(header.title, "Element", id);
-      assert.equal(header.type, "Element", id);
-      assert.equal(header.label, "Element", id);
+      const word = id === "0/0/8/0" ? "Vector part" : "Element";
+      assert.equal(header.title, word, id);
+      assert.equal(header.type, word, id);
+      assert.equal(header.label, word, id);
       continue;
     }
     assert.equal(header.title, label.name ?? label.word, id);
@@ -283,11 +284,12 @@ test("a descendant of svg is a part of the vector graphic and the svg keeps its 
   const snapshot = elementSnapshot();
   const part = nameOf({ element: elementOf("home", "path", "0/0/8/0"), snapshot, artboardName: "Home" });
   assert.deepEqual(part, {
-    title: "Element",
-    type: "Element",
+    title: "Vector part",
+    type: "Vector part",
     container: "Part of Icon “Logo”",
-    label: "Element",
+    label: "Vector part",
   });
+  assert.equal(elementTargetNameOf(snapshot, "0/0/8/0", "Home"), "Vector part in Home");
   const unnamed = snapshotOf(
     node("0", "html", {
       children: [
@@ -304,11 +306,12 @@ test("a descendant of svg is a part of the vector graphic and the svg keeps its 
   );
   const name = nameOf({ element: elementOf("home", "path", "0/0/0/0/0"), snapshot: unnamed, artboardName: "Home" });
   assert.deepEqual(name, {
-    title: "Element",
-    type: "Element",
+    title: "Vector part",
+    type: "Vector part",
     container: "Part of Icon",
-    label: "Element",
+    label: "Vector part",
   });
+  assert.equal(elementTargetNameOf(unnamed, "0/0/0/0/0", "Home"), "Vector part in Home");
 });
 
 test("an input uses the snapshot's input type for its layer word", () => {
@@ -637,25 +640,34 @@ test("a vector part container uses the svg's layer label", () => {
   );
   const name = nameOf({ element: elementOf("home", "path", "0/0/0/0"), snapshot, artboardName: "Home" });
   assert.equal(name.container, "Part of Icon “Logo”");
-  assert.equal(name.title, "Element");
-  assert.equal(name.type, "Element");
-  assert.equal(name.label, "Element");
+  assert.equal(name.title, "Vector part");
+  assert.equal(name.type, "Vector part");
+  assert.equal(name.label, "Vector part");
+  assert.equal(elementTargetNameOf(snapshot, "0/0/0/0", "Home"), "Vector part in Home");
 });
 
 test("an element with a null label shows Element and never a tag or the artboard title", () => {
   for (const tag of ["button", "h1", "p", "div"] as const) {
+    const snapshot = bodyWith(node("0/0/0", "div"));
     const stale = nameOf({
       element: elementOf("home", tag, "0/9/9"),
-      snapshot: bodyWith(node("0/0/0", "div")),
+      snapshot,
       artboardName: "Home",
     });
     assert.deepEqual(stale, { title: "Element", type: "Element", container: "Home", label: "Element" }, tag);
+    assert.equal(elementTargetNameOf(snapshot, "0/9/9", "Home"), "Element in Home", tag);
     const absent = nameOf({ element: elementOf("home", tag, "0/9/9"), snapshot: null, artboardName: "Home" });
     assert.deepEqual(absent, { title: "Element", type: "Element", container: "Home", label: "Element" }, tag);
     assert.notEqual(absent.title, "Home", tag);
     assert.notEqual(absent.title, tag, tag);
     assert.equal(elementTargetNameOf(null, "0/9/9", "Home"), "Element in Home", tag);
   }
+  const technical = bodyWith(node("0/0/0", "script"));
+  assert.deepEqual(
+    nameOf({ element: elementOf("home", "script", "0/0/0"), snapshot: technical, artboardName: "Home" }),
+    { title: "Element", type: "Element", container: "Home", label: "Element" },
+  );
+  assert.equal(elementTargetNameOf(technical, "0/0/0", "Home"), "Element in Home");
 });
 
 test("the element name follows a content edit, undo and redo across header, layer row and notice", () => {

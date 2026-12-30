@@ -774,7 +774,7 @@ test("element headers use the layer label and no tag shows outside Technical det
     ["0/0/1", "Ride the ridge", "Heading · Home"],
     ["0/0/2", "Easy loops", "Text · Home"],
     ["0/0/3", "Group", "Group · Home"],
-    ["0/0/4/0", "Element", "Element · Part of Icon “Logo”"],
+    ["0/0/4/0", "Vector part", "Vector part · Part of Icon “Logo”"],
   ];
   for (const [nodeId, title, detail] of cases) {
     const html = renderPanel({ kind: "element", snapshot, nodeId });

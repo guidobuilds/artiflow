@@ -61,17 +61,17 @@ The tool bar at the bottom also has **Undo**, **Redo**, **Artboard**, **Note**, 
 
 ## What Properties shows
 
-| What you select        | What Properties shows                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| An artboard            | **Size** and **Arrange**. A screen also shows **Export** and **Actions** such as **Copy link** and **Play**.                                           |
-| A rectangle            | **Position and size**, **Appearance** and **Actions**.                                                                                                 |
-| Text or a note         | **Content**, **Typography**, **Position and size** and **Actions**. A note also shows **Annotation**.                                                  |
-| An image               | **Image**, **Position and size** and **Actions**.                                                                                                      |
-| A line                 | **Stroke**, **Position and size** and **Actions**.                                                                                                     |
-| Several objects        | The settings they share when they are the same type, or **Summary** when they have nothing in common, and **Actions** to reorder or delete them.       |
-| An element of a screen | The sections that apply, such as **Content**, **Typography**, **Size**, **Layout**, **Padding**, **Appearance**, **Export** and **Technical details**. |
-| A form field           | **Size**, **Padding**, **Appearance**, **Export** and **Technical details**.                                                                           |
-| Part of a graphic      | **Size**, **Explanation** and **Technical details**. Use **Explanation** to select the whole graphic.                                                  |
+| What you select          | What Properties shows                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An artboard              | **Size** and **Arrange**. A screen also shows **Export** and **Actions** such as **Copy link** and **Play**.                                                                    |
+| A rectangle              | **Position and size**, **Appearance** and **Actions**.                                                                                                                          |
+| Text or a note           | **Content**, **Typography**, **Position and size** and **Actions**. A note also shows **Annotation**.                                                                           |
+| An image                 | **Image**, **Position and size** and **Actions**.                                                                                                                               |
+| A line                   | **Stroke**, **Position and size** and **Actions**.                                                                                                                              |
+| Several objects          | The settings they share when they are the same type, or **Summary** when they have nothing in common, and **Actions** to reorder or delete them.                                |
+| An element of a screen   | The sections that apply, such as **Content**, **Typography**, **Size**, **Layout**, **Padding**, **Appearance**, **Export** and **Technical details**.                          |
+| A form field             | **Size**, **Padding**, **Appearance**, **Export** and **Technical details**.                                                                                                    |
+| Part of a vector graphic | **Size**, **Explanation** and **Technical details**. Properties calls it **Vector part** and says which graphic it belongs to. Use **Explanation** to select the whole graphic. |
 
 On an object drawn in the Design, such as a rectangle, a text, a note, an image or a line,
 **Position and size** shows the values, but you change them on the canvas.
