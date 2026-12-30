@@ -56,6 +56,40 @@ export type InteriorBatch = {
   baseDigest: string;
   from: string;
   name?: string;
+  retain?: boolean;
+  baseOverride?: boolean;
+  baseHtml?: string | null;
+};
+
+export type InteriorBatchSettled = {
+  readonly opId: string;
+  readonly frameId: string;
+  readonly ops: readonly ArtboardOp[];
+  readonly baseDigest: string;
+  readonly source: string | null;
+} & (
+  { readonly result: "saved"; readonly htmlDigest: string; readonly removed: unknown } | { readonly result: "dropped" }
+);
+
+export type InteriorPendingSlot = {
+  groupId: string;
+  opId: string;
+  frameId: string;
+  ops: readonly ArtboardOp[];
+  baseDigest: string;
+  state: "pending" | "saved" | "dropped";
+  sourceAtDrop?: string | null;
+  refused?: boolean;
+};
+
+export type InteriorPendingGroup = {
+  readonly id: string;
+  readonly slots: Set<InteriorPendingSlot>;
+  readonly settle: (value: boolean) => void;
+  settled: boolean;
+  saved: boolean;
+  building: boolean;
+  cancelled: boolean;
 };
 
 export const interiorRemovedBatches = (input: {

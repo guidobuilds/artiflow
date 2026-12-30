@@ -1,4 +1,10 @@
-import type { InteriorBatch, InteriorWrittenFrame } from "./interior-queue.ts";
+import type {
+  InteriorBatch,
+  InteriorBatchSettled,
+  InteriorPendingGroup,
+  InteriorPendingSlot,
+  InteriorWrittenFrame,
+} from "./interior-queue.ts";
 import type { InteriorWriteStatus } from "./interior-write.ts";
 
 export type InteriorChannel = {
@@ -12,6 +18,12 @@ export type InteriorChannel = {
   running: boolean;
   dropped: Set<string>;
   sources: Map<string, string>;
+  htmls: Map<string, string>;
+  groups: Map<string, InteriorPendingGroup>;
+  slots: Map<string, { readonly group: InteriorPendingGroup; readonly slot: InteriorPendingSlot }>;
+  sent: Set<string>;
+  inFlight: Set<string>;
+  onBatchSettled: ((event: InteriorBatchSettled) => void) | null;
 };
 
 const channels = new Map<string, InteriorChannel>();
@@ -27,6 +39,12 @@ const freshChannel = (): InteriorChannel => ({
   running: false,
   dropped: new Set(),
   sources: new Map(),
+  htmls: new Map(),
+  groups: new Map(),
+  slots: new Map(),
+  sent: new Set(),
+  inFlight: new Set(),
+  onBatchSettled: null,
 });
 
 export const interiorChannel = (artifactId: string): InteriorChannel => {

@@ -43,11 +43,18 @@ export type InteriorWriteState = {
   readonly seq: number;
   readonly htmlDigest: string;
   readonly opApplied: boolean | null;
+  readonly removed?: unknown;
 };
 
 export type InteriorWriteOutcome =
-  | { readonly status: "written"; readonly seq: number; readonly htmlDigest: string; readonly applied: number | null }
-  | { readonly status: "unchanged"; readonly seq: number; readonly htmlDigest: string }
+  | {
+      readonly status: "written";
+      readonly seq: number;
+      readonly htmlDigest: string;
+      readonly applied: number | null;
+      readonly removed?: unknown;
+    }
+  | { readonly status: "unchanged"; readonly seq: number; readonly htmlDigest: string; readonly removed?: unknown }
   | {
       readonly status: "conflict";
       readonly reason: "stale_artboard" | "concurrent_edit";
@@ -81,11 +88,18 @@ export const interiorHtmlPath = (artifactId: string, frameId: string, opId?: str
   return opId === undefined ? base : `${base}?opId=${encodeURIComponent(opId)}`;
 };
 
-export function parseInteriorWriteValue(raw: unknown): { seq: number; htmlDigest: string; applied: number } | null {
+export function parseInteriorWriteValue(
+  raw: unknown,
+): { seq: number; htmlDigest: string; applied: number; removed?: unknown } | null {
   if (!isRecord(raw)) return null;
   if (!whole(raw.seq) || typeof raw.htmlDigest !== "string" || !DIGEST.test(raw.htmlDigest)) return null;
   if (!whole(raw.applied)) return null;
-  return { seq: raw.seq, htmlDigest: raw.htmlDigest, applied: raw.applied };
+  return {
+    seq: raw.seq,
+    htmlDigest: raw.htmlDigest,
+    applied: raw.applied,
+    ...("removed" in raw ? { removed: raw.removed } : {}),
+  };
 }
 
 export function parseInteriorWriteStateValue(raw: unknown): InteriorWriteState | null {
@@ -95,6 +109,7 @@ export function parseInteriorWriteStateValue(raw: unknown): InteriorWriteState |
     seq: raw.seq,
     htmlDigest: raw.htmlDigest,
     opApplied: raw.opApplied === true ? true : raw.opApplied === false ? false : null,
+    ...("removed" in raw ? { removed: raw.removed } : {}),
   };
 }
 
@@ -114,13 +129,32 @@ const writeErrorOf = (raw: unknown): WriteError | null => {
   };
 };
 
-const landed = (value: { seq: number; htmlDigest: string; applied: number }): InteriorWriteOutcome =>
+const landed = (value: {
+  seq: number;
+  htmlDigest: string;
+  applied: number;
+  removed?: unknown;
+}): InteriorWriteOutcome =>
   value.applied === 0
-    ? { status: "unchanged", seq: value.seq, htmlDigest: value.htmlDigest }
-    : { status: "written", seq: value.seq, htmlDigest: value.htmlDigest, applied: value.applied };
+    ? {
+        status: "unchanged",
+        seq: value.seq,
+        htmlDigest: value.htmlDigest,
+        ...("removed" in value ? { removed: value.removed } : {}),
+      }
+    : {
+        status: "written",
+        seq: value.seq,
+        htmlDigest: value.htmlDigest,
+        applied: value.applied,
+        ...("removed" in value ? { removed: value.removed } : {}),
+      };
 
 type Sent =
-  | { readonly kind: "ok"; readonly value: { seq: number; htmlDigest: string; applied: number } }
+  | {
+      readonly kind: "ok";
+      readonly value: { seq: number; htmlDigest: string; applied: number; removed?: unknown };
+    }
   | { readonly kind: "conflict"; readonly error: WriteError }
   | { readonly kind: "rejected"; readonly reason: string }
   | { readonly kind: "failed"; readonly code: string }
@@ -177,7 +211,13 @@ export async function sendInteriorWrite(input: {
   if (first.kind === "failed") return { status: "failed", code: first.code };
   const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
   if (receipt?.opApplied === true)
-    return { status: "written", seq: receipt.seq, htmlDigest: receipt.htmlDigest, applied: null };
+    return {
+      status: "written",
+      seq: receipt.seq,
+      htmlDigest: receipt.htmlDigest,
+      applied: null,
+      ...("removed" in receipt ? { removed: receipt.removed } : {}),
+    };
   if (first.kind === "conflict") {
     if (first.error.error === "stale_artboard")
       return {
@@ -205,7 +245,13 @@ export async function sendInteriorWrite(input: {
       };
     const finalReceipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
     if (finalReceipt?.opApplied === true)
-      return { status: "written", seq: finalReceipt.seq, htmlDigest: finalReceipt.htmlDigest, applied: null };
+      return {
+        status: "written",
+        seq: finalReceipt.seq,
+        htmlDigest: finalReceipt.htmlDigest,
+        applied: null,
+        ...("removed" in finalReceipt ? { removed: finalReceipt.removed } : {}),
+      };
     return { status: "unconfirmed", htmlDigest: finalReceipt?.htmlDigest ?? null };
   }
   const resend = await sent(input.transport, input.frameId, body, timeoutMs);
@@ -221,7 +267,13 @@ export async function sendInteriorWrite(input: {
     };
   const second = await input.transport.state(input.frameId, input.opId, timeoutMs);
   if (second?.opApplied === true)
-    return { status: "written", seq: second.seq, htmlDigest: second.htmlDigest, applied: null };
+    return {
+      status: "written",
+      seq: second.seq,
+      htmlDigest: second.htmlDigest,
+      applied: null,
+      ...("removed" in second ? { removed: second.removed } : {}),
+    };
   return { status: "unconfirmed", htmlDigest: second?.htmlDigest ?? null };
 }
 
@@ -237,6 +289,12 @@ export async function retryInteriorWrite(input: {
   const timeoutMs = input.timeoutMs ?? INTERIOR_WRITE_TIMEOUT_MS;
   const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
   if (receipt?.opApplied === true)
-    return { status: "written", seq: receipt.seq, htmlDigest: receipt.htmlDigest, applied: null };
+    return {
+      status: "written",
+      seq: receipt.seq,
+      htmlDigest: receipt.htmlDigest,
+      applied: null,
+      ...("removed" in receipt ? { removed: receipt.removed } : {}),
+    };
   return sendInteriorWrite({ ...input, baseSeq: receipt?.seq ?? input.baseSeq });
 }

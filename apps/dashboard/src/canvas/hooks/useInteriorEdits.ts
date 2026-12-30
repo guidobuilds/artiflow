@@ -1,4 +1,5 @@
 import type { InteriorEditTarget, InteriorSession } from "./useInteriorSession.ts";
+import type { InteriorHistoryStep } from "./useSceneHistory.ts";
 import {
   interiorInsertRequestOf,
   interiorOverlayOf,
@@ -29,12 +30,16 @@ export function useInteriorEdits({
   sceneWrites,
   interior,
   onLockedAttempt,
+  recordInteriorStep: _recordInteriorStep,
+  canEditFrame: _canEditFrame,
 }: {
   placementOf: (id: string) => { readonly x: number; readonly y: number };
   scale: number;
   sceneWrites: boolean;
   interior: InteriorSession;
   onLockedAttempt?: () => void;
+  recordInteriorStep?: (step: InteriorHistoryStep) => void;
+  canEditFrame?: (frameId: string) => boolean;
 }) {
   const {
     interiorHover,

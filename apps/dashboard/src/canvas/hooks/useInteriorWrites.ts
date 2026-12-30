@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
+import { applyArtboardOps } from "@artiflow/domain/artboard-ops";
 import type { Scene, SceneFrame } from "@artiflow/domain/scene";
 
 import {
@@ -27,11 +28,20 @@ import {
   interiorSuppressedOf,
   interiorWriteDigestOf,
   type InteriorBatch,
+  type InteriorBatchSettled,
+  type InteriorPendingGroup,
+  type InteriorPendingSlot,
   type InteriorWrittenFrame,
 } from "../interior-queue.ts";
-import { interiorChannel, interiorChannelHoldsEdits, interiorRetryAllowed } from "../interior-retention.ts";
+import {
+  interiorChannel,
+  interiorChannelHoldsEdits,
+  interiorRetryAllowed,
+  type InteriorChannel,
+} from "../interior-retention.ts";
 
 export type { InteriorWriteStatus } from "../interior-write.ts";
+export type { InteriorBatchSettled } from "../interior-queue.ts";
 
 export type SavedArtboardVersion = string | "saving" | null;
 
@@ -46,6 +56,144 @@ const newOpId = (): string => {
   const uuid = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "";
   if (uuid !== "") return `op-${uuid}`;
   return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
+const sourceForSlot = (channel: InteriorChannel, slot: InteriorPendingSlot): string | null =>
+  slot.sourceAtDrop !== undefined ? slot.sourceAtDrop : (channel.sources.get(slot.baseDigest) ?? null);
+
+const savedEventFor = (
+  channel: InteriorChannel,
+  slot: InteriorPendingSlot,
+  htmlDigest: string,
+  removed: unknown,
+): InteriorBatchSettled => ({
+  opId: slot.opId,
+  frameId: slot.frameId,
+  ops: slot.ops,
+  baseDigest: slot.baseDigest,
+  source: sourceForSlot(channel, slot),
+  result: "saved",
+  htmlDigest,
+  removed: removed ?? null,
+});
+
+const droppedEventFor = (channel: InteriorChannel, slot: InteriorPendingSlot): InteriorBatchSettled => ({
+  opId: slot.opId,
+  frameId: slot.frameId,
+  ops: slot.ops,
+  baseDigest: slot.baseDigest,
+  source: sourceForSlot(channel, slot),
+  result: "dropped",
+});
+
+const maybeResolveGroup = (channel: InteriorChannel, group: InteriorPendingGroup): void => {
+  if (group.settled || group.building) return;
+  for (const slot of group.slots) if (slot.state === "pending") return;
+  group.settled = true;
+  channel.groups.delete(group.id);
+  group.settle(group.saved);
+};
+
+const finishSlot = (channel: InteriorChannel, slot: InteriorPendingSlot, event: InteriorBatchSettled): void => {
+  if (slot.state !== "pending") return;
+  slot.opId = event.opId;
+  slot.frameId = event.frameId;
+  slot.ops = event.ops;
+  slot.baseDigest = event.baseDigest;
+  slot.state = event.result === "saved" ? "saved" : "dropped";
+  channel.sent.delete(event.opId);
+  for (const [opId, mapped] of channel.slots) if (mapped.slot === slot) channel.slots.delete(opId);
+  const group = channel.groups.get(slot.groupId);
+  if (group !== undefined && event.result === "saved") group.saved = true;
+  try {
+    channel.onBatchSettled?.(event);
+  } catch (error) {
+    console.error(error);
+  }
+  if (group === undefined) return;
+  maybeResolveGroup(channel, group);
+};
+
+const createPendingGroup = (
+  channel: InteriorChannel,
+): { readonly group: InteriorPendingGroup; readonly settled: Promise<boolean> } => {
+  let resolve!: (value: boolean) => void;
+  const settled = new Promise<boolean>((done) => {
+    resolve = done;
+  });
+  const group: InteriorPendingGroup = {
+    id: newOpId(),
+    slots: new Set(),
+    settle: resolve,
+    settled: false,
+    saved: false,
+    building: true,
+    cancelled: false,
+  };
+  channel.groups.set(group.id, group);
+  return { group, settled };
+};
+
+const settleDroppedSlot = async (
+  channel: InteriorChannel,
+  transport: InteriorWriteTransport,
+  slot: InteriorPendingSlot,
+): Promise<void> => {
+  if (slot.state !== "pending") return;
+  if (slot.sourceAtDrop === undefined) slot.sourceAtDrop = channel.sources.get(slot.baseDigest) ?? null;
+  const receipt = await transport.state(slot.frameId, slot.opId, INTERIOR_WRITE_TIMEOUT_MS);
+  if (slot.state !== "pending") return;
+  if (receipt?.opApplied === true) {
+    finishSlot(
+      channel,
+      slot,
+      savedEventFor(channel, slot, receipt.htmlDigest, "removed" in receipt ? receipt.removed : null),
+    );
+    return;
+  }
+  if (receipt?.opApplied === false) finishSlot(channel, slot, droppedEventFor(channel, slot));
+};
+
+const dropPendingSlot = (
+  channel: InteriorChannel,
+  transport: InteriorWriteTransport,
+  slot: InteriorPendingSlot,
+): void => {
+  if (slot.state !== "pending") return;
+  if (slot.sourceAtDrop === undefined) slot.sourceAtDrop = channel.sources.get(slot.baseDigest) ?? null;
+  if (channel.inFlight.has(slot.opId)) return;
+  if (slot.refused) {
+    finishSlot(channel, slot, droppedEventFor(channel, slot));
+    return;
+  }
+  if (channel.sent.has(slot.opId)) {
+    void settleDroppedSlot(channel, transport, slot);
+    return;
+  }
+  finishSlot(channel, slot, droppedEventFor(channel, slot));
+};
+
+const cancelPendingGroup = (
+  channel: InteriorChannel,
+  transport: InteriorWriteTransport,
+  group: InteriorPendingGroup,
+): void => {
+  group.cancelled = true;
+  group.building = false;
+  for (const slot of group.slots) dropPendingSlot(channel, transport, slot);
+  maybeResolveGroup(channel, group);
+};
+
+const reassignSlot = (channel: InteriorChannel, fromOpId: string, fallback: InteriorBatch): void => {
+  const mapped = channel.slots.get(fromOpId);
+  if (mapped === undefined) return;
+  channel.slots.delete(fromOpId);
+  channel.sent.delete(fromOpId);
+  mapped.slot.opId = fallback.opId;
+  mapped.slot.frameId = fallback.frameId;
+  mapped.slot.ops = fallback.ops;
+  mapped.slot.baseDigest = fallback.baseDigest;
+  channel.slots.set(fallback.opId, mapped);
 };
 
 const transportOf = (artifactId: string): InteriorWriteTransport => ({
@@ -92,11 +240,15 @@ export function useInteriorWrites({
   frame,
   session,
   frameOf,
+  onBatchSettled,
+  retryRemote,
 }: {
   artifactId: string;
   frame: SceneFrame | null;
   session: { readonly current: SceneAutosave | null };
   frameOf?: (frameId: string) => SceneFrame | null;
+  onBatchSettled?: (event: InteriorBatchSettled) => void;
+  retryRemote?: () => void;
 }) {
   const channel = interiorChannel(artifactId);
   const [status, setStatus] = useState<InteriorWriteStatus>(channel.status);
@@ -114,6 +266,11 @@ export function useInteriorWrites({
   const picking = useRef<Promise<void>>(Promise.resolve());
   const pendingPicks = useRef(0);
   const frameWaiters = useRef(new Map<string, Set<(ok: boolean) => void>>());
+  const onBatchSettledRef = useRef(onBatchSettled);
+  onBatchSettledRef.current = onBatchSettled;
+  const retryRemoteRef = useRef(retryRemote);
+  retryRemoteRef.current = retryRemote;
+  const pendingRemoteReloads = useRef(new Set<string>());
 
   useEffect(() => {
     frameRef.current = frame;
@@ -124,6 +281,16 @@ export function useInteriorWrites({
     setCode(channel.code);
     setNotice(channel.notice);
     setWritten(new Map(channel.written));
+  }, [channel]);
+
+  useEffect(() => {
+    const handler = (event: InteriorBatchSettled) => {
+      onBatchSettledRef.current?.(event);
+    };
+    channel.onBatchSettled = handler;
+    return () => {
+      if (channel.onBatchSettled === handler) channel.onBatchSettled = null;
+    };
   }, [channel]);
 
   const publishStatus = useCallback(
@@ -169,40 +336,81 @@ export function useInteriorWrites({
   const settle = useCallback(
     (batch: InteriorBatch, outcome: InteriorWriteOutcome): boolean => {
       const settled = interiorSettledOf(outcome);
+      const mapped = channel.slots.get(batch.opId);
       if (settled.saved && (outcome.status === "written" || outcome.status === "unchanged")) {
-        const source = channel.sources.get(batch.baseDigest);
-        if (source !== undefined && !interiorStructural(batch.ops) && !channel.sources.has(outcome.htmlDigest))
-          keepSource(outcome.htmlDigest, source);
-        remember(batch.frameId, batch.from, outcome.htmlDigest);
-        session.current?.adoptSeq(outcome.seq);
+        const source = batch.baseOverride ? (batch.baseHtml ?? null) : (channel.sources.get(batch.baseDigest) ?? null);
+        if (mapped !== undefined && mapped.slot.sourceAtDrop === undefined) mapped.slot.sourceAtDrop = source;
+        if (!batch.baseOverride) {
+          if (source !== null && !interiorStructural(batch.ops) && !channel.sources.has(outcome.htmlDigest))
+            keepSource(outcome.htmlDigest, source);
+          if (source !== null) {
+            const applied = applyArtboardOps(source, batch.ops);
+            if (applied.rejection === null) channel.htmls.set(batch.frameId, applied.html);
+          }
+          remember(batch.frameId, batch.from, outcome.htmlDigest);
+          session.current?.adoptSeq(outcome.seq);
+        }
         channel.failed = null;
         channel.notice = null;
         publishNotice(null);
         publishStatus("saved", null);
+        if (mapped !== undefined) {
+          const removed = "removed" in outcome ? outcome.removed : null;
+          finishSlot(channel, mapped.slot, savedEventFor(channel, mapped.slot, outcome.htmlDigest, removed));
+        }
         return true;
       }
       if (channel.dropped.has(batch.opId)) {
         const waiting = channel.batches.some((entry) => entry.opId !== batch.opId);
         if (channel.failed === null && !waiting && channel.status === "saving") publishStatus("idle", null);
+        if (mapped !== undefined) {
+          if (outcome.status === "rejected" || outcome.status === "conflict") {
+            finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot));
+          } else if (outcome.status === "failed" || outcome.status === "unconfirmed") {
+            transport.current ??= transportOf(artifactId);
+            if (channel.dropped.has(batch.opId))
+              mapped.slot.sourceAtDrop ??= channel.sources.get(batch.baseDigest) ?? null;
+            void settleDroppedSlot(channel, transport.current, mapped.slot);
+          }
+        }
+        return true;
+      }
+      const retain = batch.retain !== false;
+      if (!retain && (outcome.status === "rejected" || outcome.status === "conflict")) {
+        if (mapped !== undefined) finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot));
+        channel.batches = channel.batches.filter((entry) => entry.opId !== batch.opId);
+        if (channel.failed?.opId === batch.opId) channel.failed = null;
+        channel.notice = null;
+        publishNotice(null);
+        publishStatus(channel.batches.length > 0 ? "saving" : "idle", null);
         return true;
       }
       channel.failed = batch;
+      if (outcome.status === "rejected" && mapped !== undefined) mapped.slot.refused = true;
+      if (outcome.status === "conflict" && mapped !== undefined)
+        finishSlot(channel, mapped.slot, droppedEventFor(channel, mapped.slot));
       if (settled.code === "unconfirmed") publishNotice(UNCONFIRMED_NOTICE);
       publishStatus(settled.status, settled.code);
       return false;
     },
-    [channel, keepSource, publishNotice, publishStatus, remember, session],
+    [artifactId, channel, keepSource, publishNotice, publishStatus, remember, session],
   );
 
   const baseOf = useCallback(
     (batch: InteriorBatch): InteriorBatch => {
       const known = channel.written.get(batch.frameId);
-      return {
+      const next = {
         ...batch,
         baseSeq: session.current?.state.seq ?? batch.baseSeq,
-        baseDigest: known?.to ?? batch.baseDigest,
-        from: batch.from || known?.from || batch.baseDigest,
+        baseDigest: batch.baseOverride ? batch.baseDigest : (known?.to ?? batch.baseDigest),
+        from: batch.baseOverride ? batch.from : batch.from || known?.from || batch.baseDigest,
       };
+      const mapped = channel.slots.get(batch.opId);
+      if (mapped !== undefined) {
+        mapped.slot.baseDigest = next.baseDigest;
+        mapped.slot.ops = next.ops;
+      }
+      return next;
     },
     [channel, session],
   );
@@ -282,15 +490,24 @@ export function useInteriorWrites({
       sessionNow?.hold();
       try {
         if (sessionNow !== null) await sessionNow.flush();
-        const outcome = await sendInteriorWrite({
-          transport: transport.current,
-          frameId: batch.frameId,
-          ops: batch.ops,
-          opId: batch.opId,
-          baseSeq: batch.baseSeq,
-          baseDigest: batch.baseDigest,
-          timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-        });
+        const send = async (sent: InteriorBatch): Promise<InteriorWriteOutcome> => {
+          channel.sent.add(sent.opId);
+          channel.inFlight.add(sent.opId);
+          try {
+            return await sendInteriorWrite({
+              transport: transport.current as InteriorWriteTransport,
+              frameId: sent.frameId,
+              ops: sent.ops,
+              opId: sent.opId,
+              baseSeq: sent.baseSeq,
+              baseDigest: sent.baseDigest,
+              timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+            });
+          } finally {
+            channel.inFlight.delete(sent.opId);
+          }
+        };
+        const outcome = await send(batch);
         if (
           !channel.dropped.has(batch.opId) &&
           outcome.status === "rejected" &&
@@ -299,18 +516,8 @@ export function useInteriorWrites({
           if (batch.fallback !== null) {
             publishNotice("The formatted content could not be saved, so the text was saved without its formatting.");
             const fallbackBatch: InteriorBatch = { ...batch, ops: batch.fallback, fallback: null, opId: newOpId() };
-            return settle(
-              fallbackBatch,
-              await sendInteriorWrite({
-                transport: transport.current,
-                frameId: fallbackBatch.frameId,
-                ops: fallbackBatch.ops,
-                opId: fallbackBatch.opId,
-                baseSeq: fallbackBatch.baseSeq,
-                baseDigest: fallbackBatch.baseDigest,
-                timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-              }),
-            );
+            reassignSlot(channel, batch.opId, fallbackBatch);
+            return settle(fallbackBatch, await send(fallbackBatch));
           }
         }
         return settle(batch, outcome);
@@ -346,9 +553,13 @@ export function useInteriorWrites({
       if (htmlSha256 === null) return;
       boundDigests.current.set(frameId, htmlSha256);
       outdatedDigests.current.delete(frameId);
-      if (html !== null) keepSource(htmlSha256, html);
+      pendingRemoteReloads.current.delete(frameId);
+      if (html !== null) {
+        keepSource(htmlSha256, html);
+        channel.htmls.set(frameId, html);
+      }
     },
-    [keepSource],
+    [channel, keepSource],
   );
 
   const bound = useCallback((frameId: string): boolean => boundDigests.current.has(frameId), []);
@@ -360,6 +571,46 @@ export function useInteriorWrites({
   );
 
   const hasWritten = useCallback((frameId: string): boolean => channel.written.has(frameId), [channel]);
+
+  const htmlOf = useCallback(
+    (frameId: string): string | null => channel.htmls.get(frameId) ?? sourceOf(frameId),
+    [channel, sourceOf],
+  );
+
+  const writtenDigestOf = useCallback(
+    (frameId: string): string | null => channel.written.get(frameId)?.to ?? null,
+    [channel],
+  );
+
+  const refreshPick = useCallback(
+    async (
+      frameId: string,
+    ): Promise<{ readonly html: string; readonly digest: string; readonly mismatch: boolean } | null> => {
+      const pick = await fetchArtboardPick(artifactId, frameId);
+      if (pick === null || pick.htmlSha256 === null) return null;
+      const onScreen = channel.written.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null;
+      const mismatch = onScreen !== null && onScreen !== pick.htmlSha256;
+      if (mismatch) pendingRemoteReloads.current.add(frameId);
+      return { html: pick.html, digest: pick.htmlSha256, mismatch };
+    },
+    [artifactId, channel],
+  );
+
+  const reloadRemote = useCallback((frameId: string) => {
+    if (!pendingRemoteReloads.current.has(frameId)) return;
+    pendingRemoteReloads.current.delete(frameId);
+    retryRemoteRef.current?.();
+  }, []);
+
+  const refreshHtml = useCallback(
+    async (frameId: string): Promise<string | null> => {
+      const pick = await refreshPick(frameId);
+      if (pick === null) return htmlOf(frameId);
+      if (pick.mismatch) reloadRemote(frameId);
+      return pick.html;
+    },
+    [htmlOf, refreshPick, reloadRemote],
+  );
 
   const holdsNow = useCallback(
     (): boolean => interiorChannelHoldsEdits(channel) || channel.status === "saving" || channel.running,
@@ -384,45 +635,91 @@ export function useInteriorWrites({
     return frameRef.current?.id === frameId ? frameRef.current : null;
   }, []);
   const enqueue = useCallback(
-    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string, name?: string) => {
+    (
+      ops: readonly ArtboardOp[],
+      fallback: readonly ArtboardOp[] | null = null,
+      frameId?: string,
+      name?: string,
+      options: { readonly retain?: boolean; readonly baseDigest?: string; readonly baseHtml?: string | null } = {},
+    ) => {
       const target = frameFor(frameId);
-      if (!interiorFrameWritable(target) || ops.length === 0) return;
+      if (!interiorFrameWritable(target) || ops.length === 0) return { settled: Promise.resolve(false) };
+      const { group, settled } = createPendingGroup(channel);
       if (channel.failed === null && !channel.paused) publishStatus("saving", null);
       pendingPicks.current += 1;
-      picking.current = picking.current.then(async () => {
-        try {
-          const opened = frameFor(frameId);
-          if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
-          const resolved = await resolveDigest(opened.id);
-          const digest = interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved);
-          if (digest === null) {
-            unboundName.current = name ?? null;
-            publishStatus("error", "unconfirmed");
-            return;
+      picking.current = picking.current
+        .then(async () => {
+          try {
+            if (group.cancelled) return;
+            const opened = frameFor(frameId);
+            if (!interiorFrameWritable(opened) || opened.id !== target.id) {
+              group.building = false;
+              maybeResolveGroup(channel, group);
+              return;
+            }
+            const resolved = options.baseDigest === undefined ? await resolveDigest(opened.id) : options.baseDigest;
+            if (group.cancelled) return;
+            const digest =
+              options.baseDigest === undefined
+                ? interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved)
+                : options.baseDigest;
+            if (digest === null) {
+              unboundName.current = name ?? null;
+              publishStatus("error", "unconfirmed");
+              group.building = false;
+              maybeResolveGroup(channel, group);
+              return;
+            }
+            const known = channel.written.get(opened.id);
+            const baseDigest = options.baseDigest ?? known?.to ?? digest;
+            const from = known?.from ?? digest;
+            const chunks = interiorChunksOf(ops);
+            if (chunks.length === 0) {
+              group.building = false;
+              maybeResolveGroup(channel, group);
+              return;
+            }
+            for (const chunk of chunks) {
+              const opId = newOpId();
+              channel.batches.push({
+                frameId: opened.id,
+                ops: chunk,
+                fallback,
+                opId,
+                baseSeq: session.current?.state.seq ?? 0,
+                baseDigest,
+                from,
+                ...(name === undefined ? {} : { name }),
+                ...(options.retain === false ? { retain: false } : {}),
+                ...(options.baseDigest === undefined ? {} : { baseOverride: true, baseHtml: options.baseHtml ?? null }),
+              });
+              const slot: InteriorPendingSlot = {
+                groupId: group.id,
+                opId,
+                frameId: opened.id,
+                ops: chunk,
+                baseDigest,
+                state: "pending",
+              };
+              group.slots.add(slot);
+              channel.slots.set(opId, { group, slot });
+            }
+            group.building = false;
+            maybeResolveGroup(channel, group);
+            void drain();
+          } finally {
+            pendingPicks.current -= 1;
+            flushFrameWaiters();
           }
-          const known = channel.written.get(opened.id);
-          const baseDigest = known?.to ?? digest;
-          const from = known?.from ?? digest;
-          for (const chunk of interiorChunksOf(ops)) {
-            channel.batches.push({
-              frameId: opened.id,
-              ops: chunk,
-              fallback,
-              opId: newOpId(),
-              baseSeq: session.current?.state.seq ?? 0,
-              baseDigest,
-              from,
-              ...(name === undefined ? {} : { name }),
-            });
-          }
-          void drain();
-        } finally {
-          pendingPicks.current -= 1;
-          flushFrameWaiters();
-        }
-      });
+        })
+        .catch((error: unknown) => {
+          console.error(error);
+          const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
+          cancelPendingGroup(channel, transportNow, group);
+        });
+      return { settled };
     },
-    [channel, drain, flushFrameWaiters, frameFor, publishStatus, resolveDigest, session],
+    [artifactId, channel, drain, flushFrameWaiters, frameFor, publishStatus, resolveDigest, session],
   );
 
   const sendUnconfirmed = useCallback(
@@ -439,15 +736,22 @@ export function useInteriorWrites({
       publishStatus("saving", null);
       try {
         if (flushScene && sessionNow !== null) await sessionNow.flush();
-        const outcome = await retryInteriorWrite({
-          transport: transport.current,
-          frameId: batch.frameId,
-          ops: batch.ops,
-          opId: batch.opId,
-          baseSeq: batch.baseSeq,
-          baseDigest: batch.baseDigest,
-          timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-        });
+        channel.sent.add(batch.opId);
+        channel.inFlight.add(batch.opId);
+        let outcome: InteriorWriteOutcome;
+        try {
+          outcome = await retryInteriorWrite({
+            transport: transport.current as InteriorWriteTransport,
+            frameId: batch.frameId,
+            ops: batch.ops,
+            opId: batch.opId,
+            baseSeq: batch.baseSeq,
+            baseDigest: batch.baseDigest,
+            timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+          });
+        } finally {
+          channel.inFlight.delete(batch.opId);
+        }
         if (!settle(batch, outcome)) return false;
         channel.batches = channel.batches.filter((entry) => entry.opId !== batch.opId);
         return true;
@@ -513,7 +817,12 @@ export function useInteriorWrites({
         removed: (nodeId) => now === null || (source !== undefined && elementFateIn(source, now, nodeId) === "removed"),
       });
       if (dropped.size === 0) return false;
-      for (const opId of dropped) channel.dropped.add(opId);
+      const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
+      for (const opId of dropped) {
+        channel.dropped.add(opId);
+        const mapped = channel.slots.get(opId);
+        if (mapped !== undefined) dropPendingSlot(channel, transportNow, mapped.slot);
+      }
       channel.batches = channel.batches.filter((batch) => !dropped.has(batch.opId));
       if (!dropped.has(failed.opId)) return true;
       channel.failed = channel.batches.find((batch) => batch.frameId === failed.frameId) ?? null;
@@ -525,14 +834,23 @@ export function useInteriorWrites({
       publishStatus(channel.batches.length > 0 ? "saving" : "idle", null);
       return true;
     },
-    [channel, publishNotice, publishStatus],
+    [artifactId, channel, publishNotice, publishStatus],
   );
 
   const failedNow = useCallback((): boolean => channel.failed !== null, [channel]);
 
   const reset = useCallback(() => {
+    const transportNow = transport.current ?? (transport.current = transportOf(artifactId));
     for (const batch of channel.batches) channel.dropped.add(batch.opId);
+    if (channel.failed !== null) channel.dropped.add(channel.failed.opId);
+    for (const entry of channel.slots.values()) {
+      const slot = entry.slot;
+      if (slot.state === "pending" && slot.sourceAtDrop === undefined)
+        slot.sourceAtDrop = channel.sources.get(slot.baseDigest) ?? null;
+    }
+    for (const group of Array.from(channel.groups.values())) cancelPendingGroup(channel, transportNow, group);
     channel.sources = new Map();
+    channel.htmls = new Map();
     for (const frameId of boundDigests.current.keys()) outdatedDigests.current.add(frameId);
     boundDigests.current = new Map();
     setBindRun((run) => run + 1);
@@ -547,7 +865,7 @@ export function useInteriorWrites({
     setNotice(null);
     setStatus("idle");
     setCode(null);
-  }, [channel]);
+  }, [artifactId, channel]);
 
   const suppressed = useCallback(
     (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), boundDigests.current.get(target.id)),
@@ -580,6 +898,11 @@ export function useInteriorWrites({
     bindRun,
     bound,
     sourceOf,
+    htmlOf,
+    writtenDigestOf,
+    refreshHtml,
+    refreshPick,
+    reloadRemote,
     hasWritten,
     holdsNow,
     failedNow,

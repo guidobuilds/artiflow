@@ -94,6 +94,7 @@ export function EditingCanvas({
     frame,
     session,
     frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+    retryRemote,
   });
   const { bindPick, bindRun, bound } = writes;
   const removalDraft = useRef<SceneDraft | null>(null);
@@ -229,12 +230,17 @@ export function EditingCanvas({
     commitOverrides,
     endTextEdit,
     trackTextEdit,
+    recordInteriorStep,
+    canEditFrame,
     undo,
     redo,
+    discardHistoryStep,
     forgetHistory,
     rebaseHistory,
     canUndo,
     canRedo,
+    historyBusy,
+    historyNotice,
   } = useSceneHistory({
     session,
     scene,
@@ -242,6 +248,9 @@ export function EditingCanvas({
     selectedNode,
     update,
     prepareFrameLock: prepareFramesLock,
+    onLockedAttempt: announceLocked,
+    readOnly: controls.editLocked,
+    editableVersion: route.revision === null,
   });
 
   const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
@@ -646,7 +655,15 @@ export function EditingCanvas({
     },
     [initial.artifactId],
   );
-  const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior, onLockedAttempt: announceLocked });
+  const edits = useInteriorEdits({
+    placementOf,
+    scale,
+    sceneWrites,
+    interior,
+    onLockedAttempt: announceLocked,
+    recordInteriorStep,
+    canEditFrame,
+  });
   const interiorError =
     writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
   const leftIssue =
@@ -742,6 +759,9 @@ export function EditingCanvas({
       redo={redo}
       canUndo={canUndo}
       canRedo={canRedo}
+      historyBusy={historyBusy}
+      historyNotice={historyNotice}
+      onDiscardHistoryStep={discardHistoryStep}
       agent={{
         reservations: agent.reservations,
         phase: agent.phase,

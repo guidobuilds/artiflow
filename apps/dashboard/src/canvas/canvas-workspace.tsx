@@ -142,6 +142,9 @@ export type CanvasWorkspaceProps = {
   readonly redo?: () => void;
   readonly canUndo?: boolean;
   readonly canRedo?: boolean;
+  readonly historyBusy?: boolean;
+  readonly historyNotice?: SceneHistory["historyNotice"];
+  readonly onDiscardHistoryStep?: () => void;
   readonly editing?: CanvasWorkspaceEditing;
   readonly agent?: CanvasAgentView | null;
   readonly selectArtboard: (id: string) => void;
@@ -192,6 +195,9 @@ export function CanvasWorkspace({
   redo = noopHistory,
   canUndo = false,
   canRedo = false,
+  historyBusy = false,
+  historyNotice = null,
+  onDiscardHistoryStep,
   editing,
   agent,
   selectArtboard,
@@ -629,20 +635,22 @@ export function CanvasWorkspace({
     [sceneComments, setTool],
   );
   const lockReason = controls.editLocked ? CANVAS_LOCKED_REASON : null;
+  const canUndoNow = canUndo && !historyBusy;
+  const canRedoNow = canRedo && !historyBusy;
   const barItems = useMemo(
     () =>
       canvasBarItems({
         controls: shownTopControls,
         tool: shownTool,
         frame,
-        canUndo,
-        canRedo,
+        canUndo: canUndoNow,
+        canRedo: canRedoNow,
         picking,
         composing: sceneComments.draft !== null,
         lock: lockReason,
         stageReady: true,
       }),
-    [canRedo, canUndo, frame, lockReason, picking, sceneComments.draft, shownTool, shownTopControls],
+    [canRedoNow, canUndoNow, frame, lockReason, picking, sceneComments.draft, shownTool, shownTopControls],
   );
   const fewTools = canvasBarFew(barItems);
   const designKeys = route.view === "canvas" && !comparing && interaction === null;
@@ -709,13 +717,32 @@ export function CanvasWorkspace({
     sceneDraft: sceneComments.draft !== null,
     interiorComposing: sceneComments.interiorComposing,
   });
+  const historyNoticeNode =
+    historyNotice === null ? null : (
+      <StagePill
+        label={historyNotice.message}
+        action={
+          historyNotice.discard && onDiscardHistoryStep !== undefined ? (
+            <button
+              type="button"
+              className="h-7 shrink-0 cursor-pointer rounded-[7px] border-0 bg-fg px-2 text-[12px] text-bg hover:opacity-[0.85] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent @max-[681px]:h-11 @max-[681px]:min-h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+              onClick={onDiscardHistoryStep}
+            >
+              Discard this step
+            </button>
+          ) : undefined
+        }
+      />
+    );
   const notice = pickNotice ? (
     <StagePill label="Click where you want to comment" />
   ) : interaction !== null ? (
     <StagePill label="You’re using this screen" />
   ) : lockNotice !== null ? (
     <StagePill label={lockNotice} />
-  ) : null;
+  ) : (
+    historyNoticeNode
+  );
   const selectedArtboard = interior.artboardFrame;
   const selectedSourceKey =
     selectedArtboard === null
@@ -921,8 +948,8 @@ export function CanvasWorkspace({
                     controls={shownTopControls}
                     tool={shownTool}
                     onTool={onTool}
-                    canUndo={canUndo}
-                    canRedo={canRedo}
+                    canUndo={canUndoNow}
+                    canRedo={canRedoNow}
                     undo={undo}
                     redo={redo}
                     add={add}

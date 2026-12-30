@@ -1484,19 +1484,27 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   assert.match(region, /export const undoHistory =/, "the undo step lives in one pure helper");
   assert.match(region, /export const redoHistory =/, "the redo step lives in one pure helper");
 
-  assert.match(page, /const undoStack = useRef<Scene\[\]>\(\[\]\);/, "the undo history is a stack of whole scenes");
-  assert.match(page, /const redoStack = useRef<Scene\[\]>\(\[\]\);/, "the redo history is a stack of whole scenes");
-  const commit = between(page, "const commitEdit =", "\n  const editScene =");
-  assert.match(commit, /commitHistory\(undoStack\.current, redoStack\.current, before\)/);
-  assert.match(commit, /undoStack\.current = next\.undo;/);
-  assert.match(commit, /redoStack\.current = next\.redo;/);
-  const discrete = between(page, "const editScene =", "\n  const endTextEdit =");
+  assert.match(
+    page,
+    /const undoStack = useRef<HistoryStep\[\]>\(\[\]\);/,
+    "the undo history is a stack of shared steps",
+  );
+  assert.match(
+    page,
+    /const redoStack = useRef<HistoryStep\[\]>\(\[\]\);/,
+    "the redo history is a stack of shared steps",
+  );
+  const commit = between(page, "const commitEdit = useCallback(", "\n  const editScene = useCallback(");
+  assert.match(commit, /const entry: HistoryStep = \{ kind: "scene", scene: before \};/);
+  assert.match(commit, /undoStack\.current = \[\.\.\.undoStack\.current, entry\]\.slice\(-HISTORY_LIMIT\);/);
+  assert.match(commit, /redoStack\.current = \[\];/);
+  const discrete = between(page, "const editScene = useCallback(", "\n  const endTextEdit =");
   assert.match(
     discrete,
     /if \(next !== current\) commitEdit\(current\);/,
     "an edit commits the scene it replaces, and only when it replaces it",
   );
-  assert.match(discrete, /update\(next\);/, "an edit still goes through the single update funnel");
+  assert.match(discrete, /updateRef\.current\(next\);/, "an edit still goes through the single update funnel");
 
   const add = between(page, "const add =", "\n  const removeSelected =");
   assert.match(
@@ -1563,8 +1571,8 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   );
   assert.match(endTextEdit, /commitEdit\(pending\.snapshot\)/, "the snapshot taken at the burst start is the entry");
   assert.match(
-    between(page, "const trackTextEdit =", "\n  const undo = useCallback("),
-    /textEdit\.current = \{ id: selectedNode\.id, snapshot: session\.current\?\.state\.scene \?\? scene \}/,
+    between(page, "const trackTextEdit = useCallback(", "\n  const moveAfterSuccess = useCallback("),
+    /textEdit\.current = \{ id: selected\.id, snapshot: liveScene\(\) \}/,
     "the burst snapshots the scene before its first keystroke",
   );
   assert.match(page, /trackTextEdit\(\);\s*update\(updateTextNode\(/, "the inspector tracks a burst before it writes");
@@ -1579,7 +1587,7 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   assert.match(adopt, /forgetHistory\(\);/, "replacing the document forgets the history");
   const reload = between(page, "const reload = async", "\n  const retry =");
   assert.match(reload, /discardToServer\(/, "a reload goes through the same confirmed discard");
-  const forget = between(page, "const forgetHistory = () => {", "\n  };");
+  const forget = between(page, "const forgetHistory = useCallback(", "\n\n  return {");
   assert.match(forget, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
   assert.match(forget, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");
 });
@@ -1607,30 +1615,45 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
   assert.match(modifiers, /if \(event\.shiftKey\) redo\(\);/, "the shifted form redoes");
   assert.match(modifiers, /undo\(\);/, "the plain form undoes");
 
-  const undo = between(page, "const undo = useCallback(", "\n  const redo = useCallback(");
-  assert.match(undo, /undoHistory\(undoStack\.current, redoStack\.current,/, "undo asks the pure step for the scene");
-  assert.match(undo, /undoStack\.current = step\.undo;/, "undo adopts the stack the step returns");
-  assert.match(undo, /redoStack\.current = step\.redo;/, "undo hands the scene it replaces to redo");
-  assert.match(undo, /update\(step\.scene\);/, "undo writes through the same funnel as every other edit");
-  assert.match(undo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
+  const undo = between(page, "const runSection = useCallback(", "\n  const undo = useCallback(");
+  assert.match(
+    undo,
+    /if \(!sceneWritesRef\.current\) return Promise\.resolve\(false\);/,
+    "a canvas without scene writes never walks its history",
+  );
+  assert.match(
+    undo,
+    /if \(historyBusy\.current\) return Promise\.resolve\(false\);/,
+    "one history action runs at a time",
+  );
+  assert.match(undo, /updateRef\.current\(step\.scene\);/, "undo writes through the same funnel as every other edit");
+  assert.match(
+    undo,
+    /moveAfterSuccess\(step, direction, beforeScene\);/,
+    "undo moves the step by identity after it succeeds",
+  );
+  assert.doesNotMatch(undo, /mergeSceneHtml\(/, "scene undo leaves artboard html to the autosave sync");
   assert.doesNotMatch(undo, /saveScene\(/, "undo never reaches around the funnel to the server");
+  assert.match(
+    between(page, "const undo = useCallback(", "\n  const redo = useCallback("),
+    /runSection\("undo"\)/,
+    "undo enters the shared history path",
+  );
 
-  const redo = between(page, "const redo = useCallback(", "\n  const forgetHistory =");
-  assert.match(redo, /redoHistory\(undoStack\.current, redoStack\.current,/, "redo asks the pure step for the scene");
-  assert.match(redo, /update\(step\.scene\);/, "redo writes through the same funnel as every other edit");
-  assert.match(redo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
+  const redo = between(page, "const redo = useCallback(", "\n  const discardHistoryStep =");
+  assert.match(redo, /runSection\("redo"\)/, "redo enters the shared history path");
   assert.doesNotMatch(redo, /saveScene\(/, "redo never reaches around the funnel to the server");
 
   assert.equal((page.match(/\.change\(/g) ?? []).length, 1, "one funnel still writes the scene");
   assert.equal(
     (page.match(/undoStack\.current =/g) ?? []).length,
-    5,
-    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
+    9,
+    "only the shared history helpers and the delivered Agent rebase touch the stack",
   );
   assert.equal(
     (page.match(/redoStack\.current =/g) ?? []).length,
-    5,
-    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
+    8,
+    "only the shared history helpers and the delivered Agent rebase touch the stack",
   );
 });
 
