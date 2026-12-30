@@ -148,7 +148,7 @@ export function SelectionBar({
   const toolbarLabel = several ? `Actions for ${model.count} selected items` : `Actions for ${model.name}`;
   const menuSide = placementSide === "below" ? "bottom" : "top";
   const propertiesOpen = model.actions.some((action) => action.id === "properties" && action.pressed === true);
-  const statusLine =
+  const downloadLine =
     commands === null || propertiesOpen
       ? null
       : commands.download.error !== null
@@ -157,9 +157,9 @@ export function SelectionBar({
           ? { role: "status" as const, text: "Exporting…" }
           : commands.download.notice !== null
             ? { role: "status" as const, text: commands.download.notice }
-            : commands.copyLink.notice !== null
-              ? { role: "status" as const, text: commands.copyLink.notice }
-              : null;
+            : null;
+  const linkNotice = commands?.copyLink.notice ?? null;
+  const statusLine = downloadLine ?? (linkNotice === null ? null : { role: "status" as const, text: linkNotice });
 
   const focusStageAfter = (run: () => void) => () => {
     run();

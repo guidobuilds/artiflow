@@ -635,7 +635,8 @@ test.describe("canvas editor", () => {
     await propertiesToggle(page).click();
     const inspector = propertiesOf(page);
     await expect(inspector.getByRole("heading", { level: 2 })).toHaveText("2 notes");
-    const actions = inspector.getByRole("group", { name: "Actions" });
+    await expect(inspector.getByRole("group", { name: "Actions" })).toHaveCount(0);
+    const actions = page.getByRole("toolbar", { name: "Actions for 2 selected items" });
     await expect(actions.getByRole("button", { name: "Bring to front", exact: true })).toBeVisible();
     await actions.getByRole("button", { name: "Bring to front", exact: true }).click();
     const order = await page
@@ -1244,7 +1245,7 @@ test.describe("canvas editor", () => {
     await expect(dock).toHaveCount(0);
   });
 
-  test("copy link from the title and from the artboard inspector reopen the intended view", async ({ page }) => {
+  test("copy link from the title and from the artboard bar reopen the intended view", async ({ page }) => {
     const scene = emptyScene();
     scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
     scene.frames.push(frameOf(scene, "frame-2", "Artboard 2", { x: 1380 }));
@@ -1281,8 +1282,12 @@ test.describe("canvas editor", () => {
     const inspector = propertiesOf(page);
     await propertiesToggle(page).click();
     await expect(inspector).toBeVisible();
-    await inspector.getByRole("button", { name: "Copy link" }).click();
-    await expect(inspector.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+    await expect(inspector.getByRole("button", { name: "Copy link" })).toHaveCount(0);
+    await page
+      .getByRole("toolbar", { name: "Actions for Artboard 1" })
+      .getByRole("button", { name: "Copy link to this artboard", exact: true })
+      .click();
+    await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
     const artboardLink = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
     const artboardUrl = new URL(artboardLink);
     expect(artboardUrl.pathname).toBe(`/canvas/${id}`);
@@ -1920,12 +1925,11 @@ test.describe("canvas editor", () => {
     const stageBefore = await page.locator(".canvas-stage").boundingBox();
     await propertiesToggle(page).click();
     await expect(inspector).toBeVisible();
-    for (const name of ["Download PNG", "Copy link", "Play"]) {
-      const actionBox = await inspector.getByRole("button", { name }).boundingBox();
-      if (actionBox === null) throw new Error(`the ${name} action has no box`);
-      expect(actionBox.height).toBeGreaterThanOrEqual(44);
-      expect(actionBox.width).toBeGreaterThanOrEqual(44);
-    }
+    const downloadBox = await inspector.getByRole("button", { name: "Download PNG" }).boundingBox();
+    if (downloadBox === null) throw new Error("the Download PNG action has no box");
+    expect(downloadBox.height).toBeGreaterThanOrEqual(44);
+    expect(downloadBox.width).toBeGreaterThanOrEqual(44);
+    for (const name of ["Copy link", "Play"]) await expect(inspector.getByRole("button", { name })).toHaveCount(0);
     const lockBox = await inspector.getByRole("switch", { name: "Lock artboard" }).boundingBox();
     if (lockBox === null) throw new Error("the Lock artboard action has no box");
     expect(lockBox.height).toBeGreaterThanOrEqual(44);
@@ -3415,7 +3419,12 @@ test.describe("canvas editor", () => {
       await expect(panel.getByRole("group", { name: "Size" })).toContainText("640");
       await expect(panel.getByRole("combobox", { name: "Page" })).toHaveCount(0);
       await expect(panel.getByRole("switch", { name: "Lock artboard" })).toHaveCount(0);
-      await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Copy link" })).toHaveCount(0);
+      await expect(
+        reader
+          .getByRole("toolbar", { name: "Actions for Orders" })
+          .getByRole("button", { name: "Copy link to this artboard", exact: true }),
+      ).toBeVisible();
       await expect(panel.getByRole("button", { name: "Download PNG" })).toBeVisible();
     } finally {
       await context.close().catch(() => {});

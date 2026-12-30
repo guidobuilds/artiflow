@@ -2,8 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { ControlState } from "@artiflow/domain/artifact-controls";
 import {
-  frameArtboardModeOf,
-  frameNodesOf,
   type Scene,
   type SceneCanvasNode,
   type SceneFrame,
@@ -47,7 +45,6 @@ import {
 import {
   htmlNodeAt,
   htmlRefusalRowOf,
-  inspectorActionsOf,
   inspectorLayoutOf,
   type InspectorLayoutCode,
   type InspectorLoadStatus,
@@ -75,10 +72,6 @@ export type InspectorPanelProps = {
   readonly onGoToCurrentVersion?: () => void;
   readonly onTryAgain?: () => void;
   readonly onSelectArtboard?: () => void;
-  readonly onPlay?: (frameId: string) => void;
-  readonly onBringToFront?: () => void;
-  readonly onSendToBack?: () => void;
-  readonly onDelete?: () => void;
   readonly interior?: Partial<InteriorSession> | null;
   readonly elementFrameId?: string | null;
   readonly runInteriorExport?: (request: ArtboardExportRequest) => void | Promise<void>;
@@ -101,7 +94,6 @@ const SECTION_TITLES: Record<InspectorSectionId, string> = {
   annotation: "Annotation",
   summary: "Summary",
   explanation: "Explanation",
-  actions: "Actions",
   technical: "Technical",
 };
 
@@ -316,8 +308,6 @@ function ArtboardSections({
   frame,
   scene,
   commands,
-  arrange,
-  onPlay,
 }: {
   readonly layout: InspectorLayoutCode;
   readonly state: InspectorState;
@@ -325,8 +315,6 @@ function ArtboardSections({
   readonly frame: SceneFrame;
   readonly scene: Scene;
   readonly commands: ArtboardCommands | null;
-  readonly arrange: ControlState;
-  readonly onPlay?: (frameId: string) => void;
 }) {
   const [scale, setScale] = useState<ArtboardExportScale>(2);
   const moveControl: ControlState =
@@ -338,10 +326,6 @@ function ArtboardSections({
     commands !== null && lockControl.kind === "enabled" && (commands.lock.pressed || frameWritable(lockControl, frame));
   const downloadControl: ControlState = commands?.download.control ?? { kind: "absent" };
   const downloadReason = blockedReasonOf(downloadControl);
-  const copyControl: ControlState = commands?.copyLink.control ?? { kind: "absent" };
-  const copyReason = blockedReasonOf(copyControl);
-  const actions = inspectorActionsOf(layout, state);
-  const playable = frameArtboardModeOf(frame) !== null && onPlay !== undefined;
   const pageName =
     commands?.move.pages.find((entry) => entry.id === commands.move.pageId)?.name ??
     scene.pages?.find((entry) => entry.id === frame.page)?.name ??
@@ -442,23 +426,6 @@ function ArtboardSections({
           </div>
         </InspectorSection>
       ) : null}
-      {!sections.includes("actions") || actions.length === 0 ? null : (
-        <InspectorSection id="actions" title={SECTION_TITLES.actions}>
-          <ActionRows
-            actions={actions}
-            orderReason={blockedReasonOf(arrange)}
-            copyReason={copyReason}
-            copyNotice={commands?.copyLink.notice ?? null}
-            onCopy={() => {
-              if (commands !== null && commands.copyLink.control.kind === "enabled") void commands.copyLink.run();
-            }}
-            playable={playable}
-            onPlay={() => {
-              if (frameArtboardModeOf(frame) !== null) onPlay?.(frame.id);
-            }}
-          />
-        </InspectorSection>
-      )}
     </>
   );
 }
@@ -495,98 +462,6 @@ function LockSwitch({
           {reason}
         </p>
       )}
-    </div>
-  );
-}
-
-function ActionRows({
-  actions,
-  orderReason,
-  copyReason,
-  copyNotice,
-  onCopy,
-  playable,
-  onPlay,
-  onBringToFront,
-  onSendToBack,
-  onDelete,
-}: {
-  readonly actions: readonly string[];
-  readonly orderReason: string | null;
-  readonly copyReason: string | null;
-  readonly copyNotice?: string | null;
-  readonly onCopy?: () => void;
-  readonly playable?: boolean;
-  readonly onPlay?: () => void;
-  readonly onBringToFront?: () => void;
-  readonly onSendToBack?: () => void;
-  readonly onDelete?: () => void;
-}) {
-  const hasOrder = actions.includes("order");
-  const hasDelete = actions.includes("delete");
-  const hasCopy = actions.includes("copy-link");
-  const hasPlay = actions.includes("play");
-  const reason = hasOrder || hasDelete ? orderReason : copyReason;
-  const size = "@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3";
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {hasCopy ? (
-          <ToolbarButton
-            label="Copy link"
-            icon="link"
-            size="sm"
-            showLabel
-            className={size}
-            disabledReason={copyReason ?? undefined}
-            onClick={onCopy}
-          />
-        ) : null}
-        {hasPlay && playable === true ? (
-          <ToolbarButton label="Play" icon="play" size="sm" showLabel className={size} onClick={onPlay} />
-        ) : null}
-        {hasOrder ? (
-          <>
-            <ToolbarButton
-              label="Bring to front"
-              icon="front"
-              size="sm"
-              showLabel
-              className={size}
-              disabledReason={orderReason ?? undefined}
-              onClick={onBringToFront}
-            />
-            <ToolbarButton
-              label="Send to back"
-              icon="back"
-              size="sm"
-              showLabel
-              className={size}
-              disabledReason={orderReason ?? undefined}
-              onClick={onSendToBack}
-            />
-          </>
-        ) : null}
-        {hasDelete ? (
-          <ToolbarButton
-            label="Delete"
-            icon="trash"
-            tone="danger"
-            shortcut="Del"
-            size="sm"
-            showLabel
-            className={size}
-            disabledReason={orderReason ?? undefined}
-            onClick={onDelete}
-          />
-        ) : null}
-      </div>
-      {copyNotice === null || copyNotice === undefined ? null : (
-        <p role="status" className="m-0 text-[12px] text-fg-muted">
-          {copyNotice}
-        </p>
-      )}
-      {reason === null ? null : <p className="m-0 text-[12px] text-fg-subtle">{reason}</p>}
     </div>
   );
 }
@@ -945,10 +820,6 @@ export function InspectorPanel({
   onGoToCurrentVersion,
   onTryAgain,
   onSelectArtboard,
-  onPlay,
-  onBringToFront,
-  onSendToBack,
-  onDelete,
   interior = null,
   elementFrameId = null,
   runInteriorExport,
@@ -993,14 +864,6 @@ export function InspectorPanel({
   const nodeBaseControl: ControlState =
     effectiveLocked && access === "edit" ? { kind: "blocked", reason: ARTBOARD_LOCKED_REASON } : arrange;
   const nodeControl = nodesEditControlOf(nodeBaseControl, scene, ids);
-  const nodeReason = blockedReasonOf(nodeControl);
-  const frame =
-    selection.kind === "artboard"
-      ? (selection.frame as SceneFrame)
-      : selection.kind === "nodes" && nodes.length > 0
-        ? ((scene.frames.find((entry) => frameNodesOf(entry).some((node) => node.id === nodes[0]?.id)) ??
-            null) as SceneFrame | null)
-        : null;
   const write = (edit: (sc: Scene) => Scene | null) => {
     const base = liveScene?.() ?? scene;
     const next = edit(base);
@@ -1009,16 +872,6 @@ export function InspectorPanel({
   const nodeWrite = (edit: (sc: Scene, control: ControlState) => Scene | null) => {
     write((base) => edit(base, nodeControl));
   };
-  const actionsForNodes = inspectorActionsOf(layout.layout ?? "N2", layout.state);
-  const frameActions =
-    layout.layout === "A1" || layout.layout === "N1" ? inspectorActionsOf(layout.layout, layout.state) : [];
-  const activeActions = selection.kind === "artboard" ? frameActions : actionsForNodes;
-  const actionReason =
-    selection.kind === "artboard"
-      ? frame === null
-        ? null
-        : blockedReasonOf(frameEditControlOf(arrange, frame))
-      : (nodeReason ?? blockedReasonOf(frame === null ? nodeControl : frameEditControlOf(arrange, frame)));
   const sizeKnown =
     elementSize !== null
       ? elementSize
@@ -1046,8 +899,6 @@ export function InspectorPanel({
           frame={selection.frame as SceneFrame}
           scene={scene}
           commands={commands}
-          arrange={arrange}
-          onPlay={onPlay}
         />
       );
     }
@@ -1141,19 +992,6 @@ export function InspectorPanel({
             return (
               <InspectorSection key={section} id="summary" title={SECTION_TITLES.summary} readOnly>
                 <p className="m-0 text-[13px] text-fg-muted">These objects have no properties in common.</p>
-              </InspectorSection>
-            );
-          if (section === "actions")
-            return (
-              <InspectorSection key={section} id="actions" title={SECTION_TITLES.actions}>
-                <ActionRows
-                  actions={activeActions}
-                  orderReason={actionReason}
-                  copyReason={null}
-                  onBringToFront={onBringToFront}
-                  onSendToBack={onSendToBack}
-                  onDelete={onDelete}
-                />
               </InspectorSection>
             );
           return null;

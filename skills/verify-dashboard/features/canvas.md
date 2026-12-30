@@ -96,19 +96,20 @@ Preconditions:
   goes away and the artboard stays selected.
 - **Properties by type.** With `Canvas boards` open, select `Artboard 1` and open `Properties`: the
   region holds heading `Artboard 1`, groups `Size` (`W` `1280`, `H` `800`, `Read only`), `Arrange`
-  (combobox `Page`, switch `Lock artboard`), `Export` (group `Export scale`, button `Download PNG`)
-  and `Actions` (buttons `Copy link`, `Play`). Select
+  (combobox `Page`, switch `Lock artboard`) and `Export` (group `Export scale`, button
+  `Download PNG`). Select
   `Note: A sticky note from the seed pass.`: the heading is the note text and the groups are
   `Content` (textarea `Content`), `Typography` (`Size`, `Weight`, `Color`, `Align`), `Annotation`
-  (`Kind`, `Artboards`), `Position and size` (read-only `X`, `Y`, `W`, `H`) and `Actions`
-  (`Bring to front`, `Send to back`, `Delete`). Open `Pages and layers` and choose `Heading Board one`:
+  (`Kind`, `Artboards`) and `Position and size` (read-only `X`, `Y`, `W`, `H`). Open `Pages and layers` and choose `Heading Board one`:
   the heading is `Board one` and the groups are
   `Content`, `Typography`, `Size`, `Padding`, `Appearance`, `Export` and `Technical details`. On a
   Design with a native frame, the frame shows `Size` and `Arrange`; a rectangle shows read-only
-  `Position and size`, `Appearance` (`Fill hex`, `Fill alpha`, button `Fill`, textbox `Radius`) and
-  `Actions`; text adds `Content` and `Typography`, a note adds `Annotation`, an image shows `Image`
+  `Position and size` and `Appearance` (`Fill hex`, `Fill alpha`, button `Fill`, textbox `Radius`);
+  text adds `Content` and `Typography`, a note adds `Annotation`, an image shows `Image`
   (`Asset`), a line shows `Stroke` (`Stroke color`, `Stroke width`), and several objects show their
-  shared settings or `Summary` (`These objects have no properties in common.`) with `Actions`. On a
+  shared settings or `Summary` (`These objects have no properties in common.`). No group offers `Copy link`, `Play`, `Bring to front`,
+  `Send to back` or `Delete`: those are in the toolbar beside the selection and in the artboard header.
+  On a
   screen with a form field and an SVG graphic, the form field shows `Size`, `Padding`, `Appearance`,
   `Export` and `Technical details`, and a vector part is headed `Vector part`, its detail names the
   graphic it belongs to, and it shows `Size`, `Explanation` and `Technical details` with

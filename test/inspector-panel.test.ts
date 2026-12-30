@@ -397,7 +397,7 @@ const tagBefore = (html: string, marker: string, tagName: string): string => {
   return start === -1 || end === -1 ? "" : html.slice(start, end + 1);
 };
 
-test("A1 draws read-only size, page and lock switch, export with reason, and visible action labels", () => {
+test("A1 draws read-only size, page and lock switch and export with reason", () => {
   const selection: InspectorSelection = { kind: "artboard", frame: htmlFrame };
   const html = renderPanel(selection);
   assert.match(html, /<h2[^>]*>Home<\/h2>/);
@@ -417,8 +417,8 @@ test("A1 draws read-only size, page and lock switch, export with reason, and vis
   assert.match(html, /role="group" aria-label="Export scale"/);
   assert.match(html, /aria-pressed="true"[^>]*>2x</);
   assert.equal(hasLabel(html, "Download PNG"), true);
-  assert.match(html, />Copy link</);
-  assert.match(html, />Play</);
+  for (const label of ["Copy link", "Play"])
+    assert.equal(hasLabel(html, label), false, `${label} lives outside Properties`);
   assert.equal(html.includes('type="color"'), false, "no native color input");
 });
 
@@ -454,7 +454,7 @@ test("N1 draws the native frame with size and arrange only", () => {
   assert.equal(html.includes(">Actions<"), false);
 });
 
-test("N2 rect draws read-only position and size, editable fill and radius, and actions", () => {
+test("N2 rect draws read-only position and size, editable fill and radius, and no actions", () => {
   const html = renderPanel({ kind: "nodes", nodes: [rectA as SceneCanvasNode] });
   assert.match(html, /Rectangle · Frame/);
   assert.match(html, />Position and size</);
@@ -468,10 +468,10 @@ test("N2 rect draws read-only position and size, editable fill and radius, and a
   assert.equal(hasLabel(html, "Radius"), true);
   assert.equal(html.includes('type="color"'), false);
   assert.match(html, />Appearance</);
-  assert.match(html, />Actions</);
-  assert.equal(hasLabel(html, "Bring to front"), true);
-  assert.equal(hasLabel(html, "Send to back"), true);
-  assert.equal(hasLabel(html, "Delete"), true);
+  assert.equal(html.includes(">Actions<"), false);
+  assert.equal(hasLabel(html, "Bring to front"), false);
+  assert.equal(hasLabel(html, "Send to back"), false);
+  assert.equal(hasLabel(html, "Delete"), false);
   assert.equal(
     html.includes("<input[^>]*disabled") ||
       /\sdisabled(?:=|\s|>)/.test(tagBefore(html, 'aria-label="Radius"', "input")),
@@ -495,7 +495,7 @@ test("N3 text draws content, typography, and read-only position at the end", () 
   assert.match(html, />Position and size</);
   assert.ok(html.indexOf(">Content<") < html.indexOf(">Typography<"));
   assert.ok(html.indexOf(">Typography<") < html.indexOf(">Position and size<"));
-  assert.equal(hasLabel(html, "Delete"), true);
+  assert.equal(hasLabel(html, "Delete"), false);
 });
 
 test("N3a note and title show defaults without writing them, and annotation before position", () => {
@@ -591,7 +591,7 @@ test("N6 rect and text share fields, show Mixed, and texts explain why Content i
   assert.match(acrossHtml, /Rectangle · Several places/);
 });
 
-test("N7 several types shows the count, type counts, common-properties sentence, and actions", () => {
+test("N7 several types shows the count, type counts, and common-properties sentence", () => {
   const selection: InspectorSelection = {
     kind: "nodes",
     nodes: [textA as SceneCanvasNode, rectA as SceneCanvasNode, imageNode as SceneCanvasNode],
@@ -600,9 +600,9 @@ test("N7 several types shows the count, type counts, common-properties sentence,
   assert.match(html, /<h2[^>]*>3 objects<\/h2>/);
   assert.match(html, /1 text · 1 rectangle · 1 image/);
   assert.match(html, /These objects have no properties in common\./);
-  assert.equal(hasLabel(html, "Bring to front"), true);
-  assert.equal(hasLabel(html, "Send to back"), true);
-  assert.equal(hasLabel(html, "Delete"), true);
+  assert.equal(hasLabel(html, "Bring to front"), false);
+  assert.equal(hasLabel(html, "Send to back"), false);
+  assert.equal(hasLabel(html, "Delete"), false);
 });
 
 test("inspector files never read Escape themselves", () => {
@@ -849,7 +849,7 @@ test("old version native objects show no edit controls and hide order and delete
   assert.match(html, />#ff0000</);
 });
 
-test("locked shows the notice and Unlock artboard for editors, and blocks actions", () => {
+test("locked shows the notice and Unlock artboard for editors", () => {
   const lockedFrame = { ...htmlFrame, locked: true } as SceneFrame;
   const frameScene = sceneOf({ frames: [lockedFrame, nativeFrame] });
   const target = propertiesTargetOf({
@@ -912,7 +912,7 @@ test("locked shows the notice and Unlock artboard for editors, and blocks action
     ),
   );
   assert.match(nodeHtml, /This artboard is locked\./);
-  assert.equal(tagBefore(nodeHtml, "Bring to front", "button").includes('aria-disabled="true"'), true);
+  assert.equal(hasLabel(nodeHtml, "Bring to front"), false);
   assert.match(nodeHtml, />Unlock artboard</);
 });
 

@@ -277,8 +277,6 @@ export function CanvasWorkspace({
     toggle,
     add,
     removeSelected,
-    bringSelectedToFront,
-    sendSelectedToBack,
     showFrame,
   } = navigation;
   const {
@@ -992,15 +990,11 @@ export function CanvasWorkspace({
         locked={inspectorLocked}
         load={inspectorLoad}
         scene={scene}
-        removeSelected={removeFromProperties}
-        bringToFront={bringSelectedToFront}
-        sendToBack={sendSelectedToBack}
         interior={interior}
         edits={edits}
         commands={commands}
         arrange={arrangeControl}
         runInteriorExport={runInteriorExport.runInteriorExport}
-        onPlay={enterPlay}
         editScene={editScene}
         liveScene={() => session.current?.state.scene ?? scene}
         elementSize={inspectorElementSize}

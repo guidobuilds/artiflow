@@ -37,15 +37,11 @@ export function CanvasInspector({
   locked = false,
   load,
   scene,
-  removeSelected,
-  bringToFront,
-  sendToBack,
   interior,
   edits: _edits,
   commands,
   arrange,
   runInteriorExport,
-  onPlay,
   editScene,
   liveScene,
   elementSize = null,
@@ -61,15 +57,11 @@ export function CanvasInspector({
   locked?: boolean;
   load?: InspectorLoadStatus;
   scene: Scene;
-  removeSelected: () => void;
-  bringToFront: () => void;
-  sendToBack: () => void;
   interior: InteriorSession;
   edits?: InteriorEdits;
   commands: ArtboardCommands;
   arrange: ControlState;
   runInteriorExport: (request: ArtboardExportRequest) => void | Promise<void>;
-  onPlay: (frameId: string) => void;
   editScene: (next: Scene) => void;
   liveScene?: () => Scene;
   elementSize?: { readonly w: number; readonly h: number } | null;
@@ -108,10 +100,6 @@ export function CanvasInspector({
         onGoToCurrentVersion={onGoToCurrentVersion}
         onTryAgain={onTryAgain}
         onSelectArtboard={onSelectArtboard}
-        onPlay={onPlay}
-        onBringToFront={bringToFront}
-        onSendToBack={sendToBack}
-        onDelete={removeSelected}
         interior={interior}
         elementFrameId={elementFrameId}
         runInteriorExport={runInteriorExport}

@@ -739,7 +739,7 @@ test("arrange narrows an enabled control when the canvas is locked", () => {
   });
 });
 
-test("a multi-selection inspector renders the actions with visible labels and blocked reason", () => {
+test("a multi-selection inspector leaves reorder and delete to the selection bar", () => {
   const frame = {
     id: "frame-1",
     name: "Board",
@@ -781,20 +781,12 @@ test("a multi-selection inspector renders the actions with visible labels and bl
         }),
       ),
     );
-  const enabled = inspector({ kind: "enabled" });
-  assert.match(enabled, />Actions</);
-  const actionLabels = buttonLabels(enabled).filter((label) =>
-    ["Bring to front", "Send to back", "Delete"].includes(label),
-  );
-  assert.deepEqual(actionLabels, ["Bring to front", "Send to back", "Delete"]);
-  for (const label of ["Bring to front", "Send to back", "Delete"])
-    assert.equal(buttonTag(enabled, label).includes('aria-disabled="true"'), false);
-  const blocked = inspector({ kind: "blocked", reason: CANVAS_LOCKED_REASON });
-  for (const label of ["Bring to front", "Send to back", "Delete"]) {
-    assert.equal(buttonTag(blocked, label).includes('aria-disabled="true"'), true);
-    assert.equal(hasNativeDisabled(buttonTag(blocked, label)), false);
+  for (const control of [{ kind: "enabled" }, { kind: "blocked", reason: CANVAS_LOCKED_REASON }] as const) {
+    const html = inspector(control);
+    assert.equal(html.includes(">Actions<"), false);
+    for (const label of ["Bring to front", "Send to back", "Delete"])
+      assert.equal(buttonLabels(html).includes(label), false, `${label} is only in the bar`);
   }
-  assert.equal(blocked.includes(CANVAS_LOCKED_REASON), true);
 });
 
 test("the pages dock opens closed, lists the real pages once with counts and keeps its actions by role", () => {
@@ -1014,28 +1006,6 @@ const headerOf = (interact: ControlState, play: ControlState, ready: boolean, li
       onPresent: () => {},
     }),
   );
-
-const commandsOf = (
-  arrange: ControlState,
-  download: ControlState,
-  pending = false,
-  patch: Record<string, unknown> = {},
-) => ({
-  frameId: "frame-1",
-  lock: { control: arrange, pressed: false, run: () => {} },
-  move: {
-    control: arrange,
-    pageId: "page-1",
-    pages: [
-      { id: "page-1", name: "Web" },
-      { id: "page-2", name: "Mobile" },
-    ],
-    run: () => {},
-  },
-  copyLink: { control: ENABLED, notice: null, run: async () => {} },
-  download: { control: download, pending, notice: null, error: null, run: () => {} },
-  ...patch,
-});
 
 const inspectorOf = (arrange: ControlState, download: ControlState, pending = false, oldVersion = false) => {
   const frame = {
@@ -1307,8 +1277,7 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   assert.equal(old.includes(">Go to current version<"), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
-  const play = tagBefore(old, "Play", "button");
-  assert.equal(play.includes("aria-disabled"), false, "Play stays available on an old version");
+  assert.equal(old.includes('aria-label="Play"'), false, "Play lives in the artboard header");
   const editable = inspectorOf(ENABLED, ENABLED);
   const freeLock = tagBefore(editable, 'role="switch"', "button");
   assert.equal(/\sdisabled(?:\s|=|>)/.test(freeLock), false, "an editable version leaves Lock artboard usable");
@@ -1367,7 +1336,7 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(ready, /canvas-artboard-name-text[^>]*>Board</);
   assert.equal(ready.includes('aria-label="Play from here"'), true);
   assert.equal(ready.includes("<svg"), true);
-  assert.equal(ready.includes('aria-label="Play"'), false, "Play lives in the artboard panel");
+  assert.equal(ready.includes('aria-label="Play"'), false, "the header names it Play from here");
   const blocked = headerOf({ kind: "blocked", reason: "Wait for the agent to finish" }, ENABLED, true);
   assert.match(tagBefore(blocked, "Interact here", "button"), /aria-disabled="true"/);
   assert.equal(blocked.includes("Wait for the agent to finish"), true);
@@ -1386,7 +1355,6 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
   assert.match(tagBefore(locked, 'role="switch"', "button"), /\sdisabled(?:\s|=|>)/);
   assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
-  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
 });
 
 test("SelectionBar renders blocked and busy element states with their reasons", () => {
@@ -1478,12 +1446,22 @@ test("SelectionBar renders a reader artboard with copy link, download and proper
   assert.match(buttonTag(open, "Properties"), /aria-pressed="true"/);
 });
 
-test("SelectionBar shows copy link and PNG notices beside the bar only while Properties is closed", () => {
+test("SelectionBar always confirms a copied link and leaves PNG notices to Properties while it is open", () => {
   const commands = readerCommands({ copyLink: { control: ENABLED, notice: "Link copied", run: async () => {} } });
   const closed = selectionBarMarkup(artboardBarModel(), { commands });
   assert.match(closed, /role="status"[^>]*>Link copied</);
   const open = selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands });
-  assert.equal(open.includes(">Link copied<"), false);
+  assert.match(open, /role="status"[^>]*>Link copied</);
+  const downloaded = readerCommands({
+    download: { control: ENABLED, pending: false, notice: "PNG downloaded", error: null, run: () => {} },
+  });
+  assert.match(selectionBarMarkup(artboardBarModel(), { commands: downloaded }), />PNG downloaded</);
+  assert.equal(
+    selectionBarMarkup(artboardBarModel({ propertiesVisible: true }), { commands: downloaded }).includes(
+      ">PNG downloaded<",
+    ),
+    false,
+  );
 });
 
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
@@ -5455,6 +5433,7 @@ testBrowser("an unrelated card load during an export keeps Download ready and do
 
 testBrowser("copy link confirmation stays with the artboard it copied", async () => {
   await openReadingHarness(async (page) => {
+    await page.setViewportSize({ width: 1900, height: 900 });
     await page.evaluate(() => {
       const host = globalThis as unknown as {
         __copies: { text: string; resolve: () => void; reject: () => void }[];
@@ -5510,7 +5489,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       .click();
     await inspector.waitFor({ timeout: 10_000 });
     await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 1, "the first link copy is requested");
     await resolveCopy(0);
     await until(
@@ -5525,7 +5504,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "switching artboards clears the previous confirmation",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 2, "the second link copy starts");
     await page.getByRole("button", { name: "Select Mixed board" }).click();
     await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
@@ -5536,7 +5515,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard completion from the other artboard shows nothing",
     );
-    await page.locator('section[aria-label="Properties"] button[aria-label="Copy link"]').click();
+    await page.locator('[data-selection-bar] button[aria-label="Copy link to this artboard"]').click();
     await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
     await page.getByRole("button", { name: "Select Unrelated board" }).click();
     await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
@@ -5547,7 +5526,7 @@ testBrowser("copy link confirmation stays with the artboard it copied", async ()
       false,
       "a late clipboard failure from the other artboard shows nothing",
     );
-  }, "?mixed=1");
+  }, "?mixed=1&css=1");
 });
 
 testBrowser("a typed Design draft survives a real pin click", async () => {
@@ -7091,16 +7070,14 @@ const INSPECT_LAYOUTS: readonly {
   readonly selection: readonly string[];
   readonly targets: readonly string[];
   readonly sections: readonly string[];
-  readonly actions: readonly string[];
   readonly keyInput?: string;
 }[] = [
-  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"], actions: [] },
+  { layout: "N1", selection: [], targets: [], sections: ["size", "arrange"] },
   {
     layout: "N2",
     selection: ["rect-1"],
     targets: ["rect-1"],
     sections: ["position", "appearance"],
-    actions: ["Bring to front", "Send to back", "Delete"],
     keyInput: "Radius",
   },
   {
@@ -7108,7 +7085,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["text-1"],
     targets: ["text-1"],
     sections: ["content", "typography", "position"],
-    actions: ["Delete"],
     keyInput: "Content",
   },
   {
@@ -7116,7 +7092,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["note-1"],
     targets: ["note-1"],
     sections: ["content", "typography", "annotation", "position"],
-    actions: ["Delete"],
     keyInput: "Content",
   },
   {
@@ -7124,14 +7099,12 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["image-1"],
     targets: ["image-1"],
     sections: ["image", "position"],
-    actions: ["Bring to front", "Send to back", "Delete"],
   },
   {
     layout: "N5",
     selection: ["path-1"],
     targets: ["path-1"],
     sections: ["stroke", "position"],
-    actions: ["Delete"],
     keyInput: "Stroke width",
   },
   {
@@ -7139,7 +7112,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["rect-1", "rect-2"],
     targets: ["rect-1", "rect-2"],
     sections: ["appearance"],
-    actions: ["Bring to front", "Send to back", "Delete"],
     keyInput: "Radius",
   },
   {
@@ -7147,7 +7119,6 @@ const INSPECT_LAYOUTS: readonly {
     selection: ["rect-1", "text-1"],
     targets: ["rect-1", "text-1"],
     sections: ["summary"],
-    actions: ["Bring to front", "Send to back", "Delete"],
   },
 ];
 
@@ -7158,14 +7129,16 @@ const selectInspectLayout = async (page: HarnessPage, row: (typeof INSPECT_LAYOU
 
 const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[number], panel: InspectPanel) => {
   const label = `${mode}/${row.layout}`;
-  const editMode = mode === "editor" || mode === "lockedEditor";
   const readOnlyMode = mode === "reader" || mode === "commenter";
   const oldVersionMode = mode === "oldVersion";
-  const sections = [
-    ...row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange")),
-    ...(editMode && row.actions.length > 0 ? ["actions"] : []),
-  ];
+  const sections = row.sections.filter((section) => !(readOnlyMode && row.layout === "N1" && section === "arrange"));
   assert.deepEqual(panel.sections, sections, `${label} sections`);
+  for (const action of ["Bring to front", "Send to back", "Delete", "Copy link", "Play"])
+    assert.equal(
+      panel.buttons.some((button) => button.label === action),
+      false,
+      `${label} leaves ${action} to the bar and the header`,
+    );
   if (readOnlyMode) {
     assert.equal(panel.text.includes("Arrange"), false, `${label} has no Arrange section`);
     assert.equal(panel.text.includes("You’re viewing an old version."), false, `${label} has no old version notice`);
@@ -7173,13 +7146,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
     assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
     assert.equal(panel.switches.length, 0, `${label} has no switch`);
     assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
-    for (const action of row.actions) {
-      assert.equal(
-        panel.buttons.some((button) => button.label === action),
-        false,
-        `${label} hides ${action}`,
-      );
-    }
     if (row.layout === "N1") assert.match(panel.text, /Frame · Page 1/, `${label} keeps the page name`);
     return;
   }
@@ -7190,14 +7156,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
     assert.equal(panel.inputs.length, 0, `${label} has no edit field`);
     assert.equal(panel.switches.length, 0, `${label} has no switch`);
     assert.equal(panel.comboboxes.length, 0, `${label} has no select`);
-    assert.equal(panel.sections.includes("actions"), false, `${label} has no actions section`);
-    for (const action of row.actions) {
-      assert.equal(
-        panel.buttons.some((button) => button.label === action),
-        false,
-        `${label} hides ${action}`,
-      );
-    }
     if (row.layout === "N1") {
       assert.equal(panel.text.includes("Arrange"), true, `${label} keeps Arrange`);
       assert.equal(panel.text.includes("Page 1"), true, `${label} shows the page value`);
@@ -7220,11 +7178,6 @@ const assertInspectControls = (mode: InspectMode, row: (typeof INSPECT_LAYOUTS)[
       false,
       `${label} has no Unlock`,
     );
-  }
-  for (const action of row.actions) {
-    const button = panel.buttons.find((entry) => entry.label === action);
-    assert.ok(button !== undefined, `${label} has ${action}`);
-    assert.equal(button.disabled, mode === "lockedEditor", `${label} ${action} disabled state`);
   }
   if (row.layout === "N1") {
     const page = panel.comboboxes.find((entry) => entry.label === "Page");

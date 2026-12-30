@@ -17,9 +17,6 @@ const shortcutModule = (await shortcutServer.ssrLoadModule("/src/canvas/hooks/us
   editableTarget: (target: EventTarget | null) => boolean;
   shortcutBlocked: (target: EventTarget | null) => boolean;
 };
-const layoutModule = (await shortcutServer.ssrLoadModule("/src/canvas/inspector/inspector-layout.ts")) as {
-  inspectorActionsOf: (layout: string, state?: string) => readonly string[];
-};
 after(async () => {
   await shortcutServer.close();
 });
@@ -307,11 +304,7 @@ test("R11b inspection clicks select the pressed node without starting a drag and
   assert.doesNotMatch(inspection, /drag\.current =|openGesture|setPointerCapture/, "inspection never starts a drag");
 });
 
-test("R11c old version native objects hide order and delete while artboards keep copy link and play", () => {
-  for (const layout of ["N2", "N3", "N3a", "N4", "N5", "N6", "N7"]) {
-    assert.deepEqual(layoutModule.inspectorActionsOf(layout, "old-version"), [], `${layout} hides order and delete`);
-  }
-  assert.deepEqual(layoutModule.inspectorActionsOf("A1", "old-version"), ["copy-link", "play"]);
+test("R11c old version shows page and lock as values", () => {
   const panel = read("inspector/InspectorPanel.tsx");
   assert.match(panel, /label="Page"[\s\S]{0,160}<ReadOnlyValue value=\{pageName\}/);
   assert.match(panel, /label="Lock artboard"[\s\S]{0,160}<ReadOnlyValue value=\{lockValue\}/);
