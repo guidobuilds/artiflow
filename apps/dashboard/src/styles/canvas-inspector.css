@@ -531,6 +531,7 @@
   place-items: center;
   width: 16px;
   height: 26px;
+  margin-block: -1px;
   padding: 0;
   border: 0;
   background: none;

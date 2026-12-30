@@ -403,6 +403,41 @@ export function InteriorLayers({
     [snapshot, expanded, selectedNodeId, artboardName, artboardSelected, limit],
   );
   const previousRowsRef = useRef<readonly InteriorTreeRow[]>(view.rows);
+  const selectionKey =
+    selectedNodeId !== null ? `node:${selectedNodeId}` : artboardSelected === true ? "artboard" : null;
+  const previousSelectionRef = useRef<string | null | undefined>(undefined);
+  const revealSelectedRowDom = (): void => {
+    const root = treeRef.current as {
+      readonly querySelector?: (selector: string) => unknown;
+    } | null;
+    if (root === null || root === undefined || typeof root.querySelector !== "function") return;
+    const target = root.querySelector('[role="treeitem"][aria-selected="true"]') as {
+      readonly querySelector?: (selector: string) => unknown;
+      readonly scrollIntoView?: (options: {
+        readonly block: "nearest";
+        readonly inline: "nearest";
+        readonly behavior: "instant" | "smooth";
+      }) => void;
+    } | null;
+    if (target === null || target === undefined || typeof target.scrollIntoView !== "function") return;
+    const inner = target.querySelector?.(".canvas-interior-row") as {
+      readonly getBoundingClientRect?: () => { readonly height: number };
+    } | null;
+    if (inner === null || inner === undefined) return;
+    const computedStyle = (
+      globalThis as {
+        readonly getComputedStyle?: (element: unknown) => { readonly getPropertyValue?: (name: string) => string };
+      }
+    ).getComputedStyle;
+    if (typeof computedStyle !== "function") return;
+    const minHeight = Number.parseFloat(computedStyle(inner).getPropertyValue?.("min-height") ?? "");
+    const height = inner.getBoundingClientRect?.().height ?? 0;
+    if (!(Number.isFinite(minHeight) && minHeight > 0 && height > minHeight + 0.5)) return;
+    const matchMedia = (globalThis as { readonly matchMedia?: (query: string) => { readonly matches: boolean } })
+      .matchMedia;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduced ? "instant" : "smooth" });
+  };
   const focusRowDom = (id: string, preventScroll: boolean): void => {
     const root = treeRef.current as {
       readonly querySelectorAll?: (selector: string) => ArrayLike<unknown>;
@@ -421,6 +456,10 @@ export function InteriorLayers({
     }
   };
   useLayoutEffect(() => {
+    if (previousSelectionRef.current !== selectionKey) {
+      previousSelectionRef.current = selectionKey;
+      if (selectionKey !== null) revealSelectedRowDom();
+    }
     const previous = previousRowsRef.current;
     previousRowsRef.current = view.rows;
     if (focusedId === null) return;
@@ -437,7 +476,7 @@ export function InteriorLayers({
     setFocusedId(target);
     if (!focusInsideRef.current) return;
     focusRowDom(target, true);
-  }, [view.rows, focusedId]);
+  }, [view.rows, focusedId, selectionKey]);
   const reset = (): void => {
     setDragging(null);
     setDrop(null);

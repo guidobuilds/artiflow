@@ -2686,6 +2686,16 @@ test.describe("canvas editor", () => {
     await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
     const tree = await openOrdersLayers(page);
     await expandOrdersRows(tree);
+    const desktopMetrics = await tree.evaluate((node) => ({
+      rows: Array.from(node.querySelectorAll('[role="treeitem"]')).map((entry) => entry.getBoundingClientRect().height),
+      toggles: Array.from(
+        node.querySelectorAll('[role="treeitem"] .canvas-interior-toggle:not(.canvas-interior-toggle-empty)'),
+      ).map((entry) => entry.getBoundingClientRect().height),
+    }));
+    expect(desktopMetrics.rows.length).toBeGreaterThan(0);
+    expect(desktopMetrics.toggles.length).toBeGreaterThan(0);
+    for (const height of desktopMetrics.rows) expect.soft(height).toBeCloseTo(26, 1);
+    for (const height of desktopMetrics.toggles) expect.soft(height).toBeCloseTo(26, 1);
     const rows = tree.getByRole("treeitem");
     const labels = await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
     expect(labels).toEqual(ORDER_ROWS);
@@ -3073,6 +3083,10 @@ test.describe("canvas with touch", () => {
     });
     await expect(longRow).toBeVisible();
     const metrics = await tree.evaluate((node) => ({
+      items: Array.from(node.querySelectorAll('[role="treeitem"]')).map((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return [rect.width, rect.height];
+      }),
       rows: Array.from(node.querySelectorAll('[role="treeitem"] .canvas-interior-row')).map((entry) => {
         const rect = entry.getBoundingClientRect();
         return [rect.width, rect.height];
@@ -3084,18 +3098,46 @@ test.describe("canvas with touch", () => {
         return [rect.width, rect.height];
       }),
     }));
+    expect(metrics.items.length).toBeGreaterThan(0);
     expect(metrics.rows.length).toBeGreaterThan(0);
     expect(metrics.toggles.length).toBeGreaterThan(0);
+    for (const [width, height] of metrics.items) {
+      expect.soft(width).toBeGreaterThan(0);
+      expect.soft(height).toBeCloseTo(44, 1);
+    }
     for (const [width, height] of metrics.rows) {
-      expect(width).toBeGreaterThan(0);
-      expect(height).toBeGreaterThanOrEqual(43.9);
+      expect.soft(width).toBeGreaterThan(0);
+      expect.soft(height).toBeCloseTo(44, 1);
     }
     for (const [width, height] of metrics.toggles) {
-      expect(width).toBeGreaterThanOrEqual(43.9);
-      expect(height).toBeGreaterThanOrEqual(43.9);
+      expect.soft(width).toBeCloseTo(44, 1);
+      expect.soft(height).toBeCloseTo(44, 1);
     }
+    const ordersRow = tree.getByRole("treeitem", { name: "Orders", exact: true });
+    await tree.evaluate((node) => {
+      (node as HTMLElement).scrollTop = 0;
+    });
+    await ordersRow.tap();
+    await expect(ordersRow).toHaveAttribute("aria-selected", "true");
+    expect(await tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBe(0);
+    await tree.evaluate((node) => {
+      const entry = node as HTMLElement;
+      entry.scrollTop = entry.scrollHeight;
+    });
+    expect(await tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(0);
     await longRow.tap();
     await expect(longRow).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(async () =>
+        tree.evaluate((node) => {
+          const selected = node.querySelector('[role="treeitem"][aria-selected="true"]');
+          if (!(selected instanceof HTMLElement)) return false;
+          const rowRect = selected.getBoundingClientRect();
+          const treeRect = node.getBoundingClientRect();
+          return rowRect.top >= treeRect.top - 0.5 && rowRect.bottom <= treeRect.bottom + 0.5;
+        }),
+      )
+      .toBe(true);
     const longId = await longRow.getAttribute("data-node-id");
     await expect(page.locator(".canvas-interior-outline")).toHaveAttribute("data-interior-element", longId ?? "");
     await expect(propertiesOf(page)).toHaveCount(0);
