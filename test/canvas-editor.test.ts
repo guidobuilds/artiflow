@@ -1291,9 +1291,9 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /const startGroupDrag =/);
   assert.match(page, /bringToFront\(/);
   assert.match(page, /sendToBack\(/);
-  assert.match(page, /label="Bring to front"/);
-  assert.match(page, /label="Send to back"/);
-  assert.match(page, /label="Delete"/);
+  assert.match(page, /"?front"?: "Bring to front"/);
+  assert.match(page, /"?back"?: "Send to back"/);
+  assert.match(page, /"?delete"?: "Delete"/);
   assert.match(page, /canvas-marquee/);
   assert.match(page, /event\.shiftKey/);
   assert.match(page, /reorderNodeTo\(/);

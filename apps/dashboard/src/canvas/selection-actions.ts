@@ -44,6 +44,7 @@ export type SelectionBarInput = {
   readonly arrange: ControlState;
   readonly writeReason: string | null;
   readonly busy: boolean;
+  readonly canInsert: boolean;
   readonly hasText: boolean;
   readonly hasParent: boolean;
   readonly textEditing: boolean;
@@ -69,7 +70,7 @@ const elementBarOf = (input: SelectionBarInput, target: ElementTarget): Selectio
     input.writeReason !== null ? blocked(input.writeReason) : input.busy ? blocked("Working…") : ENABLED;
   const actions: SelectionAction[] = [];
   if (input.hasText) actions.push({ id: "edit-text", control: editControl, group: 0 });
-  actions.push({ id: "insert", control: editControl, group: 0 });
+  if (input.canInsert) actions.push({ id: "insert", control: editControl, group: 0 });
   actions.push({ id: "duplicate", control: editControl, group: 0 });
   if (input.hasParent) actions.push({ id: "select-parent", control: ENABLED, group: 0 });
   actions.push({ id: "delete", control: editControl, group: 1 });

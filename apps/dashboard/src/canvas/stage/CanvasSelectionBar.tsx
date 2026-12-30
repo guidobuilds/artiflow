@@ -20,6 +20,7 @@ export function CanvasSelectionBar({
   arrange,
   writeReason,
   busy,
+  canInsert,
   hasText,
   hasParent,
   textEditing,
@@ -39,6 +40,7 @@ export function CanvasSelectionBar({
   readonly arrange: ControlState;
   readonly writeReason: string | null;
   readonly busy: boolean;
+  readonly canInsert: boolean;
   readonly hasText: boolean;
   readonly hasParent: boolean;
   readonly textEditing: boolean;
@@ -66,6 +68,7 @@ export function CanvasSelectionBar({
         writeReason={writeReason}
         canSelectParent={hasParent}
         canEditText={hasText}
+        canInsert={canInsert}
         textEditing={textEditing}
         onSelectParent={handlers.onSelectParent}
         onEditText={handlers.onEditText}
@@ -85,6 +88,7 @@ export function CanvasSelectionBar({
     arrange,
     writeReason,
     busy,
+    canInsert,
     hasText,
     hasParent,
     textEditing,

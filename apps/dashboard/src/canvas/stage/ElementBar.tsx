@@ -26,6 +26,7 @@ export function ElementBar({
   writeReason,
   canSelectParent,
   canEditText,
+  canInsert,
   textEditing = false,
   onSelectParent,
   onEditText,
@@ -47,6 +48,7 @@ export function ElementBar({
   writeReason: string | null;
   canSelectParent: boolean;
   canEditText: boolean;
+  canInsert: boolean;
   textEditing?: boolean;
   onSelectParent: () => void;
   onEditText: () => void;
@@ -64,6 +66,7 @@ export function ElementBar({
     arrange: ENABLED,
     writeReason,
     busy,
+    canInsert,
     hasText: canEditText,
     hasParent: canSelectParent,
     textEditing,

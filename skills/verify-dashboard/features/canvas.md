@@ -179,7 +179,7 @@ Preconditions:
   closes without moving the canvas. Select the seeded note: the toolbar `Actions for Note` followed by its text shows `Bring to front`,
   `Send to back`, `Delete` and `Properties`. Select a heading inside a screen: `Actions for Heading “Board one”`
   shows `Edit text`, `Insert`, `Duplicate`, `Select parent` when it has a parent, `Delete` and
-  `Properties`. With the stage focused, press `Enter` to open the `Text editing` toolbar: `Text style`,
+  `Properties`; a vector part has no `Insert`. With the stage focused, press `Enter` to open the `Text editing` toolbar: `Text style`,
   `Bold`, `Italic`, `Underline`, `Text colour`, `Add link` or `Edit link`, `Alignment`, `Lists` and
   `Done`; at 390 px some actions move under `More` while `Text style`, `Bold` and `Done` stay.
 - **Preview inside the frame.** Run

@@ -176,6 +176,7 @@ const baseInput = (): SelectionBarInput => ({
   arrange: ENABLED,
   writeReason: null,
   busy: false,
+  canInsert: true,
   hasText: true,
   hasParent: true,
   textEditing: false,
@@ -193,6 +194,15 @@ const actionOf = (bar: SelectionBarModel | null, id: string): SelectionAction | 
 
 const groupsOf = (bar: SelectionBarModel | null): readonly number[] =>
   bar === null ? [] : bar.actions.map((action) => action.group);
+
+test("a part of a vector graphic keeps every action except Insert", () => {
+  assert.deepEqual(idsOf(barOf({ canInsert: false, hasText: false })), [
+    "duplicate",
+    "select-parent",
+    "delete",
+    "properties",
+  ]);
+});
 
 test("an element lists edit text, insert, duplicate, select parent, delete and properties in grouped order", () => {
   const bar = barOf();

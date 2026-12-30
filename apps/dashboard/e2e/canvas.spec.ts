@@ -2210,7 +2210,11 @@ test.describe("canvas editor", () => {
     await propertiesToggle(page).click();
     const panel = propertiesOf(page);
     await expect(panel.getByRole("textbox", { name: "Content" })).toHaveValue("A review note");
-    await panel.getByRole("button", { name: "Delete" }).click();
+    await expect(panel.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await page
+      .getByRole("toolbar", { name: /^Actions for Note/ })
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
     await expect(note).toHaveCount(0);
     await expect(panel).toContainText("Nothing selected");
     await expect(page.locator(".canvas-stage")).toBeFocused();
@@ -4161,6 +4165,30 @@ test.describe("contextual actions", () => {
     await expect(barToolbar(page, INTERIOR_NAMES["p"] ?? "")).toBeVisible();
     await clickOn("button");
     await expect(barToolbar(page, INTERIOR_NAMES["button"] ?? "")).toBeVisible();
+  });
+
+  test("a vector part offers no Insert and the whole graphic does", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const scene = emptyScene();
+    scene.frames.push({
+      ...frameOf(scene, "frame-1", "Truck board"),
+      html: '<!doctype html><html><body style="margin:0;padding:80px"><svg width="200" height="120" viewBox="0 0 200 120" role="img" aria-label="Truck"><rect x="0" y="0" width="120" height="120" fill="#1f6f4a"></rect></svg></body></html>',
+    });
+    const id = await newCanvas(page, "Vector actions", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+    const shape = await page.frameLocator("iframe[title='Artboard Truck board']").locator("rect").boundingBox();
+    if (shape === null) throw new Error("the shape has no box");
+    await selectFrame(page, "Truck board");
+    await page.mouse.click(shape.x + shape.width / 2, shape.y + shape.height / 2);
+    const part = page.getByRole("toolbar", { name: "Actions for Vector part" });
+    await expect(part).toBeVisible();
+    for (const name of ["Duplicate", "Select parent", "Delete", "Properties"])
+      await expect(part.getByRole("button", { name, exact: true })).toBeVisible();
+    await expect(part.getByRole("button", { name: "Insert", exact: true })).toHaveCount(0);
+    await part.getByRole("button", { name: "Select parent", exact: true }).click();
+    const graphic = page.getByRole("toolbar", { name: "Actions for Image “Truck”" });
+    await expect(graphic.getByRole("button", { name: "Insert", exact: true })).toBeVisible();
   });
 
   test("a click made before Delete finishes keeps its own selection", async ({ page }) => {

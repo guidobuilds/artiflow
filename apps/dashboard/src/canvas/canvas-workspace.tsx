@@ -44,6 +44,7 @@ import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-previe
 import { frameCarriesInlineArtboard, frameIsLocked, layerRows, locateNode } from "./scene-api.ts";
 import { ARTBOARD_LOCKED_REASON, nodesEditControlOf } from "./canvas-lock.ts";
 import {
+  htmlLayoutOf,
   inspectorUnavailableReasonOf,
   type InspectorLoadStatus,
   type InspectorSelection,
@@ -876,6 +877,9 @@ export function CanvasWorkspace({
       ? interiorSnapshotNodeAt(interior.interiorSnapshot, propertiesTarget.nodeId)
       : null;
   const barHasText = interiorElementHasTextOf(barElementNode);
+  const barCanInsert =
+    interior.interiorSelection === null ||
+    htmlLayoutOf(interior.interiorSnapshot, interior.interiorSelection.hit.id) !== "H7";
   const barHasParent =
     propertiesTarget.kind === "element" &&
     interior.interiorSelection !== null &&
@@ -1050,6 +1054,7 @@ export function CanvasWorkspace({
       arrange={nodesEditControlOf(arrangeControl, scene, inspectorNodeIds)}
       writeReason={writeReason ?? (inspectorLocked ? ARTBOARD_LOCKED_REASON : null)}
       busy={interior.interiorInsertPending}
+      canInsert={barCanInsert}
       hasText={barHasText}
       hasParent={barHasParent}
       textEditing={interior.interiorText !== null}
