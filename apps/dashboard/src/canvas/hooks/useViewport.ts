@@ -11,7 +11,6 @@ import type { SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
 import { frameCenterPan } from "../canvas-address.ts";
 import { frameBoxView, originShiftedPan, presetView, type SurfaceAnchor, type SurfaceArea } from "../canvas-zoom.ts";
-import { PROPERTIES_PANEL_ID } from "../properties-target.ts";
 import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
@@ -173,7 +172,6 @@ export function useViewport({
     const element = stage.current;
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
-      if (event.target instanceof Element && event.target.closest(`#${PROPERTIES_PANEL_ID}`) !== null) return;
       if (!hasSurface) return;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();

@@ -282,7 +282,14 @@ export function EditingCanvas({
   });
   historyApiRef.current = { recordInteriorStep, canEditFrame };
 
-  const { propertyEdits, forgetInteriorEdits, forgetInteriorElement, holdsInteriorEdits } = interior;
+  const {
+    propertyEdits,
+    forgetInteriorEdits,
+    forgetInteriorElement,
+    holdsInteriorEdits,
+    retainInteriorSelection,
+    setInteriorSelection,
+  } = interior;
   const { interiorEditIssue, interiorSelection, interiorWriteRefusal, interiorTextRef } = interior;
   const leaveTarget = useCallback(() => {
     if (sceneWrites) propertyEdits.flush();
@@ -423,6 +430,30 @@ export function EditingCanvas({
       const keepSelection = keepSelectionRef.current;
       keepSelectionRef.current = false;
       const activeFrameId = artboardView.frameId;
+      const activeFrame =
+        activeFrameId !== null && document.scene.frames.some((entry) => entry.id === activeFrameId)
+          ? activeFrameId
+          : null;
+      const nextFrameId = keepSelection && activeFrame !== null ? activeFrame : (document.scene.frames[0]?.id ?? null);
+      const selection = selectionRef.current;
+      const nextFrame = document.scene.frames.find((entry) => entry.id === nextFrameId) ?? null;
+      const nextKey =
+        nextFrame === null
+          ? null
+          : artboardPreviewKeyOf(initial.artifactId, nextFrame, designSystemSignatureOf(document.scene.system), null);
+      const restoreSelection =
+        keepSelection &&
+        activeFrame !== null &&
+        nextKey !== interiorKey &&
+        selection !== null &&
+        selection.frameId === nextFrameId
+          ? selection
+          : null;
+      retainInteriorSelection(restoreSelection);
+      if (keepSelection && activeFrame !== null && selection !== null && selection.frameId !== nextFrameId)
+        setInteriorSelection(null);
+      const keepArtboard =
+        keepSelection && activeFrame !== null && selection === null && canvas.artboardSelected === activeFrame;
       markRemoved(document);
       removalDraft.current = null;
       setCatchingUp(false);
@@ -430,25 +461,26 @@ export function EditingCanvas({
       controller.replace(document);
       controller.resumeWriting();
       writes.reset();
-      setActiveFrame(
-        keepSelection && activeFrameId !== null && document.scene.frames.some((entry) => entry.id === activeFrameId)
-          ? activeFrameId
-          : (document.scene.frames[0]?.id ?? null),
-      );
+      setActiveFrame(nextFrameId);
       setSelected([]);
-      setArtboardSelected(null);
+      setArtboardSelected(keepArtboard ? activeFrame : null);
       notice(null);
       forgetHistory();
     },
     [
       artboardView.frameId,
+      canvas.artboardSelected,
       forgetHistory,
       forgetInteriorEdits,
+      initial.artifactId,
+      interiorKey,
       markRemoved,
       notice,
+      retainInteriorSelection,
       session,
       setActiveFrame,
       setArtboardSelected,
+      setInteriorSelection,
       setSelected,
       writes,
     ],
@@ -492,6 +524,10 @@ export function EditingCanvas({
   const retry = () => {
     if (remoteRef.current !== null && remoteRef.current.kind === "offline") {
       retryRemote();
+      void getScene(initial.artifactId).then((result) => {
+        if (!result.ok) return;
+        settleReconnect.current({ kind: "scene", draft: result.value });
+      });
       return;
     }
     if (writes.status === "error" || writes.status === "conflict") {
@@ -632,6 +668,9 @@ export function EditingCanvas({
     if (!result.ok) {
       keepSelectionRef.current = false;
       interior.retainInteriorSelection(null);
+      interior.restoreSavedInteriorValue();
+      removalDraft.current = null;
+      setCatchingUp(false);
       notice(
         result.code === "forbidden" ? { kind: "readonly", code: result.code } : { kind: "offline", code: result.code },
       );
@@ -652,8 +691,8 @@ export function EditingCanvas({
       clearRemovedSelection(document);
       setEditLost(true);
     } else {
-      keepSelectionRef.current = selection !== null;
-      interior.retainInteriorSelection(selection);
+      keepSelectionRef.current = true;
+      interior.retainInteriorSelection(null);
     }
     reconcileRun.current += 1;
     controller.resumeWriting();
