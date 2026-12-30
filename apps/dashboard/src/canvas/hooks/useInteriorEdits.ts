@@ -119,9 +119,12 @@ export function useInteriorEdits({
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
-    interior.track(requestId, [{ kind: op, nodeId: interiorSelectedBox.hit.id }], null, {
-      ...(removalHandle === undefined ? {} : { removal: removalHandle }),
-    });
+    interior.track(
+      requestId,
+      [{ kind: op, nodeId: interiorSelectedBox.hit.id }],
+      null,
+      removalHandle === undefined ? {} : { removal: removalHandle },
+    );
     try {
       channel.structure(requestId, op, interiorSelectedBox.hit.id);
     } catch (error) {

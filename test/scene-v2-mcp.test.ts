@@ -59,7 +59,6 @@ type PortsOptions = { states?: number; scene?: Scene | SceneV2 };
 
 const portsOf = (options: PortsOptions = {}): ScenePortFakes => {
   const scene = options.scene ?? v2Scene();
-  let stateCalls = 0;
   return {
     selectReadRevision: async () => ({
       id: REVISION,
@@ -93,7 +92,6 @@ const portsOf = (options: PortsOptions = {}): ScenePortFakes => {
       },
     }),
     artboardStates: async () => {
-      stateCalls += 1;
       return [
         {
           status: options.states === undefined ? "ready" : "missing",
