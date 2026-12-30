@@ -62,8 +62,9 @@ your change is still there: choose **Try again**.
 
 The tool bar at the bottom also has **Undo**, **Redo**, **Artboard**, **Note**, **Pencil**, **Text**,
 **Rectangle** and **Add comment**. **Undo** brings back a deleted element; it does not undo inserting,
-duplicating or moving an element. If the screen changed in a way that makes it unsafe, Undo says so and
-changes nothing. See [Keyboard shortcuts](/docs/use/shortcuts/).
+duplicating or moving an element. When the editor loads a version that somebody else saved, it clears the
+**Undo** and **Redo** history. If you press **Undo** before that version loads, you may see a message that
+the artboard changed and the step could not be undone. See [Keyboard shortcuts](/docs/use/shortcuts/).
 
 ## What Properties shows
 
