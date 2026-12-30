@@ -117,6 +117,7 @@ type Writes = {
   readonly bound?: (frameId: string) => boolean;
   readonly waitForFrame: (frameId: string) => Promise<boolean>;
   readonly retry: () => Promise<void>;
+  readonly resolvePending: () => Promise<"none" | "settled" | "refused" | "unresolved">;
   readonly reset: () => void;
   readonly dropRemoved: (htmlOf: (frameId: string) => string | null) => boolean;
   readonly confirmFailed: () => Promise<"landed" | "absent" | "unknown">;
@@ -4176,4 +4177,269 @@ test("pendingStructureHtmlOf is null when a queued batch of the same frame is re
   run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
   await waitFor(() => interiorChannel(run.artifactId).batches.length >= 2, "queued edit built");
   assert.equal(run.writes().pendingStructureHtmlOf(run.frameId, HTML), null);
+});
+
+const writesStateOf = (run: ReturnType<typeof mountWrites>) => {
+  const channel = interiorChannel(run.artifactId);
+  const view = run.writes();
+  return {
+    written: [...channel.written.entries()],
+    sources: [...channel.sources.entries()],
+    exact: [...channel.exact.entries()],
+    reloadVersions: [...channel.reloadVersions.entries()],
+    reloadSerials: [...channel.reloadSerials.entries()],
+    seq: run.state.seq,
+    status: view.status,
+    code: view.code,
+    notice: view.notice,
+    failed: view.failedEdit ?? null,
+    batches: channel.batches.map((batch) => batch.opId),
+  };
+};
+
+const cleanupWrites = (run: ReturnType<typeof mountWrites>) => {
+  releaseInteriorChannel(run.artifactId);
+  const index = artifacts.indexOf(run.artifactId);
+  if (index >= 0) artifacts.splice(index, 1);
+  canvasHookRuntime.unmount();
+};
+
+test("a receipt settles a write once and a late failure or success changes nothing", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const opId = String(probe.puts[0]?.call.body?.opId);
+    assert.equal(probe.puts[0]?.call.body?.htmlDigest, DIGEST);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    const done = await resultOf(result, `${late}: receipt settled`);
+    assert.equal(done.settled, true);
+    assert.equal(done.outcome, "saved");
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing`);
+    assert.equal(interiorChannel(run.artifactId).batches.length, 0, `${late}: batch leaves the queue`);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, opId);
+    assert.equal(run.writes().status, "saved");
+    assert.notEqual(run.writes().status, "saving");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(probe.puts.length, 1);
+    const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 2, `${late}: next edit sent`);
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, `${late}: next edit uses the saved base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+    const nextEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 6, htmlDigest: nextEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(next, `${late}: next edit settled`)).outcome, "saved");
+    assert.equal(events.length, 2);
+    cleanupWrites(run);
+  }
+});
+
+test("a late answer after another version is adopted keeps the new base and ignores success or failure", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const opId = String(probe.puts[0]?.call.body?.opId);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    await resultOf(result, `${late}: receipt settled`);
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    const otherHtml = edited.html.replace("width: 10px", "width: 30px");
+    const otherDigest = sceneArtboardDigest(otherHtml);
+    const otherFrame = { ...run.frame, html: otherHtml } as SceneFrame;
+    run.state.scene = { ...run.state.scene, frames: [otherFrame] };
+    run.state.seq = 6;
+    run.update({ frame: otherFrame, frameOf: (id: string) => (id === run.frameId ? otherFrame : null) });
+    const otherPick = pickBodyOf({ frameId: run.frameId, html: otherHtml });
+    run.writes().bindPick(run.frameId, otherPick.htmlSha256, otherPick.html);
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing`);
+    assert.equal(interiorChannel(run.artifactId).written.has(run.frameId), false);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, opId);
+    assert.equal(run.writes().status, "saved");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(probe.puts.length, 1);
+    const next = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 2, `${late}: next edit sent`);
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, otherDigest, `${late}: next edit uses the new base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 6);
+    const nextEdited = applyTo(otherHtml, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 7, htmlDigest: nextEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(next, `${late}: next edit settled`)).outcome, "saved");
+    cleanupWrites(run);
+  }
+});
+
+test("a late answer for a settled write lets the queued batch go on and the status leave saving", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const first = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: first held write sent`);
+    const firstOpId = String(probe.puts[0]?.call.body?.opId);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    assert.equal((await resultOf(first, `${late}: first receipt settled`)).outcome, "saved");
+    const second = run.writes().enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board");
+    await waitFor(() => interiorChannel(run.artifactId).batches.length === 1, `${late}: second batch queued`);
+    assert.equal(probe.puts.length, 1);
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => probe.puts.length === 2, `${late}: queued batch sent`);
+    assert.equal(run.writes().status, "saving");
+    assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest, `${late}: queued batch uses the saved base`);
+    assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+    assert.equal(events.length, 1);
+    const secondOpId = String(probe.puts[1]?.call.body?.opId);
+    const secondEdited = applyTo(edited.html, [patchOp(LOGIN, "#333333")]);
+    probe.puts[1]?.reply.resolve(json({ seq: 6, htmlDigest: secondEdited.digest, applied: 1 }));
+    assert.equal((await resultOf(second, `${late}: second settled`)).outcome, "saved");
+    assert.equal(events.length, 2);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(events[0]?.opId, firstOpId);
+    assert.equal(events[1]?.result, "saved");
+    assert.equal(events[1]?.opId, secondOpId);
+    assert.equal(run.writes().status, "saved");
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(run.writes().notice, null);
+    assert.equal(writtenDigestOf(run.artifactId, run.frameId), secondEdited.digest);
+    assert.equal(probe.puts.length, 2);
+    cleanupWrites(run);
+  }
+});
+
+test("a late success for a settled write keeps a second failed batch and its notice", async () => {
+  const events: BatchEvent[] = [];
+  const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+  const probe = fetchProbe();
+  globalThis.fetch = probe.fetch as typeof fetch;
+  const writes = run.writes();
+  const edited = applyTo(HTML, [patchOp()]);
+  const first = writes.enqueue([patchOp()], null, run.frameId, "Board");
+  await waitFor(() => probe.puts.length === 1, "first held write sent");
+  const firstResolve = writes.resolvePending();
+  await waitFor(() => probe.states.length === 1, "first receipt asked");
+  const secondResolve = writes.resolvePending();
+  await waitFor(() => probe.states.length === 2, "second receipt asked");
+  probe.states[0]?.reply.resolve(
+    json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+  );
+  assert.equal(await firstResolve, "settled");
+  assert.equal((await resultOf(first, "first receipt settled")).outcome, "saved");
+  await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, "exact stored");
+  writes.enqueue([patchOp(LOGIN, "#333333")], null, run.frameId, "Board", { baseDigest: edited.digest });
+  await waitFor(() => interiorChannel(run.artifactId).batches.length === 1, "second batch built");
+  const secondOpId = interiorChannel(run.artifactId).batches[0]?.opId ?? "";
+  probe.puts[0]?.reply.reject(new Error("network"));
+  await waitFor(() => probe.puts.length === 2, "second batch sent");
+  assert.equal(probe.puts[1]?.call.body?.htmlDigest, edited.digest);
+  assert.equal(probe.puts[1]?.call.body?.expectedSeq, 5);
+  probe.puts[1]?.reply.reject(new Error("network"));
+  await waitFor(() => probe.states.length === 3, "failed second batch asks state");
+  probe.states[2]?.reply.resolve(new Response("unavailable", { status: 503 }));
+  await waitFor(
+    () =>
+      run.writes().failedEdit === secondOpId && run.writes().status === "error" && run.writes().code === "unconfirmed",
+    "second batch failure kept",
+  );
+  assert.match(run.writes().notice ?? "", /not confirmed/);
+  const before = writesStateOf(run);
+  const eventsBefore = events.length;
+  probe.states[1]?.reply.resolve(
+    json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+  );
+  assert.equal(await secondResolve, "settled");
+  await flush();
+  assert.deepEqual(writesStateOf(run), before, "late success changes nothing");
+  assert.equal(events.length, eventsBefore);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.result, "saved");
+  assert.equal(run.writes().failedEdit, secondOpId);
+  assert.equal(run.writes().status, "error");
+  assert.equal(run.writes().code, "unconfirmed");
+  assert.match(run.writes().notice ?? "", /not confirmed/);
+  assert.equal(interiorChannel(run.artifactId).failed?.opId, secondOpId);
+  assert.equal(writtenDigestOf(run.artifactId, run.frameId), edited.digest);
+  cleanupWrites(run);
+});
+
+test("an outcome for a settled write after reset changes nothing in the new version", async () => {
+  for (const late of ["failed", "saved"] as const) {
+    const events: BatchEvent[] = [];
+    const run = mountWrites({ onBatchSettled: (event) => events.push(event) });
+    const probe = fetchProbe();
+    globalThis.fetch = probe.fetch as typeof fetch;
+    const edited = applyTo(HTML, [patchOp()]);
+    const result = run.writes().enqueue([patchOp()], null, run.frameId, "Board");
+    await waitFor(() => probe.puts.length === 1, `${late}: held write sent`);
+    const resolved = run.writes().resolvePending();
+    await waitFor(() => probe.states.length === 1, `${late}: receipt asked`);
+    probe.states[0]?.reply.resolve(
+      json({ seq: 5, htmlDigest: edited.digest, opSeq: 5, opHtmlDigest: edited.digest, opApplied: true }),
+    );
+    assert.equal(await resolved, "settled");
+    assert.equal((await resultOf(result, `${late}: receipt settled`)).outcome, "saved");
+    await waitFor(() => exactOf(run.artifactId, run.frameId, edited.digest) === edited.html, `${late}: exact stored`);
+    run.writes().reset();
+    const before = writesStateOf(run);
+    const eventsBefore = events.length;
+    if (late === "failed") probe.puts[0]?.reply.reject(new Error("network"));
+    else probe.puts[0]?.reply.resolve(json({ seq: 5, htmlDigest: edited.digest, applied: 1 }));
+    await waitFor(() => !interiorChannel(run.artifactId).running, `${late}: late answer drained`);
+    await flush();
+    assert.deepEqual(writesStateOf(run), before, `${late}: late answer changes nothing after reset`);
+    assert.equal(interiorChannel(run.artifactId).written.has(run.frameId), false);
+    assert.equal(events.length, eventsBefore);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.result, "saved");
+    assert.equal(run.writes().status, "idle");
+    assert.equal(run.writes().code, null);
+    assert.equal(run.writes().notice, null);
+    assert.equal(run.writes().failedEdit ?? null, null);
+    assert.equal(interiorChannel(run.artifactId).batches.length, 0);
+    assert.equal(probe.puts.length, 1);
+    cleanupWrites(run);
+  }
 });

@@ -32,7 +32,8 @@ export type InteriorChannel = {
   groups: Map<string, InteriorPendingGroup>;
   slots: Map<string, { readonly group: InteriorPendingGroup; readonly slot: InteriorPendingSlot }>;
   sent: Set<string>;
-  inFlight: Set<string>;
+  inFlight: Map<string, number>;
+  settled: Set<string>;
   onBatchSettled: ((event: InteriorBatchSettled) => void) | null;
 };
 
@@ -61,7 +62,8 @@ const freshChannel = (): InteriorChannel => ({
   groups: new Map(),
   slots: new Map(),
   sent: new Set(),
-  inFlight: new Set(),
+  inFlight: new Map(),
+  settled: new Set(),
   onBatchSettled: null,
 });
 

@@ -256,6 +256,13 @@ const propertiesScene = (): SceneShape => {
   return scene;
 };
 
+const duplicateHeadingsScene = (): SceneShape => {
+  const scene = propertiesScene();
+  const heading = '<h1 style="margin:0;width:320px">Orders title</h1>';
+  scene.frames[0]!.html = String(scene.frames[0]!.html).replace(heading, `${heading}${heading}`);
+  return scene;
+};
+
 const nativeCard = {
   id: "card",
   type: "rect",
@@ -2409,9 +2416,9 @@ test.describe("canvas editor", () => {
     };
   };
 
-  const openPropertiesScene = async (page: Page, title: string) => {
+  const openPropertiesScene = async (page: Page, title: string, scene: SceneShape = propertiesScene()) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    const id = await newCanvas(page, title, propertiesScene());
+    const id = await newCanvas(page, title, scene);
     await page.goto(`/canvas/${id}`);
     await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
     return id;
@@ -2491,46 +2498,89 @@ test.describe("canvas editor", () => {
     await expect(ordersElement(page, "p")).toContainText("Orders text from B", { timeout: 20_000 });
   };
 
+  const ordersReceiptRead = (page: Page) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        response.url().includes("/frames/orders/html") &&
+        response.url().includes("opId="),
+      { timeout: 15_000 },
+    );
+
+  type ReleaseAt = "b-saved" | "b-shown";
+  const RELEASE_AT: readonly ReleaseAt[] = ["b-saved", "b-shown"];
+  const RELEASE_LABEL: Record<ReleaseAt, string> = {
+    "b-saved": "right after B's change is saved",
+    "b-shown": "after the canvas already shows B's text",
+  };
+
+  const runLostOrSlowAnswer = async (
+    page: Page,
+    input: {
+      readonly title: string;
+      readonly mode: AnswerMode;
+      readonly kind: FirstEditKind;
+      readonly releaseAt: ReleaseAt;
+      readonly scene?: SceneShape;
+      readonly firstEdit?: (page: Page) => Promise<void>;
+      readonly firstEditLanded?: (page: Page, id: string) => Promise<void>;
+    },
+  ) => {
+    test.slow();
+    const id = await openPropertiesScene(page, input.title, input.scene);
+    const cut = await holdOrdersAnswer(page, id, input.mode);
+    try {
+      const firstRead = ordersReceiptRead(page);
+      void firstRead.catch(() => {});
+      if (input.firstEdit === undefined) await applyFirstEdit(page, input.kind);
+      else await input.firstEdit(page);
+      await expect.poll(() => cut.puts()).toBe(1);
+      if (input.firstEditLanded === undefined) await waitFirstEditOnServer(page, id, input.kind);
+      else await input.firstEditLanded(page, id);
+      await firstRead;
+      await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+      if (input.releaseAt === "b-saved") cut.release();
+      await waitForBParagraph(page);
+      if (input.releaseAt === "b-shown") cut.release();
+      await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+      expect(cut.puts()).toBe(1);
+
+      await pickOrdersElement(page, "p");
+      const panel = await ensureProperties(page);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text from B");
+      const content = panel.getByRole("textbox", { name: "Content" });
+      await content.fill("Orders text after B");
+      await content.press("ControlOrMeta+Enter");
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+      const undo = buttonByName(page, "Undo");
+      await expect(undo).toBeEnabled({ timeout: 5_000 });
+      await undo.click();
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders text after B");
+      const redo = buttonByName(page, "Redo");
+      await expect(redo).toBeEnabled({ timeout: 5_000 });
+      await redo.click();
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+    } finally {
+      cut.release();
+      await cut.unroute();
+    }
+  };
+
   for (const mode of ANSWER_MODES) {
     for (const kind of FIRST_EDIT_KINDS) {
-      test(`a lost or slow first-element answer shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes (${mode}, ${kind})`, async ({
-        page,
-      }) => {
-        test.slow();
-        const id = await openPropertiesScene(page, `Lost ${mode} ${kind}`);
-        const cut = await holdOrdersAnswer(page, id, mode);
-        try {
-          await applyFirstEdit(page, kind);
-          await expect.poll(() => cut.puts()).toBe(1);
-          await waitFirstEditOnServer(page, id, kind);
-          await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
-          if (mode === "lost" || kind !== "content") cut.release();
-          await waitForBParagraph(page);
-          if (mode === "slow" && kind === "content") cut.release();
-          await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
-          expect(cut.puts()).toBe(1);
-
-          await pickOrdersElement(page, "p");
-          const panel = await ensureProperties(page);
-          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text from B");
-          const content = panel.getByRole("textbox", { name: "Content" });
-          await content.fill("Orders text after B");
-          await content.press("ControlOrMeta+Enter");
-          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
-          const undo = buttonByName(page, "Undo");
-          await expect(undo).toBeEnabled({ timeout: 5_000 });
-          await undo.click();
-          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
-          await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders text after B");
-          const redo = buttonByName(page, "Redo");
-          await expect(redo).toBeEnabled({ timeout: 5_000 });
-          await redo.click();
-          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
-        } finally {
-          cut.release();
-          await cut.unroute();
-        }
-      });
+      for (const releaseAt of RELEASE_AT) {
+        test(`a lost or slow first-element answer released ${RELEASE_LABEL[releaseAt]} shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes (${mode}, ${kind})`, async ({
+          page,
+        }) => {
+          await runLostOrSlowAnswer(page, {
+            title: `Lost ${mode} ${kind} ${releaseAt}`,
+            mode,
+            kind,
+            releaseAt,
+          });
+        });
+      }
 
       test(`a paragraph edit before the lost or slow scene read conflicts and keeps B's text (${mode}, ${kind})`, async ({
         page,
@@ -2598,10 +2648,14 @@ test.describe("canvas editor", () => {
         const id = await openPropertiesScene(page, `Draft ${mode} ${kind}`);
         const cut = await holdOrdersAnswer(page, id, mode);
         try {
+          const firstRead = ordersReceiptRead(page);
+          void firstRead.catch(() => {});
           await applyFirstEdit(page, kind);
           await expect.poll(() => cut.puts()).toBe(1);
           await waitFirstEditOnServer(page, id, kind);
+          await firstRead;
           await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+          await waitForBParagraph(page);
           await pickOrdersElement(page, "button");
           const panel = await ensureProperties(page);
           await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
@@ -2619,6 +2673,28 @@ test.describe("canvas editor", () => {
       });
     }
   }
+
+  test("a lost or slow deletion of the first of two identical headings shows B's paragraph without a conflict and the later edit saves, undoes and redoes", async ({
+    page,
+  }) => {
+    await runLostOrSlowAnswer(page, {
+      title: "Lost duplicate headings",
+      mode: "lost",
+      kind: "delete",
+      releaseAt: "b-shown",
+      scene: duplicateHeadingsScene(),
+      firstEdit: async (target) => {
+        await pickOrdersElement(target, "h1");
+        await target.getByRole("button", { name: "Element actions for h1", exact: true }).click();
+        await target.getByRole("button", { name: "Delete", exact: true }).click();
+      },
+      firstEditLanded: async (target, id) => {
+        await expect
+          .poll(async () => ((await artboardHtmlOf(target, id, "orders")).match(/<h1/g) ?? []).length)
+          .toBe(1);
+      },
+    });
+  });
 
   for (const release of [false, true]) {
     test(`B's paragraph and an edit of another artboard while the scene read is held ${release ? "adopts after the read" : "conflicts before the read"}`, async ({
