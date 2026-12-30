@@ -3384,13 +3384,19 @@ const commentsPanel = (page: Page) => page.locator("aside[aria-label='Comments']
 
 const commentsPanelWidthOf = async (page: Page): Promise<number> => {
   await expect(commentsPanel(page)).toBeVisible();
-  const width = await page.evaluate(() => {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".canvas-stage");
+        return stage === null ? 0 : window.innerWidth - stage.getBoundingClientRect().width;
+      }),
+    )
+    .toBeGreaterThan(0);
+  return page.evaluate(() => {
     const stage = document.querySelector(".canvas-stage");
     if (stage === null) throw new Error("the canvas stage is missing");
     return window.innerWidth - stage.getBoundingClientRect().width;
   });
-  expect(width).toBeGreaterThan(0);
-  return width;
 };
 
 const prepareCommentsWindow = async (page: Page, coarse: boolean, canvasWidth: number): Promise<number> => {
@@ -3696,8 +3702,8 @@ const runScrollRevealCase = async (page: Page, coarse: boolean): Promise<void> =
   });
 };
 
-const treeLayoutStable = (tree: Locator): Promise<boolean> =>
-  tree.evaluate(async (node) => {
+const treeLayoutStable = (tree: Locator, expectedRowHeight = 44): Promise<boolean> =>
+  tree.evaluate(async (node, expected) => {
     const measure = () => {
       const row = node.querySelector('[role="treeitem"] .canvas-interior-row');
       return {
@@ -3714,10 +3720,10 @@ const treeLayoutStable = (tree: Locator): Promise<boolean> =>
     return (
       first.height === second.height &&
       second.height === third.height &&
-      third.rowHeight >= 43.5 &&
-      third.rowHeight <= 44.5
+      third.rowHeight >= expected - 0.5 &&
+      third.rowHeight <= expected + 0.5
     );
-  });
+  }, expectedRowHeight);
 
 const runReducedMotionRevealCase = async (page: Page): Promise<void> => {
   expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
@@ -3765,6 +3771,208 @@ const runReducedMotionRevealCase = async (page: Page): Promise<void> => {
   await expect.poll(() => treeLayoutStable(tree)).toBe(true);
   expect(await selectedRowInsideTree(tree)).toBe(true);
   await expect(longRow).toHaveAttribute("aria-selected", "true");
+};
+
+const assertLayerMediaQueries = async (page: Page, coarse: boolean, reduced: boolean): Promise<void> => {
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(coarse);
+  expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(coarse);
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reduced);
+};
+
+const openLayersTree = async (page: Page, title: string, scene: SceneShape = layersScene()): Promise<Locator> => {
+  const id = await newCanvas(page, title, scene);
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(1);
+  return openOrdersLayers(page);
+};
+
+const selectLongRow = async (
+  page: Page,
+  tree: Locator,
+  coarse: boolean,
+): Promise<{ readonly selectedId: string; readonly count: string; readonly expandedIds: readonly string[] }> => {
+  await expandOrdersRows(tree);
+  const expandedIds = await expandedIdsOf(tree);
+  expect(expandedIds).toHaveLength(5);
+  const longRow = tree.getByRole("treeitem", { name: `Text ${LONG_LAYER_NAME}`, exact: true });
+  await activate(longRow, coarse);
+  await expect(longRow).toHaveAttribute("aria-selected", "true");
+  const selectedId = await longRow.getAttribute("data-node-id");
+  if (selectedId === null) throw new Error("the long layer row has no node id");
+  const count = (await layerCount(page).textContent()) ?? "";
+  expect(count).toMatch(/^\d+\/\d+$/);
+  return { selectedId, count, expandedIds };
+};
+
+const assertTreeStep = async (tree: Locator, expectedRowHeight: number): Promise<void> => {
+  await expect.poll(() => treeLayoutStable(tree, expectedRowHeight)).toBe(true);
+};
+
+const runCommentsMotionCase = async (
+  page: Page,
+  canvasWidth: number,
+  coarse: boolean,
+  reduced: boolean,
+): Promise<void> => {
+  const tree = await openLayersTree(
+    page,
+    `Layers motion ${canvasWidth} ${coarse ? "coarse" : "fine"} ${reduced ? "reduced" : "normal"}`,
+  );
+  const windowWidth = await prepareCommentsWindow(page, coarse, canvasWidth);
+  await assertLayerMediaQueries(page, coarse, reduced);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, coarse);
+  const state = { page, tree, windowWidth, coarse, selectedId, expandedIds, count, longName: LONG_LAYER_NAME };
+  await assertTreeStep(tree, 26);
+  await assertOpenCloseState({ ...state, canvasWidth: windowWidth });
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(canvasWidth);
+  await assertTreeStep(tree, canvasWidth <= 681 ? 44 : 26);
+  await assertOpenCloseState({ ...state, canvasWidth });
+  await activate(panel.getByRole("button", { name: "Close", exact: true }), coarse);
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "false");
+  await expect.poll(() => stageWidthOf(page)).toBe(windowWidth);
+  await assertTreeStep(tree, 26);
+  await assertOpenCloseState({ ...state, canvasWidth: windowWidth });
+};
+
+const startScrollRecorder = (tree: Locator): Promise<void> =>
+  tree.evaluate((node) => {
+    const host = window as unknown as { __layerScrollRecorder?: { samples: number[]; frame: number; active: boolean } };
+    const entry = { samples: [(node as HTMLElement).scrollTop], frame: 0, active: true };
+    const tick = () => {
+      if (!entry.active) return;
+      entry.samples.push((node as HTMLElement).scrollTop);
+      entry.frame = requestAnimationFrame(tick);
+    };
+    entry.frame = requestAnimationFrame(tick);
+    host.__layerScrollRecorder = entry;
+  });
+
+const stopScrollRecorder = (page: Page): Promise<number[]> =>
+  page.evaluate(() => {
+    const host = window as unknown as { __layerScrollRecorder?: { samples: number[]; frame: number; active: boolean } };
+    const entry = host.__layerScrollRecorder;
+    if (entry === undefined) throw new Error("the scroll recorder is missing");
+    entry.active = false;
+    cancelAnimationFrame(entry.frame);
+    delete host.__layerScrollRecorder;
+    return entry.samples;
+  });
+
+const runScrollJumpCase = async (page: Page, coarse: boolean, reduced: boolean): Promise<void> => {
+  const tree = await openLayersTree(page, `Layers motion scroll ${reduced ? "reduced" : "normal"}`);
+  const windowWidth = await prepareCommentsWindow(page, coarse, 681);
+  await assertLayerMediaQueries(page, coarse, reduced);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, coarse);
+  await assertTreeStep(tree, 26);
+  const before = await tree.evaluate((node) => (node as HTMLElement).scrollTop);
+  if (reduced) await startScrollRecorder(tree);
+  await activate(page.getByRole("button", { name: "Comments", exact: true }), coarse);
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-panel", "true");
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await assertTreeStep(tree, 44);
+  if (reduced) {
+    await tree.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const samples = await stopScrollRecorder(page);
+    const jumps = samples.filter((value, index) => index === 0 || value !== samples[index - 1]);
+    expect(jumps).toHaveLength(2);
+    expect(jumps[0]).toBe(before);
+    expect(jumps[1]).toBeGreaterThan(before);
+    const final = await tree.evaluate((node) => (node as HTMLElement).scrollTop);
+    expect(jumps[1]).toBe(final);
+    expect(await selectedRowInsideTree(tree)).toBe(true);
+  } else {
+    await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+    await expect.poll(() => tree.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(before);
+  }
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+};
+
+const runReducedMotionResizeCase = async (page: Page): Promise<void> => {
+  const tree = await openLayersTree(page, "Layers reduced motion resize");
+  await page.setViewportSize({ width: 682, height: 900 });
+  await expect.poll(() => stageWidthOf(page)).toBe(682);
+  await assertLayerMediaQueries(page, false, true);
+  await expect(commentsPanel(page)).toHaveCount(0);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, false);
+  for (const width of [682, 681, 680, 681, 682]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => stageWidthOf(page)).toBe(width);
+    expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+    await assertTreeStep(tree, width <= 681 ? 44 : 26);
+    await assertOpenCloseState({
+      page,
+      tree,
+      windowWidth: width,
+      canvasWidth: width,
+      coarse: false,
+      selectedId,
+      expandedIds,
+      count,
+      longName: LONG_LAYER_NAME,
+    });
+  }
+};
+
+const runReducedMotionScrollRevealCase = async (page: Page, coarse: boolean): Promise<void> => {
+  await assertLayerMediaQueries(page, coarse, true);
+  await runScrollRevealCase(page, coarse);
+};
+
+const runReducedMotionWrapperCase = async (page: Page, coarse: boolean): Promise<void> => {
+  await assertLayerMediaQueries(page, coarse, true);
+  await runWrapperOpenCloseCase(page, coarse);
+};
+
+const runReducedMotionFocusCase = async (page: Page): Promise<void> => {
+  await assertLayerMediaQueries(page, false, true);
+  await runFocusOpenCloseCase(page);
+};
+
+const runReducedMotionButtonFocusCase = async (page: Page): Promise<void> => {
+  const tree = await openLayersTree(page, "Layers reduced motion button focus");
+  const windowWidth = await prepareCommentsWindow(page, false, 681);
+  await assertLayerMediaQueries(page, false, true);
+  const { selectedId, count, expandedIds } = await selectLongRow(page, tree, false);
+  const commentsButton = page.getByRole("button", { name: "Comments", exact: true });
+  await commentsButton.click();
+  const panel = commentsPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(commentsButton).toBeFocused();
+  await expect.poll(() => stageWidthOf(page)).toBe(681);
+  await assertTreeStep(tree, 44);
+  await expect(commentsButton).toBeFocused();
+  await expect.poll(() => selectedRowInsideTree(tree)).toBe(true);
+  await assertOpenCloseState({
+    page,
+    tree,
+    windowWidth,
+    canvasWidth: 681,
+    coarse: false,
+    selectedId,
+    expandedIds,
+    count,
+    longName: LONG_LAYER_NAME,
+  });
+  await expect(commentsButton).toBeFocused();
 };
 
 const runWrapperOpenCloseCase = async (page: Page, coarse: boolean): Promise<void> => {
@@ -3967,6 +4175,72 @@ test.describe("layer tree layout across the 681px boundary", () => {
       await tree.getByRole("treeitem", { name: "Text Other text", exact: true }).click();
       await expect(tree.getByRole("treeitem", { name: "Column", exact: true })).toHaveCount(0);
       await expect(layerCount(page)).toHaveText("3/3");
+    });
+  });
+
+  test.describe("layer tree motion across the 681px boundary", () => {
+    for (const reduced of [false, true]) {
+      for (const coarse of [false, true]) {
+        for (const width of [680, 681, 682]) {
+          test.describe(`Comments open and close at ${width}px with a ${coarse ? "coarse" : "fine"} pointer and ${reduced ? "reduced" : "normal"} motion`, () => {
+            test.use({
+              viewport: { width: 1280, height: 900 },
+              hasTouch: coarse,
+              reducedMotion: reduced ? "reduce" : "no-preference",
+            });
+
+            test("resizes the rows and keeps the last selected long row inside the tree", async ({ page }) => {
+              await runCommentsMotionCase(page, width, coarse, reduced);
+            });
+          });
+        }
+      }
+    }
+
+    for (const reduced of [false, true]) {
+      test.describe(`Comments open scroll with ${reduced ? "reduced" : "normal"} motion at 681px`, () => {
+        test.use({
+          viewport: { width: 1280, height: 900 },
+          hasTouch: false,
+          reducedMotion: reduced ? "reduce" : "no-preference",
+        });
+
+        test("reaches the end with the selected long row inside the tree", async ({ page }) => {
+          await runScrollJumpCase(page, false, reduced);
+        });
+      });
+    }
+
+    test.describe("no panel resize with reduced motion", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("keeps the selected row visible across 682, 681, 680, 681 and 682 px", async ({ page }) => {
+        await runReducedMotionResizeCase(page);
+      });
+    });
+
+    test.describe("reduced motion reveal of a short row and a collapsed wrapper", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("reveals a short selected row that would leave a scrolled tall tree", async ({ page }) => {
+        await runReducedMotionScrollRevealCase(page, false);
+      });
+
+      test("keeps the header at 3/3 and the wrapper selected", async ({ page }) => {
+        await runReducedMotionWrapperCase(page, false);
+      });
+    });
+
+    test.describe("reduced motion focus on a 681px canvas", () => {
+      test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, reducedMotion: "reduce" });
+
+      test("keeps the focus on the Comments button when the mouse opens the panel", async ({ page }) => {
+        await runReducedMotionButtonFocusCase(page);
+      });
+
+      test("keeps the focus on the row when the panel closes", async ({ page }) => {
+        await runReducedMotionFocusCase(page);
+      });
     });
   });
 });
