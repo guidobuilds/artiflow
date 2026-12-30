@@ -64,6 +64,7 @@ export type InteriorRemovalDeps = {
   readonly recordInteriorStep?: (step: InteriorRemovalStep) => void;
   readonly canEditFrame?: (frameId: string) => boolean;
   readonly waitForFrame?: (frameId: string) => Promise<boolean>;
+  readonly onReplayed?: (frameId: string, op: RemoveOp | RestoreOp) => void;
 };
 
 export type InteriorRemovalHandle = {
@@ -426,8 +427,10 @@ export function createInteriorRemovals(current: () => InteriorRemovalDeps): Inte
       resultDigest: event.htmlDigest,
     });
     if (sender?.sent) {
+      const { op: replayed } = sender.sent;
       moveAfterWrite(sender, event, sender.sent);
       sender.cursor = entries;
+      current().onReplayed?.(event.frameId, replayed);
     }
     if (removing !== undefined && op?.kind === "remove") {
       placeRemoval(removing, event, op);

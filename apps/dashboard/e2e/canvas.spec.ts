@@ -4015,6 +4015,60 @@ test.describe("contextual actions", () => {
       await isHtml(page, id, removed);
     });
 
+    for (const tag of ["h1", "p"] as const)
+      test(`a selected element stays selected when a deleted ${tag} before it comes and goes`, async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const scene = emptyScene();
+        const html =
+          "<!doctype html><html><head></head><body style='margin:0'>" +
+          "<main style='margin:24px;padding:20px;background:#eee'>" +
+          `<${tag} style='margin:0 0 20px;height:60px'>First</${tag}>` +
+          "<p id='kept' style='margin:0;height:40px'>Second</p><p style='margin:0;height:30px'>Third</p>" +
+          "</main></body></html>";
+        scene.frames.push(frameOf(scene, "orders", "Orders", { w: 640, h: 420, html }));
+        const id = await openReady(page, `Undo beside ${tag}`, scene, 1);
+        await selectFrame(page, "Orders");
+        await waitForPick(page, "orders");
+        const kept = page.frameLocator("iframe[title='Artboard Orders']").locator("#kept");
+        const outline = page.locator(".canvas-interior-outline[data-interior-tag='p']");
+        const top = async () => Math.round((await kept.boundingBox())?.y ?? 0);
+        const fits = () =>
+          expect
+            .poll(
+              async () => {
+                const [real, drawn] = [await kept.boundingBox(), await outline.boundingBox()];
+                if (real === null || drawn === null) return Number.POSITIVE_INFINITY;
+                return Math.max(Math.abs(real.y - drawn.y), Math.abs(real.height - drawn.height));
+              },
+              { timeout: 5_000 },
+            )
+            .toBeLessThan(1.5);
+        const low = await top();
+        await remove(page, tag);
+        await expect.poll(top, { timeout: 10_000 }).toBeLessThan(low);
+        const high = await top();
+        await expect(page.locator(".canvas-interior-outline[data-interior-tag='main']")).toBeVisible();
+        await selectFrame(page, "Orders");
+        await pick(page, "#kept");
+        await fits();
+        for (let cycle = 0; cycle < 2; cycle += 1) {
+          await undo(page);
+          await expect.poll(top, { timeout: 10_000 }).toBe(low);
+          await fits();
+          await redo(page);
+          await expect.poll(top, { timeout: 10_000 }).toBe(high);
+          await fits();
+        }
+        await undo(page);
+        await expect.poll(top, { timeout: 10_000 }).toBe(low);
+        await fits();
+        await press(page, "Delete");
+        await expect.poll(() => frameHtml(page, id, "orders"), { timeout: 10_000 }).not.toContain("Second");
+        const left = await frameHtml(page, id, "orders");
+        expect(left).toContain("First");
+        expect(left).toContain("Third");
+      });
+
     test("two deletes in a hurry both come back", async ({ page }) => {
       const id = await open(page, "Undo quick deletes");
       const before = await frameHtml(page, id, "orders");

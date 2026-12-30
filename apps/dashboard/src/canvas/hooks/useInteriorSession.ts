@@ -5,6 +5,7 @@ import {
   interiorEditingIn,
   interiorInsertedSelectionOf,
   interiorMoveRefusalOf,
+  interiorFollowedSelectionOf,
   interiorMeasuredSelectionOf,
   interiorMovedSelectionOf,
   interiorPatchRequestOf,
@@ -16,6 +17,7 @@ import {
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
   type InteriorPoint,
+  type InteriorRemovalOp,
   type InteriorSelection,
   type InteriorTextEdit,
   type InteriorTextOrigin,
@@ -1819,6 +1821,11 @@ export function useInteriorSession({
     setInteriorSelection(null);
   }, []);
 
+  const followInteriorRemoval = useCallback(
+    (frameId: string, op: InteriorRemovalOp) =>
+      setInteriorSelection((current) => interiorFollowedSelectionOf(current, frameId, op)),
+    [],
+  );
   const forgetInteriorElement = useCallback(
     (frameId: string, nodeId: string) => {
       const here = (target: InteriorEditTarget | null) => target?.frameId === frameId && target.nodeId === nodeId;
@@ -1924,6 +1931,7 @@ export function useInteriorSession({
     interiorReadFailure,
     interiorReading,
     forgetInteriorEdits,
+    followInteriorRemoval,
     forgetInteriorElement,
     removals,
     holdsInteriorEdits,

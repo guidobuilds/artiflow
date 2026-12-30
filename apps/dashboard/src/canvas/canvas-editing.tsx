@@ -113,6 +113,7 @@ export function EditingCanvas({
   const removals = useInteriorRemovals({
     enqueue: writes.enqueue,
     waitForFrame: writes.waitForFrame,
+    onReplayed: (frameId, op) => previewSessionRef.current?.followInteriorRemoval(frameId, op),
     recordInteriorStep: (step) => historyApiRef.current.recordInteriorStep?.(step),
     canEditFrame: (frameId) => historyApiRef.current.canEditFrame?.(frameId) ?? false,
   });

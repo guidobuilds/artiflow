@@ -1,3 +1,4 @@
+import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
 import {
   interiorInsertBridgeScript,
@@ -67,6 +68,8 @@ export type InteriorFrameSize = { readonly w: number; readonly h: number };
 export type InteriorPlacement = { readonly x: number; readonly y: number };
 
 export type InteriorView = { readonly frameId: string | null; readonly pageId: string | null };
+
+export type InteriorRemovalOp = Extract<ArtboardOp, { kind: "remove" | "restore" }>;
 
 export type InteriorSelection = {
   readonly frameId: string;
@@ -419,6 +422,31 @@ export const interiorMovedSelectionOf = (
   current: InteriorSelection | null,
   nodeId: string,
 ): InteriorSelection | null => (current === null ? null : { ...current, hit: { ...current.hit, id: nodeId } });
+
+const interiorIdAfter = (id: string, op: InteriorRemovalOp): string | null => {
+  const at = op.kind === "restore" ? `${op.parentId}/${op.index}` : op.nodeId;
+  const parent = `${at.slice(0, at.lastIndexOf("/"))}/`;
+  if (!id.startsWith(parent)) return id;
+  const [child = "", ...rest] = id.slice(parent.length).split("/");
+  const place = Number(at.slice(parent.length));
+  const index = Number(child);
+  if (op.kind === "remove" && index === place) return null;
+  const next = op.kind === "restore" ? (index >= place ? index + 1 : index) : index > place ? index - 1 : index;
+  return `${parent}${[next, ...rest].join("/")}`;
+};
+
+export const interiorFollowedSelectionOf = (
+  current: InteriorSelection | null,
+  frameId: string,
+  op: InteriorRemovalOp,
+): InteriorSelection | null => {
+  if (current === null || current.frameId !== frameId) return current;
+  const id = interiorIdAfter(current.hit.id, op);
+  if (id === null) return null;
+  return id === current.hit.id
+    ? current
+    : { ...current, hit: { ...current.hit, id, ancestors: interiorAncestorsOf(id) } };
+};
 
 export const interiorMeasuredSelectionOf = (
   current: InteriorSelection | null,

@@ -22,6 +22,7 @@ import {
   interiorPointOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
+  interiorFollowedSelectionOf,
   interiorMeasuredSelectionOf,
   interiorMoveRefusalOf,
   interiorMovedSelectionOf,
@@ -287,6 +288,34 @@ test("interact mode on the artboard turns interior editing off, and another fram
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, null), true);
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-1" }), false);
   assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-2" }), true);
+});
+
+test("the selection follows its element when a removal is undone or redone", () => {
+  const at = (id: string): InteriorSelection => ({
+    frameId: "frame-1",
+    pageId: "page-1",
+    hit: { ...hitOf({ x: 0, y: 0, width: 10, height: 10 }), id },
+  });
+  const restore = { kind: "restore", parentId: "0/1", index: 2, offset: 0, html: "<p></p>" } as const;
+  const remove = { kind: "remove", nodeId: "0/1/2" } as const;
+  for (const [removed, whole] of [
+    ["0/1/2", "0/1/3"],
+    ["0/1/10/4", "0/1/11/4"],
+  ] as const) {
+    const undone = interiorFollowedSelectionOf(at(removed), "frame-1", restore);
+    assert.equal(undone?.hit.id, whole);
+    assert.deepEqual(undone?.hit.ancestors.slice(0, 2), ["0", "0/1"]);
+    assert.equal(interiorFollowedSelectionOf(undone, "frame-1", remove)?.hit.id, removed);
+  }
+  for (const id of ["0", "0/1", "0/1/1", "0/1/1/5", "0/2/3", "0/11/2"]) {
+    const selection = at(id);
+    assert.equal(interiorFollowedSelectionOf(selection, "frame-1", restore), selection, id);
+    assert.equal(interiorFollowedSelectionOf(selection, "frame-1", remove), selection, id);
+  }
+  for (const id of ["0/1/2", "0/1/2/0"]) assert.equal(interiorFollowedSelectionOf(at(id), "frame-1", remove), null, id);
+  const elsewhere = at("0/1/2");
+  assert.equal(interiorFollowedSelectionOf(elsewhere, "frame-2", restore), elsewhere);
+  assert.equal(interiorFollowedSelectionOf(null, "frame-1", restore), null);
 });
 
 test("a new reading measures the selected element again and keeps everything else", () => {
