@@ -372,7 +372,10 @@ const expandOrdersRows = async (tree: Locator): Promise<void> => {
 };
 
 const selectFrame = (page: Page, name: string) =>
-  page.getByRole("button", { name: `Select ${name}`, exact: true }).click();
+  page
+    .locator(".canvas-artboard-header")
+    .getByRole("button", { name: `Select ${name}`, exact: true })
+    .click();
 
 const canvasPlace = (page: Page) =>
   page.evaluate(() => {
@@ -397,6 +400,11 @@ const elementSpot = async (page: Page, frameId: string, x: number, y: number) =>
   const box = await page.locator(`.canvas-frame[data-frame-id='${frameId}']`).boundingBox();
   if (box === null) throw new Error("the artboard has no box");
   return { x: box.x + (x / 640) * box.width, y: box.y + (y / 420) * box.height };
+};
+
+const selectNativeFrame = async (page: Page, frameId: string) => {
+  const at = await elementSpot(page, frameId, 320, 320);
+  await page.mouse.click(at.x, at.y);
 };
 
 test.describe("canvas editor", () => {
@@ -597,20 +605,20 @@ test.describe("canvas editor", () => {
     await second.click({ modifiers: ["Shift"] });
     await propertiesToggle(page).click();
     const inspector = propertiesOf(page);
-    await expect(inspector).toContainText("2 selected");
-    const arrange = page.getByRole("toolbar", { name: "Arrange" });
-    await expect(arrange.getByRole("button", { name: "Bring selection to front" })).toBeVisible();
-    await arrange.getByRole("button", { name: "Bring selection to front" }).click();
+    await expect(inspector.getByRole("heading", { level: 2 })).toHaveText("2 notes");
+    const actions = inspector.getByRole("group", { name: "Actions" });
+    await expect(actions.getByRole("button", { name: "Bring to front", exact: true })).toBeVisible();
+    await actions.getByRole("button", { name: "Bring to front", exact: true }).click();
     const order = await page
       .locator(".canvas-node")
       .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-node-id")));
     expect(order).toEqual(["loose-c", "loose-a", "loose-b"]);
-    await arrange.getByRole("button", { name: "Send selection to back" }).click();
+    await actions.getByRole("button", { name: "Send to back", exact: true }).click();
     const back = await page
       .locator(".canvas-node")
       .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-node-id")));
     expect(back.slice(0, 2)).toEqual(["loose-a", "loose-b"]);
-    await arrange.getByRole("button", { name: "Delete selection" }).click();
+    await actions.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.locator("[data-node-id]")).toHaveCount(1);
     await expect(page.locator("[data-node-id='loose-c']")).toBeVisible();
   });
@@ -2149,11 +2157,12 @@ test.describe("canvas editor", () => {
     const at = await elementSpot(page, "checkout", 60, 90);
     await page.mouse.click(at.x, at.y);
     const panel = propertiesOf(page);
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout text");
-    await expect(panel).toContainText("Reading this element…");
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Element");
+    await expect(panel).toContainText("Reading properties…");
     await expect(panel.getByRole("textbox")).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Download PNG" })).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __releaseReads: () => void }).__releaseReads());
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout text");
     await expect(panel.getByRole("textbox", { name: "W", exact: true })).toHaveValue("300");
   });
 
@@ -3237,7 +3246,7 @@ test.describe("canvas editor", () => {
     const id = await newCanvas(page, "Properties native", scene);
     await page.goto(`/canvas/${id}`);
     await expect(page.locator(".canvas-frame[data-frame-id='native']")).toBeVisible();
-    await selectFrame(page, "Native frame");
+    await selectNativeFrame(page, "native");
     await propertiesToggle(page).click();
     const panel = propertiesOf(page);
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
@@ -3321,7 +3330,7 @@ test.describe("canvas editor", () => {
     await expect.poll(() => frameLocked("orders")).toBe(true);
     await expect(panel.getByRole("switch", { name: "Lock artboard" })).toBeChecked();
 
-    await selectFrame(page, "Native frame");
+    await selectNativeFrame(page, "native");
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
     await expect(panel).toContainText("This artboard is locked.");
     await expect(panel.getByRole("button", { name: "Unlock artboard" })).toBeVisible();
@@ -3342,7 +3351,7 @@ test.describe("canvas editor", () => {
     await radius.fill("16");
     await radius.press("Enter");
     await expect.poll(cardRadius).toBe(16);
-    await selectFrame(page, "Native frame");
+    await selectNativeFrame(page, "native");
     await expect(panel.getByRole("switch", { name: "Lock artboard" })).not.toBeChecked();
     await panel.getByRole("switch", { name: "Lock artboard" }).click();
     await expect.poll(() => frameLocked("native")).toBe(true);
@@ -3386,6 +3395,8 @@ test.describe("canvas editor", () => {
         await expect(panel.locator("input, textarea, select, [role='combobox'], [role='switch']")).toHaveCount(0);
         await expect(panel.getByRole("button", { name: "Fill", exact: true })).toHaveCount(0);
 
+        await selectNativeFrame(viewer, "native");
+        await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Native frame");
         await viewer.locator("[data-node-id='card']").click();
         await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Rectangle");
         await expect(panel.getByRole("group", { name: "Position and size" })).toContainText("160");
