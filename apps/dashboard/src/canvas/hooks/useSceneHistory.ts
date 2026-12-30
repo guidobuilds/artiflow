@@ -16,6 +16,7 @@ export type InteriorHistoryStep = {
   readonly undo: () => Promise<HistoryOutcome>;
   readonly redo: () => Promise<HistoryOutcome>;
   readonly settled?: Promise<boolean>;
+  readonly forget?: () => void;
 };
 
 export type HistoryStep = { kind: "scene"; scene: Scene } | ({ kind: "interior" } & InteriorHistoryStep);
@@ -74,6 +75,19 @@ const removeStep = (stack: readonly HistoryStep[], step: HistoryStep): HistorySt
   const index = stack.indexOf(step);
   if (index === -1) return null;
   return [...stack.slice(0, index), ...stack.slice(index + 1)];
+};
+
+const forgetStep = (step: HistoryStep): void => {
+  if (step.kind !== "interior" || step.forget === undefined) return;
+  try {
+    step.forget();
+  } catch {
+    return;
+  }
+};
+
+const forgetSteps = (steps: readonly HistoryStep[]): void => {
+  for (const step of steps) forgetStep(step);
 };
 
 export function useSceneHistory({
@@ -157,6 +171,7 @@ export function useSceneHistory({
       if (nextUndo !== null) undoStack.current = nextUndo;
       const nextRedo = removeStep(redoStack.current, step);
       if (nextRedo !== null) redoStack.current = nextRedo;
+      forgetStep(step);
       clearNoticeFor(step);
       syncSteps();
     },
@@ -168,7 +183,10 @@ export function useSceneHistory({
       if (!sceneWritesRef.current || internalCall.current > 0) return;
       const entry: HistoryStep = { kind: "scene", scene: before };
       editCounter.current += 1;
+      const nextUndo = [...undoStack.current, entry];
+      forgetSteps(nextUndo.slice(0, Math.max(0, nextUndo.length - HISTORY_LIMIT)));
       undoStack.current = [...undoStack.current, entry].slice(-HISTORY_LIMIT);
+      forgetSteps(redoStack.current);
       redoStack.current = [];
       syncSteps();
     },
@@ -180,7 +198,10 @@ export function useSceneHistory({
       if (!sceneWritesRef.current || internalCall.current > 0) return;
       const entry: HistoryStep = { kind: "interior", ...step };
       editCounter.current += 1;
-      undoStack.current = [...undoStack.current, entry].slice(-HISTORY_LIMIT);
+      const nextUndo = [...undoStack.current, entry];
+      forgetSteps(nextUndo.slice(0, Math.max(0, nextUndo.length - HISTORY_LIMIT)));
+      undoStack.current = nextUndo.slice(-HISTORY_LIMIT);
+      forgetSteps(redoStack.current);
       redoStack.current = [];
       syncSteps();
       if (step.settled !== undefined) {
@@ -250,14 +271,18 @@ export function useSceneHistory({
         const nextUndo = removeStep(undoStack.current, step);
         if (nextUndo === null) return false;
         undoStack.current = nextUndo;
-        redoStack.current = [...redoStack.current, step].slice(-HISTORY_LIMIT);
+        const nextRedo = [...redoStack.current, step];
+        forgetSteps(nextRedo.slice(0, Math.max(0, nextRedo.length - HISTORY_LIMIT)));
+        redoStack.current = nextRedo.slice(-HISTORY_LIMIT);
         syncSteps();
         return true;
       }
       const nextRedo = removeStep(redoStack.current, step);
       if (nextRedo === null) return false;
       redoStack.current = nextRedo;
-      undoStack.current = [...undoStack.current, step].slice(-HISTORY_LIMIT);
+      const nextUndo = [...undoStack.current, step];
+      forgetSteps(nextUndo.slice(0, Math.max(0, nextUndo.length - HISTORY_LIMIT)));
+      undoStack.current = nextUndo.slice(-HISTORY_LIMIT);
       syncSteps();
       return true;
     },
@@ -323,7 +348,10 @@ export function useSceneHistory({
           onLockedAttemptRef.current?.();
           return Promise.resolve(false);
         }
-        if (frame === undefined) publishNotice(step, failedMessage, false);
+        if (frame === undefined) {
+          publishNotice(step, conflictMessage, true);
+          return Promise.resolve("conflict");
+        }
         return Promise.resolve(false);
       }
       historyBusy.current = true;
@@ -353,14 +381,15 @@ export function useSceneHistory({
             if (direction === "undo") {
               const nextUndo = removeStep(undoStack.current, step);
               if (nextUndo !== null) undoStack.current = nextUndo;
+              forgetStep(step);
               syncSteps();
             } else {
               const nextRedo = removeStep(redoStack.current, step);
               if (nextRedo !== null) redoStack.current = nextRedo;
               const at = Math.max(0, undoStack.current.length - newerEdits);
-              undoStack.current = [...undoStack.current.slice(0, at), step, ...undoStack.current.slice(at)].slice(
-                -HISTORY_LIMIT,
-              );
+              const nextUndo = [...undoStack.current.slice(0, at), step, ...undoStack.current.slice(at)];
+              forgetSteps(nextUndo.slice(0, Math.max(0, nextUndo.length - HISTORY_LIMIT)));
+              undoStack.current = nextUndo.slice(-HISTORY_LIMIT);
               syncSteps();
             }
             publishNotice(null, null, false);
@@ -407,6 +436,8 @@ export function useSceneHistory({
 
   const forgetHistory = useCallback(() => {
     epoch.current += 1;
+    forgetSteps(undoStack.current);
+    forgetSteps(redoStack.current);
     undoStack.current = [];
     redoStack.current = [];
     textEdit.current = null;

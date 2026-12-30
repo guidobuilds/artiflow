@@ -9,6 +9,7 @@
   },
   "exports": {
     "./artboard-serialize": "./src/scene/artboard-serialize.ts",
+    "./artboard-markup": "./src/scene/artboard-markup.ts",
     "./artboard-edits": "./src/scene/artboard-edits.ts",
     "./artboard-frame-edit": "./src/scene/artboard-frame-edit.ts",
     "./artboard-ops": "./src/scene/artboard-ops.ts",

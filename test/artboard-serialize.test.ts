@@ -161,6 +161,16 @@ test("a style edit on an element without a style attribute inserts one and nothi
   assert.equal(write.html.includes('<p style="margin: 0">Texto'), true);
 });
 
+test("removing the only inline declaration removes the style attribute", () => {
+  const source = "<div><p>Hi</p></div>";
+  const added = serializeArtboardLive(source, [{ kind: "style", path: "0/0", declarations: { color: "red" } }]);
+  assert.equal(added.html, '<div><p style="color: red">Hi</p></div>');
+  const removed = serializeArtboardLive(added.html, [{ kind: "style", path: "0/0", declarations: { color: null } }]);
+  assert.equal(removed.html, source);
+  assert.equal(applyStyleDeclarations("color: red", { color: null }), "");
+  assert.equal(applyStyleDeclarations("color: red; ", { color: null }), "");
+});
+
 test("the same style edit twice is idempotent", () => {
   const source = fixture("edit.html");
   const once = serializeArtboardLive(source, [{ kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } }]);

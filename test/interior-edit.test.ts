@@ -15,7 +15,7 @@ import {
   interiorTextValueIsAllowed,
   type InteriorPatchOp,
 } from "../packages/domain/src/html/interior-edit.ts";
-import { applyStyleDeclarations } from "../packages/domain/src/scene/artboard-serialize.ts";
+import { applyStyleDeclarations, serializeArtboardLive } from "../packages/domain/src/scene/artboard-serialize.ts";
 import * as interiorEditModule from "../packages/domain/src/html/interior-edit.ts";
 import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
@@ -144,6 +144,39 @@ test("a patch names the failure that stopped it", () => {
 
 test("an inline style patch adds a declaration to a node that had no style", () => {
   assert.equal(interiorInlineStyleOf("", [{ kind: "inline-style", name: "gap", value: "8px" }]), "gap: 8px");
+});
+
+test("removing the last inline declaration leaves no style attribute behind", () => {
+  assert.equal(interiorInlineStyleOf("color: red", [inlineStyleOp("color", null)]), "");
+  assert.equal(interiorInlineStyleOf("color: red; ", [inlineStyleOp("color", null)]).trim(), "");
+  const frame = createFakeFrame({
+    tag: "html",
+    children: [{ tag: "body", children: [{ tag: "p", attrs: { style: "color: red" } }] }],
+  });
+  runBridge(interiorBridgeBody({ nonce: "nonce-remove-style" }), frame);
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce: "nonce-remove-style",
+    type: "artboard:snapshot",
+    requestId: "snap-remove-style",
+  });
+  const snapshot = (frame.posted.at(-1) as { snapshot: { digest: string } }).snapshot;
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce: "nonce-remove-style",
+    type: "artboard:patch",
+    requestId: "patch-remove-style",
+    nodeId: "0/0/0",
+    digest: snapshot.digest,
+    ops: [inlineStyleOp("color", null)],
+  });
+  assert.equal(
+    frame.root.children[0]?.children[0]?.attributes.has("style"),
+    false,
+    'the bridge removes the attribute instead of writing style=""',
+  );
 });
 
 test("an inline style patch replaces only the declaration it names", () => {
@@ -614,18 +647,100 @@ test("the three style merges keep byte-identical results", () => {
 
 const repeatedStyle = (count: number): string => "padding-top:1px;".repeat(count) + "padding:0";
 
-const growthRatio = (run: (raw: string) => string): number => {
-  const short = repeatedStyle(1000);
-  const long = repeatedStyle(8000);
-  run(short);
-  const shortStart = performance.now();
-  run(short);
-  const shortMs = performance.now() - shortStart;
-  const longStart = performance.now();
-  run(long);
-  const longMs = performance.now() - longStart;
-  return longMs / Math.max(shortMs, 1);
+const bestOf = (run: (raw: string) => string, raw: string, attempts = 5): number => {
+  let best = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < attempts; index += 1) {
+    const startedAt = performance.now();
+    run(raw);
+    best = Math.min(best, performance.now() - startedAt);
+  }
+  return best;
 };
+
+const growthRatio = (run: (raw: string) => string): number => {
+  const short = repeatedStyle(20_000);
+  const long = repeatedStyle(160_000);
+  run(short);
+  const shortMs = bestOf(run, short);
+  const longMs = bestOf(run, long);
+  return longMs / Math.max(shortMs, 0.05);
+};
+
+test("the bridge, the domain merge and the serializer agree on style attribute presence", () => {
+  const cases: [string, string, InteriorPatchOp[], Record<string, string | null>, string, boolean][] = [
+    [
+      "no attribute",
+      "<div><p>Hi</p></div>",
+      [inlineStyleOp("gap", null)],
+      { gap: null },
+      "<div><p>Hi</p></div>",
+      false,
+    ],
+    [
+      "empty attribute",
+      '<div><p style="">Hi</p></div>',
+      [inlineStyleOp("gap", null)],
+      { gap: null },
+      '<div><p style="">Hi</p></div>',
+      true,
+    ],
+    [
+      "one declaration removed",
+      '<div><p style="color: red">Hi</p></div>',
+      [inlineStyleOp("color", null)],
+      { color: null },
+      "<div><p>Hi</p></div>",
+      false,
+    ],
+    [
+      "nothing changed",
+      '<div><p style="color: red">Hi</p></div>',
+      [inlineStyleOp("color", "red")],
+      { color: "red" },
+      '<div><p style="color: red">Hi</p></div>',
+      true,
+    ],
+  ];
+  for (const [name, source, ops, declarations, expectedHtml, present] of cases) {
+    const raw = /style="([^"]*)"/.exec(source)?.[1] ?? "";
+    const expectedStyle = /style="([^"]*)"/.exec(expectedHtml)?.[1] ?? "";
+    assert.equal(interiorInlineStyleOf(raw, ops), expectedStyle, `${name}: domain merge`);
+    assert.equal(applyStyleDeclarations(raw, declarations), expectedStyle, `${name}: serializer merge`);
+    assert.equal(
+      serializeArtboardLive(source, [{ kind: "style", path: "0/0", declarations }]).html,
+      expectedHtml,
+      `${name}: serializer attributes`,
+    );
+    const frame = createFakeFrame({
+      tag: "html",
+      children: [
+        { tag: "body", children: [{ tag: "p", ...(source.includes('style="') ? { attrs: { style: raw } } : {}) }] },
+      ],
+    });
+    runBridge(interiorBridgeBody({ nonce: "nonce-style-presence" }), frame);
+    frame.send({
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce: "nonce-style-presence",
+      type: "artboard:snapshot",
+      requestId: "snap-style-presence",
+    });
+    const snapshot = (frame.posted.at(-1) as { snapshot: { digest: string } }).snapshot;
+    frame.send({
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce: "nonce-style-presence",
+      type: "artboard:patch",
+      requestId: "patch-style-presence",
+      nodeId: "0/0/0",
+      digest: snapshot.digest,
+      ops,
+    });
+    const element = frame.root.children[0]?.children[0];
+    assert.equal(element?.attributes.has("style"), present, `${name}: bridge attribute presence`);
+    assert.equal(interiorInlineStyleOf(raw, ops), expectedStyle, `${name}: bridge agrees`);
+  }
+});
 
 test("the serializer style merge scales linearly with repeated declarations", () => {
   const ratio = growthRatio((raw) => applyStyleDeclarations(raw, { "padding-top": "10px" }));

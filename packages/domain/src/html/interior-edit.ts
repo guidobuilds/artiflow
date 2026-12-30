@@ -545,7 +545,8 @@ export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp
     const anchor = trailing ? parts.length - 1 : parts.length;
     parts.splice(anchor, 0, ...added.map((entry) => ` ${entry}`));
   }
-  return parts.filter((part): part is string => part !== null).join(";");
+  const merged = parts.filter((part): part is string => part !== null).join(";");
+  return merged.trim() === "" ? "" : merged;
 };
 
 export const interiorPatchedStylesOf = (

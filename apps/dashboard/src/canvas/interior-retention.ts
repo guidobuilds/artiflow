@@ -1,6 +1,8 @@
 import type {
   InteriorBatch,
   InteriorBatchSettled,
+  InteriorDroppedReason,
+  InteriorLineage,
   InteriorPendingGroup,
   InteriorPendingSlot,
   InteriorWrittenFrame,
@@ -17,8 +19,13 @@ export type InteriorChannel = {
   paused: boolean;
   running: boolean;
   dropped: Set<string>;
+  droppedReasons: Map<string, InteriorDroppedReason>;
   sources: Map<string, string>;
-  htmls: Map<string, string>;
+  exact: Map<string, string>;
+  lineage: InteriorLineage;
+  frameEpochs: Map<string, number>;
+  resetEpoch: number;
+  exactWork: Promise<void> | null;
   groups: Map<string, InteriorPendingGroup>;
   slots: Map<string, { readonly group: InteriorPendingGroup; readonly slot: InteriorPendingSlot }>;
   sent: Set<string>;
@@ -38,8 +45,13 @@ const freshChannel = (): InteriorChannel => ({
   paused: false,
   running: false,
   dropped: new Set(),
+  droppedReasons: new Map(),
   sources: new Map(),
-  htmls: new Map(),
+  exact: new Map(),
+  lineage: new Map(),
+  frameEpochs: new Map(),
+  resetEpoch: 0,
+  exactWork: null,
   groups: new Map(),
   slots: new Map(),
   sent: new Set(),

@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { applyArtboardOps } from "./artboard-ops.ts";
 import { artboardOpsFailureOf, type ArtboardOp, type ArtboardOpRejection } from "./artboard-edits.ts";
-import { sceneArtboardDigest } from "./scene-artboard.ts";
 import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
+
+const sceneArtboardDigest = (html: string): string => createHash("sha256").update(html, "utf8").digest("hex");
 
 export type ArtboardFrameEditRefusal =
   | { readonly error: "invalid_html_digest" }
@@ -36,7 +39,10 @@ export function editArtboardHtml(input: ArtboardFrameEditInput): ArtboardFrameEd
     return { ok: false, refusal: { error: "stale_artboard", currentHtmlDigest } };
   const invalid = artboardOpsFailureOf(input.ops);
   if (invalid !== null) return { ok: false, refusal: { error: "edit_rejected", rejection: invalid } };
-  const written = applyArtboardOps(input.html, input.ops as readonly ArtboardOp[], { maxBytes: input.maxBytes });
+  const written = applyArtboardOps(input.html, input.ops as readonly ArtboardOp[], {
+    maxBytes: input.maxBytes,
+    digest,
+  });
   if (written.rejection !== null) {
     if (written.rejection.kind === "result" && written.rejection.reason === "too-large")
       return { ok: false, refusal: { error: "too_large", maxBytes: input.maxBytes } };

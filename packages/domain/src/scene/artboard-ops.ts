@@ -2,9 +2,10 @@ import {
   artboardDigestOf,
   parseArtboardDocument,
   serializeArtboardLive,
+  type ArtboardDigest,
   type ArtboardEdit,
   type ArtboardElement,
-} from "./artboard-serialize.ts";
+} from "./artboard-markup.ts";
 import {
   artboardOpsFailureOf,
   byteLength,
@@ -57,6 +58,7 @@ const applyPatch = (
   source: string,
   op: Extract<ArtboardOp, { kind: "patch" }>,
   index: number,
+  digest: ArtboardDigest,
 ): { source: string; rejection: ArtboardOpRejection | null } => {
   const document = parseArtboardDocument(source);
   const element = document.byPath.get(op.nodeId) ?? null;
@@ -66,7 +68,7 @@ const applyPatch = (
   let next = source;
   if (Object.keys(declarations).length > 0) {
     const edits: ArtboardEdit[] = [{ kind: "style", path: op.nodeId, declarations }];
-    const written = serializeArtboardLive(next, edits);
+    const written = serializeArtboardLive(next, edits, { digest });
     if (written.rejected.length > 0)
       return { source, rejection: rejection(index, "patch", op.nodeId, "invalid-value") };
     next = written.html;
@@ -263,10 +265,10 @@ const applyMove = (
 
 type StepResult = { source: string; rejection: ArtboardOpRejection | null };
 
-const applyOne = (source: string, op: ArtboardOp, index: number): StepResult => {
+const applyOne = (source: string, op: ArtboardOp, index: number, digest: ArtboardDigest): StepResult => {
   switch (op.kind) {
     case "patch":
-      return applyPatch(source, op, index);
+      return applyPatch(source, op, index, digest);
     case "content":
       return applyContent(source, op, index);
     case "tag":
@@ -287,10 +289,11 @@ const applyOne = (source: string, op: ArtboardOp, index: number): StepResult => 
 export function applyArtboardOps(
   source: string,
   ops: readonly ArtboardOp[],
-  options: { readonly maxBytes?: number } = {},
+  options: { readonly maxBytes?: number; readonly digest?: ArtboardDigest } = {},
 ): ArtboardOpsWrite {
+  const digest = options.digest ?? artboardDigestOf;
   const structural = artboardOpsFailureOf(ops);
-  const originalDigest = artboardDigestOf(source);
+  const originalDigest = digest(source);
   const original: ArtboardOpsWrite = {
     html: source,
     bytes: byteLength(source),
@@ -302,7 +305,7 @@ export function applyArtboardOps(
   let current = source;
   let applied = 0;
   for (let index = 0; index < ops.length; index += 1) {
-    const step = applyOne(current, ops[index] as ArtboardOp, index);
+    const step = applyOne(current, ops[index] as ArtboardOp, index, digest);
     if (step.rejection !== null) return { ...original, rejection: step.rejection };
     if (step.source === current) continue;
     current = step.source;
@@ -312,5 +315,5 @@ export function applyArtboardOps(
   const limit = options.maxBytes;
   if (limit !== undefined && bytes > limit)
     return { ...original, rejection: rejection(0, "result", null, "too-large") };
-  return { html: current, bytes, digest: artboardDigestOf(current), applied, rejection: null };
+  return { html: current, bytes, digest: digest(current), applied, rejection: null };
 }
