@@ -15,11 +15,11 @@
     "verify": "node scripts/check-built.mjs && node scripts/check-reference.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@scalar/api-reference": "1.89.0",
-    "astro": "7.5.2"
+    "astro": "7.5.3"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
