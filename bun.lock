@@ -34,7 +34,7 @@
         "drizzle-orm": "0.45.4",
         "hono": "5.0.5",
         "lib0": "^0.2.120",
-        "nodemailer": "10.6.8",
+        "nodemailer": "11.2.1",
         "oxlint": "^1.98.0",
         "pdf-lib": "^1.17.1",
         "pg": "8.23.1",
@@ -70,7 +70,7 @@
         "hono": "5.0.5",
         "lib0": "^0.2.120",
         "markdown-it": "^15.1.1",
-        "nodemailer": "10.6.8",
+        "nodemailer": "11.2.1",
         "pg": "8.23.1",
         "playwright-core": "1.66.1",
         "ws": "8.23.4",
@@ -1835,7 +1835,7 @@
 
     "node-releases": ["node-releases@2.0.59", "", {}, "sha512-5qr2okC4ItAI0hG5SaV0HoYMpnM/Y6+Oqr7AmPYy/2uEoGvS+GbSKLeRxSS1uAdu59yz0ouzcuXievSgg///WA=="],
 
-    "nodemailer": ["nodemailer@10.6.8", "", {}, "sha512-Z4WeCSM29G73P3h4ootS2M78AmFIqj5Th4mPT4oiJCZQr+UARQjS41qrqVGvdnt6roD341TXliqT0tuqD1Gg1A=="],
+    "nodemailer": ["nodemailer@11.2.1", "", {}, "sha512-bjW3l134tbQcvQ0Bdg82Mk7j3iFabm1RIG4TMlL4E/T8cdytAixG5g4z4CnnXaBmqQinqGIVOV5me/md0Hm8Jw=="],
 
     "nopt": ["nopt@9.0.0", "", { "dependencies": { "abbrev": "^4.0.0" }, "bin": "bin/nopt.js" }, "sha512-Zhq3a+yFKrYwSBluL4H9XP3m3y5uvQkB/09CwDruCiRmR/UJYnn9W4R48ry0uGC70aeTPKLynBtscP9efFFcPw=="],
 
