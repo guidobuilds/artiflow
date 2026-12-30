@@ -26,6 +26,7 @@ export function LayersPanel({
   interiorView,
   artboardName,
   artboardSelected,
+  narrow,
   onSelectArtboard,
   requestInteriorMove,
   setInteriorMoveRefusal,
@@ -43,6 +44,7 @@ export function LayersPanel({
   interiorView: { readonly current: InteriorView };
   artboardName?: string;
   artboardSelected?: boolean;
+  readonly narrow?: boolean;
   onSelectArtboard?: () => void;
   requestInteriorMove: (request: InteriorMoveRequest) => void;
   setInteriorMoveRefusal: (reason: string | null) => void;
@@ -73,6 +75,7 @@ export function LayersPanel({
           selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
           artboardName={artboardName}
           artboardSelected={artboardSelected}
+          narrow={narrow}
           onSelectArtboard={onSelectArtboard}
           onMoveNode={layerDrag ? requestInteriorMove : undefined}
           onMoveRefusal={(failure: InteriorMoveFailure) => setInteriorMoveRefusal(interiorMoveRefusalOf(failure))}

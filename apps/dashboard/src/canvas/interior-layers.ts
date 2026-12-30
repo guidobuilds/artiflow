@@ -32,6 +32,22 @@ import {
 
 const INTERIOR_TREE_KEY_SEARCH_MS = 500;
 
+export const INTERIOR_LAYERS_NARROW_WIDTH = 681;
+
+export const interiorLayersNarrowOf = (width: number): boolean => width > 0 && width <= INTERIOR_LAYERS_NARROW_WIDTH;
+
+export const interiorLayersRevealOf = (
+  previousSelection: string | null | undefined,
+  selection: string | null,
+  previousNarrow: boolean | undefined,
+  narrow: boolean,
+): "selection" | "flip" | null => {
+  if (selection === null) return null;
+  if (previousNarrow !== undefined && previousNarrow !== narrow) return "flip";
+  if (previousSelection !== selection) return "selection";
+  return null;
+};
+
 export type InteriorTreeKeyEvent = {
   readonly key: string;
   readonly ctrlKey?: boolean;
@@ -134,6 +150,7 @@ export type InteriorLayersProps = {
   readonly selectedNodeId: string | null;
   readonly artboardName?: string;
   readonly artboardSelected?: boolean;
+  readonly narrow?: boolean;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectArtboard?: () => void;
   readonly onMoveNode?: (request: InteriorMoveRequest) => void;
@@ -142,6 +159,7 @@ export type InteriorLayersProps = {
 
 export type InteriorLayersMarkupProps = {
   readonly view: InteriorTreeView;
+  readonly narrow?: boolean;
   readonly focusedId?: string | null;
   readonly treeRef?: RefObject<unknown>;
   readonly onToggle: (id: string) => void;
@@ -339,6 +357,7 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
     {
       className: "canvas-element-layers",
       "aria-label": "Element layers",
+      ...(props.narrow === true ? { "data-narrow": "true" } : {}),
       "data-interior-available": view.available ? "true" : "false",
       "data-interior-truncation": view.truncation.join(" "),
     },
@@ -377,6 +396,7 @@ export function InteriorLayers({
   selectedNodeId,
   artboardName,
   artboardSelected,
+  narrow,
   onSelectNode,
   onSelectArtboard,
   onMoveNode,
@@ -405,8 +425,10 @@ export function InteriorLayers({
   const previousRowsRef = useRef<readonly InteriorTreeRow[]>(view.rows);
   const selectionKey =
     selectedNodeId !== null ? `node:${selectedNodeId}` : artboardSelected === true ? "artboard" : null;
+  const narrowNow = narrow === true;
   const previousSelectionRef = useRef<string | null | undefined>(undefined);
-  const revealSelectedRowDom = (): void => {
+  const previousNarrowRef = useRef<boolean | undefined>(undefined);
+  const revealSelectedRowDom = (force = false): void => {
     const root = treeRef.current as {
       readonly querySelector?: (selector: string) => unknown;
     } | null;
@@ -420,19 +442,21 @@ export function InteriorLayers({
       }) => void;
     } | null;
     if (target === null || target === undefined || typeof target.scrollIntoView !== "function") return;
-    const inner = target.querySelector?.(".canvas-interior-row") as {
-      readonly getBoundingClientRect?: () => { readonly height: number };
-    } | null;
-    if (inner === null || inner === undefined) return;
-    const computedStyle = (
-      globalThis as {
-        readonly getComputedStyle?: (element: unknown) => { readonly getPropertyValue?: (name: string) => string };
-      }
-    ).getComputedStyle;
-    if (typeof computedStyle !== "function") return;
-    const minHeight = Number.parseFloat(computedStyle(inner).getPropertyValue?.("min-height") ?? "");
-    const height = inner.getBoundingClientRect?.().height ?? 0;
-    if (!(Number.isFinite(minHeight) && minHeight > 0 && height > minHeight + 0.5)) return;
+    if (!force) {
+      const inner = target.querySelector?.(".canvas-interior-row") as {
+        readonly getBoundingClientRect?: () => { readonly height: number };
+      } | null;
+      if (inner === null || inner === undefined) return;
+      const computedStyle = (
+        globalThis as {
+          readonly getComputedStyle?: (element: unknown) => { readonly getPropertyValue?: (name: string) => string };
+        }
+      ).getComputedStyle;
+      if (typeof computedStyle !== "function") return;
+      const minHeight = Number.parseFloat(computedStyle(inner).getPropertyValue?.("min-height") ?? "");
+      const height = inner.getBoundingClientRect?.().height ?? 0;
+      if (!(Number.isFinite(minHeight) && minHeight > 0 && height > minHeight + 0.5)) return;
+    }
     const matchMedia = (globalThis as { readonly matchMedia?: (query: string) => { readonly matches: boolean } })
       .matchMedia;
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -456,10 +480,16 @@ export function InteriorLayers({
     }
   };
   useLayoutEffect(() => {
-    if (previousSelectionRef.current !== selectionKey) {
-      previousSelectionRef.current = selectionKey;
-      if (selectionKey !== null) revealSelectedRowDom();
-    }
+    const reveal = interiorLayersRevealOf(
+      previousSelectionRef.current,
+      selectionKey,
+      previousNarrowRef.current,
+      narrowNow,
+    );
+    previousSelectionRef.current = selectionKey;
+    previousNarrowRef.current = narrowNow;
+    if (reveal === "flip") revealSelectedRowDom(true);
+    else if (reveal === "selection") revealSelectedRowDom();
     const previous = previousRowsRef.current;
     previousRowsRef.current = view.rows;
     if (focusedId === null) return;
@@ -476,7 +506,7 @@ export function InteriorLayers({
     setFocusedId(target);
     if (!focusInsideRef.current) return;
     focusRowDom(target, true);
-  }, [view.rows, focusedId, selectionKey]);
+  }, [view.rows, focusedId, selectionKey, narrowNow]);
   const reset = (): void => {
     setDragging(null);
     setDrop(null);
@@ -519,6 +549,7 @@ export function InteriorLayers({
     dragging,
     drop,
     focusedId,
+    narrow,
     treeRef,
     onToggle: (id) => {
       if (expanded.includes(id)) {

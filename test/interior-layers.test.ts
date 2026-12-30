@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  INTERIOR_LAYERS_NARROW_WIDTH,
   InteriorLayers,
   interiorLayersMarkup,
+  interiorLayersNarrowOf,
+  interiorLayersRevealOf,
   interiorTreeIndentOf,
   interiorTreeKeyActionOf,
 } from "../apps/dashboard/src/canvas/interior-layers.ts";
@@ -186,6 +189,35 @@ test("the layers section owns a class the selection overlay does not position", 
   const rules = css.match(/^\.canvas-interior \{/gm) ?? [];
   assert.equal(rules.length, 1, "only the selection overlay defines .canvas-interior");
   assert.match(css, /^\.canvas-element-layers \{\s*display: grid;/m);
+});
+
+test("narrow layer layout follows the stage width limit of 681", () => {
+  assert.equal(INTERIOR_LAYERS_NARROW_WIDTH, 681);
+  assert.equal(interiorLayersNarrowOf(0), false);
+  assert.equal(interiorLayersNarrowOf(1), true);
+  assert.equal(interiorLayersNarrowOf(680), true);
+  assert.equal(interiorLayersNarrowOf(681), true);
+  assert.equal(interiorLayersNarrowOf(682), false);
+});
+
+test("the selected row is revealed on a layout flip and on mount with a selection", () => {
+  assert.equal(interiorLayersRevealOf(undefined, "node:0/0", undefined, false), "selection");
+  assert.equal(interiorLayersRevealOf(undefined, "node:0/0", undefined, true), "selection");
+  assert.equal(interiorLayersRevealOf(undefined, null, undefined, false), null);
+  assert.equal(interiorLayersRevealOf(undefined, null, undefined, true), null);
+  assert.equal(interiorLayersRevealOf("node:0/0", "node:0/0", true, false), "flip");
+  assert.equal(interiorLayersRevealOf("node:0/0", "node:0/0", false, true), "flip");
+  assert.equal(interiorLayersRevealOf(null, "node:0/0", true, true), "selection");
+  assert.equal(interiorLayersRevealOf(null, null, true, false), null);
+});
+
+test("the layer section marks data-narrow only when narrow", () => {
+  const narrow = collect(markup(viewOf(), {}, { narrow: true }).element, (entry) => entry.type === "section")[0];
+  assert.equal(narrow?.props["data-narrow"], "true");
+  const wide = collect(markup(viewOf(), {}, { narrow: false }).element, (entry) => entry.type === "section")[0];
+  assert.equal("data-narrow" in (wide?.props ?? {}), false);
+  const omitted = collect(markup(viewOf()).element, (entry) => entry.type === "section")[0];
+  assert.equal("data-narrow" in (omitted?.props ?? {}), false);
 });
 
 test("rows carry the new data fields and the accessible name of the complete label", () => {
@@ -1048,40 +1080,39 @@ test("the css keeps type muted, name cut, focus inside, hidden subtle and select
   assert.equal(css.includes(".canvas-interior-select"), false);
 });
 
-test("the css uses the 681px container layout, coarse wrapping, reduced motion and no touch tooltip", () => {
+test("the css uses the data-narrow layout, coarse wrapping, reduced motion and no touch tooltip", () => {
   const css = dashboardCss();
-  const blocks = (condition: string): string[] => {
-    const found: string[] = [];
-    let cursor = 0;
-    for (;;) {
-      const start = css.indexOf(`@container ${condition}`, cursor);
-      if (start < 0) break;
-      const open = css.indexOf("{", start);
-      let depth = 0;
-      let end = open;
-      for (; end < css.length; end += 1) {
-        if (css[end] === "{") depth += 1;
-        else if (css[end] === "}") {
-          depth -= 1;
-          if (depth === 0) {
-            end += 1;
-            break;
-          }
+  const containers: string[] = [];
+  let cursor = 0;
+  for (;;) {
+    const start = css.indexOf("@container", cursor);
+    if (start < 0) break;
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    let end = open;
+    for (; end < css.length; end += 1) {
+      if (css[end] === "{") depth += 1;
+      else if (css[end] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          end += 1;
+          break;
         }
       }
-      found.push(css.slice(start, end));
-      cursor = end;
     }
-    return found;
-  };
-  const inclusive = blocks("(width <= 681px)");
-  assert.equal(inclusive.length, 1);
-  assert.match(inclusive[0] ?? "", /\.canvas-interior-row \{/);
-  const exclusive = blocks("(width < 681px)");
-  assert.equal(exclusive.length, 1);
-  assert.equal(exclusive[0]?.includes(".canvas-interior-"), false);
-  assert.match(inclusive[0] ?? "", /\.canvas-interior-row \{[^}]*min-height: 44px;/);
-  assert.match(inclusive[0] ?? "", /\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;/);
+    containers.push(css.slice(start, end));
+    cursor = end;
+  }
+  assert.ok(containers.some((block) => block.includes("[data-artifact-floating-panel]")));
+  for (const block of containers) assert.equal(block.includes(".canvas-interior-"), false);
+  assert.match(
+    css,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-row \{[^}]*min-height: 44px;/,
+  );
+  assert.match(
+    css,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;/,
+  );
   assert.match(
     css,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*canvas-interior-item-selected[\s\S]*canvas-interior-name[\s\S]*\}/,
@@ -1106,22 +1137,22 @@ test("the css keeps the chevron 14px, rows 26px inside the border, a 5px icon ga
   assert.match(css, /\.canvas-interior-chev \{[^}]*width: 14px;[^}]*height: 14px;/s);
   assert.match(
     css,
-    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;[^}]*padding-left: calc\(var\(--canvas-interior-indent, 4px\) - 4px\);/,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-row \{[^}]*min-height: 44px;[^}]*padding-left: calc\(var\(--canvas-interior-indent, 4px\) - 4px\);/,
   );
   assert.match(
     css,
-    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;[^}]*margin-right: -14px;/,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;[^}]*margin-right: -14px;/,
   );
 });
 
 test("selected labels flow inline in narrow and coarse layouts and break words only when needed", () => {
   const css = dashboardCss();
   const inline = [
-    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-label \{[^}]*display: block;/,
-    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-type,[\s\S]*?\.canvas-interior-named,[\s\S]*?\.canvas-interior-name,[\s\S]*?\.canvas-interior-quote,[\s\S]*?\.canvas-interior-number \{[^}]*display: inline;/,
-    /@container \(width <= 681px\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
+    /:where\(\.canvas-element-layers\[data-narrow="true"\]\) \.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
     /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?\.canvas-interior-item-selected \.canvas-interior-name \{[^}]*overflow: visible;[^}]*text-overflow: clip;[^}]*white-space: normal;[^}]*overflow-wrap: break-word;/,
   ];
   for (const pattern of inline) assert.match(css, pattern);
@@ -1152,6 +1183,20 @@ test("the tree is keyed by the artboard content so a local snapshot survives and
     html: "<html><body><h1>New</h1></body></html>",
   } as unknown as Parameters<typeof artboardPreviewKeyOf>[1];
   assert.notEqual(artboardPreviewKeyOf("artifact-1", adopted, "", null), first);
+});
+
+test("the workspace passes the measured stage width to the layer panel as one narrow flag", () => {
+  const workspace = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-workspace.tsx", import.meta.url), "utf8");
+  const layersPanel = readFileSync(
+    new URL("../apps/dashboard/src/canvas/chrome/LayersPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(workspace, /viewport: viewportBox,/);
+  assert.match(workspace, /<LayersPanel[\s\S]*?narrow=\{interiorLayersNarrowOf\(viewportBox\.w\)\}/);
+  assert.match(layersPanel, /readonly narrow\?: boolean;/);
+  assert.match(layersPanel, /<InteriorLayers[\s\S]*?narrow=\{narrow\}/);
+  assert.match(layersPanel, /<InteriorLayers\s+key=\{interiorKey\}/);
+  assert.doesNotMatch(layersPanel, /key=\{[^}]*narrow/);
 });
 
 test("the panel receives the artboard name and selection, and the workspace keeps the snapshot when the artboard row is selected", () => {

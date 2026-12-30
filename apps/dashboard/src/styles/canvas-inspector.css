@@ -602,34 +602,32 @@
   font-size: 11px;
   font-weight: 500;
 }
-@container (width <= 681px) {
-  .canvas-interior-row {
-    min-height: 44px;
-    padding-left: calc(var(--canvas-interior-indent, 4px) - 4px);
-  }
-  .canvas-interior-toggle {
-    width: 44px;
-    height: 44px;
-    margin-right: -14px;
-  }
-  .canvas-interior-item-selected .canvas-interior-label {
-    display: block;
-  }
-  .canvas-interior-item-selected .canvas-interior-type,
-  .canvas-interior-item-selected .canvas-interior-named,
-  .canvas-interior-item-selected .canvas-interior-name,
-  .canvas-interior-item-selected .canvas-interior-quote,
-  .canvas-interior-item-selected .canvas-interior-number {
-    display: inline;
-    white-space: normal;
-  }
-  .canvas-interior-item-selected .canvas-interior-name {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-    word-break: normal;
-    overflow-wrap: break-word;
-  }
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-row {
+  min-height: 44px;
+  padding-left: calc(var(--canvas-interior-indent, 4px) - 4px);
+}
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-toggle {
+  width: 44px;
+  height: 44px;
+  margin-right: -14px;
+}
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-label {
+  display: block;
+}
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-type,
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-named,
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-name,
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-quote,
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-number {
+  display: inline;
+  white-space: normal;
+}
+:where(.canvas-element-layers[data-narrow="true"]) .canvas-interior-item-selected .canvas-interior-name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 @media (hover: none), (pointer: coarse) {
   .canvas-interior-tooltip {
