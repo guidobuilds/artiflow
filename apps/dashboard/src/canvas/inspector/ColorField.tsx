@@ -33,6 +33,7 @@ export type ColorFieldProps = {
   readonly value: string;
   readonly disabled?: boolean;
   readonly invalid?: boolean;
+  readonly property?: string;
   readonly onChange: (value: string) => void;
 };
 
@@ -61,7 +62,15 @@ const parseHex = (raw: string): string | null => {
   return interiorColorHexOf(trimmed);
 };
 
-export function ColorField({ name, label, value, disabled = false, invalid = false, onChange }: ColorFieldProps) {
+export function ColorField({
+  name,
+  label,
+  value,
+  disabled = false,
+  invalid = false,
+  property,
+  onChange,
+}: ColorFieldProps) {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<"hex" | "alpha" | null>(null);
   const row = usePropertyRow();
@@ -121,6 +130,9 @@ export function ColorField({ name, label, value, disabled = false, invalid = fal
             <button
               type="button"
               aria-label={label}
+              aria-invalid={invalid || undefined}
+              aria-describedby={row.describedBy}
+              data-inspector-property={property}
               disabled={disabled}
               className="size-9 shrink-0 cursor-pointer rounded-[6px] border border-line-strong shadow-[inset_0_0_0_1px_rgba(0,0,0,0.25)] disabled:cursor-default disabled:opacity-50"
               style={{ background: interiorColorText(color) }}
@@ -148,6 +160,7 @@ export function ColorField({ name, label, value, disabled = false, invalid = fal
           type="text"
           aria-label={`${label} hex`}
           data-inspector-field=""
+          data-inspector-property={property}
           aria-invalid={invalid || hexField.invalid || undefined}
           aria-describedby={hexDescribedBy}
           value={hexField.text}
@@ -183,6 +196,7 @@ export function ColorField({ name, label, value, disabled = false, invalid = fal
           inputMode="decimal"
           aria-label={`${label} alpha`}
           data-inspector-field=""
+          data-inspector-property={property}
           aria-invalid={invalid || alphaField.invalid || undefined}
           aria-describedby={alphaDescribedBy}
           value={alphaField.text}

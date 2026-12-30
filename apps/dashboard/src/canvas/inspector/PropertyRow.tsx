@@ -37,6 +37,7 @@ export function PropertyRow({
   wide = false,
   aside,
   className,
+  describedBy,
   children,
 }: {
   readonly label: string;
@@ -49,15 +50,21 @@ export function PropertyRow({
   readonly wide?: boolean;
   readonly aside?: ReactNode;
   readonly className?: string;
+  readonly describedBy?: string;
   readonly children: ReactNode;
 }) {
+  const parent = useContext(PropertyRowContext);
   const descriptionId = useId();
   const description = [origin ? "From artboard" : null, mixed ? "Mixed" : null].filter(
     (entry): entry is string => entry !== null,
   );
-  const describedBy = description.length > 0 ? descriptionId : undefined;
+  const descriptionLink = description.length > 0 ? descriptionId : undefined;
+  const mergedDescribedBy =
+    [parent.describedBy, describedBy, descriptionLink]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(" ") || undefined;
   return (
-    <PropertyRowContext.Provider value={{ describedBy, mixed }}>
+    <PropertyRowContext.Provider value={{ describedBy: mergedDescribedBy, mixed }}>
       <div
         className={cn("flex min-w-0 flex-col gap-1.5", wide ? "col-span-full" : "inspector-row-pair", className)}
         data-inspector-row=""
@@ -81,7 +88,7 @@ export function PropertyRow({
           </span>
         </div>
         <div className="min-w-0">{children}</div>
-        {describedBy === undefined ? null : (
+        {descriptionLink === undefined ? null : (
           <span id={descriptionId} className="sr-only">
             {description.join(". ")}
           </span>

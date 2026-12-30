@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
   INTERIOR_TEXT_LIMIT,
@@ -34,7 +34,8 @@ import type { Scene } from "@artiflow/domain/scene";
 
 import { Button } from "@/components/ui/button.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
-import { MultiSelect, Select } from "@/components/ui/select.tsx";
+import { MultiSelect, Select, type MultiSelectProps, type SelectProps } from "@/components/ui/select.tsx";
+import { cn } from "@/lib/utils.ts";
 
 import {
   ARTBOARD_EXPORT_PENDING,
@@ -50,7 +51,7 @@ import type { InspectorLayoutCode, InspectorSectionId, InspectorState, LocatedHt
 import { InspectorSection } from "./InspectorSection.tsx";
 import { ColorField } from "./ColorField.tsx";
 import { ContentField, NumberField } from "./NumberField.tsx";
-import { PropertyGrid, PropertyRow, ReadOnlyValue } from "./PropertyRow.tsx";
+import { PropertyGrid, PropertyRow, ReadOnlyValue, usePropertyRow } from "./PropertyRow.tsx";
 import {
   HTML_DEFAULT_BORDER,
   HTML_DEFAULT_FILL,
@@ -159,6 +160,10 @@ type EditContext = {
   readonly setAttempted: (property: string, value: unknown | undefined) => void;
   readonly refusal: InteriorSession["interiorWriteRefusal"] | null;
   readonly refusalFor: (property: string) => boolean;
+  readonly inlineRefusalFor: (property: string) => boolean;
+  readonly refusalIdOf: (property: string) => string;
+  readonly retryRefusal: (property: string) => void;
+  readonly useSavedRefusal: (property: string) => void;
   readonly commit: (
     property: string,
     label: string,
@@ -169,6 +174,98 @@ type EditContext = {
 };
 
 const originLabel = (origin: InteriorValueOrigin): boolean => origin !== "override";
+
+export function RefusalNotice({
+  messageId,
+  message,
+  onTryAgain,
+  onUseSaved,
+  className,
+}: {
+  readonly messageId: string;
+  readonly message: string;
+  readonly onTryAgain: () => void;
+  readonly onUseSaved: () => void;
+  readonly className?: string;
+}) {
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-2 rounded-[8px] bg-surface px-3 py-2.5", className)}>
+      <p id={messageId} role="status" className="m-0 text-[13px] leading-[1.45] break-words text-fg">
+        {message}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          onClick={onTryAgain}
+        >
+          Try again
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+          onClick={onUseSaved}
+        >
+          Use saved value
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const inlineRefusalNotice = (ctx: EditContext, property: string, className?: string): ReactNode => {
+  if (!ctx.inlineRefusalFor(property)) return null;
+  const refusal = ctx.refusal;
+  if (refusal === null) return null;
+  return (
+    <RefusalNotice
+      messageId={ctx.refusalIdOf(property)}
+      message={`${refusal.label} was not saved. The saved value is ${refusal.savedText}.`}
+      onTryAgain={() => ctx.retryRefusal(property)}
+      onUseSaved={() => ctx.useSavedRefusal(property)}
+      className={className}
+    />
+  );
+};
+
+const inlineDescribedBy = (ctx: EditContext, property: string): string | undefined =>
+  ctx.inlineRefusalFor(property) ? ctx.refusalIdOf(property) : undefined;
+
+function PropertyField({ property, children }: { readonly property: string; readonly children: ReactNode }) {
+  return (
+    <div className="contents" data-inspector-property={property}>
+      {children}
+    </div>
+  );
+}
+
+function RowSelect<V extends string>(props: SelectProps<V>) {
+  const row = usePropertyRow();
+  return (
+    <Select
+      {...props}
+      describedBy={
+        [row.describedBy, props.describedBy].filter((entry): entry is string => entry !== undefined).join(" ") ||
+        undefined
+      }
+    />
+  );
+}
+
+function RowMultiSelect<V extends string>(props: MultiSelectProps<V>) {
+  const row = usePropertyRow();
+  return (
+    <MultiSelect
+      {...props}
+      describedBy={
+        [row.describedBy, props.describedBy].filter((entry): entry is string => entry !== undefined).join(" ") ||
+        undefined
+      }
+    />
+  );
+}
 
 function AddButton({
   label,
@@ -273,18 +370,22 @@ function NumericRow({
     }
     const number = typeof attempted === "number" ? attempted : undefined;
     return (
-      <PropertyRow label={label}>
-        <NumberField
-          fieldKey={`html:${ctx.node.id}:${property}`}
-          label={label}
-          value={number ?? 0}
-          min={min}
-          max={max}
-          disabled={ctx.disabled}
-          invalid={ctx.refusalFor(property)}
-          onCommit={(next) => ctx.commit(property, label, shown, next, change(next))}
-        />
-      </PropertyRow>
+      <>
+        <PropertyRow label={label} describedBy={inlineDescribedBy(ctx, property)}>
+          <NumberField
+            fieldKey={`html:${ctx.node.id}:${property}`}
+            label={label}
+            property={property}
+            value={number ?? 0}
+            min={min}
+            max={max}
+            disabled={ctx.disabled}
+            invalid={ctx.refusalFor(property)}
+            onCommit={(next) => ctx.commit(property, label, shown, next, change(next))}
+          />
+        </PropertyRow>
+        {inlineRefusalNotice(ctx, property, "col-span-full")}
+      </>
     );
   }
   if (value.state === "unsupported") return <UnsupportedRow label={label} value={value.label} />;
@@ -298,7 +399,14 @@ function NumericRow({
     }
     const fallback = noneDefault ?? 0;
     return (
-      <NoneRow ctx={ctx} label={label} onAdd={() => ctx.commit(property, label, "None", undefined, change(fallback))} />
+      <>
+        <NoneRow
+          ctx={ctx}
+          label={label}
+          onAdd={() => ctx.commit(property, label, "None", undefined, change(fallback))}
+        />
+        {inlineRefusalNotice(ctx, property, "col-span-full")}
+      </>
     );
   }
   if (ctx.readOnly) {
@@ -312,28 +420,33 @@ function NumericRow({
   const shownValue = attemptedNumber ?? value.value;
   const savedText = format(value.value);
   return (
-    <PropertyRow
-      label={label}
-      origin={originLabel(value.origin)}
-      onReset={
-        value.origin === "override"
-          ? () => ctx.commit(property, label, savedText, undefined, htmlResetOps(ctx.node, resetProperty))
-          : undefined
-      }
-      resetLabel={presence === "remove" ? "Remove" : "Reset"}
-      resetDisabled={ctx.disabled}
-    >
-      <NumberField
-        fieldKey={`html:${ctx.node.id}:${property}`}
+    <>
+      <PropertyRow
         label={label}
-        value={shownValue}
-        min={min}
-        max={max}
-        disabled={ctx.disabled}
-        invalid={ctx.refusalFor(property)}
-        onCommit={(next) => ctx.commit(property, label, savedText, next, change(next))}
-      />
-    </PropertyRow>
+        origin={originLabel(value.origin)}
+        describedBy={inlineDescribedBy(ctx, property)}
+        onReset={
+          value.origin === "override"
+            ? () => ctx.commit(property, label, savedText, undefined, htmlResetOps(ctx.node, resetProperty))
+            : undefined
+        }
+        resetLabel={presence === "remove" ? "Remove" : "Reset"}
+        resetDisabled={ctx.disabled}
+      >
+        <NumberField
+          fieldKey={`html:${ctx.node.id}:${property}`}
+          label={label}
+          property={property}
+          value={shownValue}
+          min={min}
+          max={max}
+          disabled={ctx.disabled}
+          invalid={ctx.refusalFor(property)}
+          onCommit={(next) => ctx.commit(property, label, savedText, next, change(next))}
+        />
+      </PropertyRow>
+      {inlineRefusalNotice(ctx, property, "col-span-full")}
+    </>
   );
 }
 
@@ -361,13 +474,22 @@ function ColorRow({
   if (value.state === "none") {
     if (ctx.readOnly) return <NoneRow ctx={ctx} label={label} onAdd={() => undefined} disabled={ctx.disabled} />;
     return (
-      <NoneRow
-        ctx={ctx}
-        label={label}
-        onAdd={() =>
-          ctx.commit(property, label, "None", interiorColorText(defaultColor), change(interiorColorText(defaultColor)))
-        }
-      />
+      <>
+        <NoneRow
+          ctx={ctx}
+          label={label}
+          onAdd={() =>
+            ctx.commit(
+              property,
+              label,
+              "None",
+              interiorColorText(defaultColor),
+              change(interiorColorText(defaultColor)),
+            )
+          }
+        />
+        {inlineRefusalNotice(ctx, property, "col-span-full")}
+      </>
     );
   }
   const realText = interiorColorText(value.value);
@@ -380,30 +502,35 @@ function ColorRow({
   }
   const shown = typeof attempted === "string" ? attempted : realText;
   return (
-    <PropertyRow
-      label={label}
-      origin={originLabel(value.origin)}
-      onReset={
-        value.origin === "override"
-          ? () => ctx.commit(property, label, realText, undefined, htmlResetOps(ctx.node, resetProperty))
-          : undefined
-      }
-      resetLabel={presence === "remove" ? "Remove" : "Reset"}
-      resetDisabled={ctx.disabled}
-    >
-      <ColorField
-        name={`${ctx.node.id}:${property}`}
+    <>
+      <PropertyRow
         label={label}
-        value={shown}
-        disabled={ctx.disabled}
-        invalid={ctx.refusalFor(property)}
-        onChange={(next) => {
-          const parsed = interiorColorOf(next);
-          if (parsed === null) return;
-          ctx.commit(property, label, realText, next, change(next));
-        }}
-      />
-    </PropertyRow>
+        origin={originLabel(value.origin)}
+        describedBy={inlineDescribedBy(ctx, property)}
+        onReset={
+          value.origin === "override"
+            ? () => ctx.commit(property, label, realText, undefined, htmlResetOps(ctx.node, resetProperty))
+            : undefined
+        }
+        resetLabel={presence === "remove" ? "Remove" : "Reset"}
+        resetDisabled={ctx.disabled}
+      >
+        <ColorField
+          name={`${ctx.node.id}:${property}`}
+          label={label}
+          property={property}
+          value={shown}
+          disabled={ctx.disabled}
+          invalid={ctx.refusalFor(property)}
+          onChange={(next) => {
+            const parsed = interiorColorOf(next);
+            if (parsed === null) return;
+            ctx.commit(property, label, realText, next, change(next));
+          }}
+        />
+      </PropertyRow>
+      {inlineRefusalNotice(ctx, property, "col-span-full")}
+    </>
   );
 }
 
@@ -443,31 +570,37 @@ function SelectRow({
     ...allOptions.map((option) => ({ value: option, label: displayLabel?.(option) ?? option })),
   ];
   return (
-    <PropertyRow
-      label={label}
-      origin={value.state === "value" && originLabel(value.origin)}
-      onReset={
-        value.state === "value" && value.origin === "override"
-          ? () => ctx.commit(property, label, real, undefined, htmlResetOps(ctx.node, resetProperty))
-          : undefined
-      }
-      resetDisabled={ctx.disabled}
-    >
-      <Select
+    <>
+      <PropertyRow
         label={label}
-        value={shown}
-        options={selectOptions}
-        disabled={ctx.disabled}
-        invalid={ctx.refusalFor(property)}
-        onChange={(next) => {
-          if (next === "") {
-            ctx.commit(property, label, real, undefined, htmlResetOps(ctx.node, resetProperty));
-            return;
-          }
-          ctx.commit(property, label, real, next, change(next));
-        }}
-      />
-    </PropertyRow>
+        origin={value.state === "value" && originLabel(value.origin)}
+        describedBy={inlineDescribedBy(ctx, property)}
+        onReset={
+          value.state === "value" && value.origin === "override"
+            ? () => ctx.commit(property, label, real, undefined, htmlResetOps(ctx.node, resetProperty))
+            : undefined
+        }
+        resetDisabled={ctx.disabled}
+      >
+        <PropertyField property={property}>
+          <RowSelect
+            label={label}
+            value={shown}
+            options={selectOptions}
+            disabled={ctx.disabled}
+            invalid={ctx.refusalFor(property)}
+            onChange={(next) => {
+              if (next === "") {
+                ctx.commit(property, label, real, undefined, htmlResetOps(ctx.node, resetProperty));
+                return;
+              }
+              ctx.commit(property, label, real, next, change(next));
+            }}
+          />
+        </PropertyField>
+      </PropertyRow>
+      {inlineRefusalNotice(ctx, property, "col-span-full")}
+    </>
   );
 }
 
@@ -513,46 +646,56 @@ function SizeSection({ ctx, layout }: { readonly ctx: EditContext; readonly layo
   return (
     <InspectorSection id="size" title={SECTION_TITLES.size} readOnly={false}>
       <PropertyGrid>
-        <PropertyRow
-          label="W"
-          origin={originLabel(widthOrigin)}
-          onReset={
-            widthOrigin === "override"
-              ? () => ctx.commit("width", "W", htmlPxTextOf(width), undefined, htmlResetOps(ctx.node, "width"))
-              : undefined
-          }
-          resetDisabled={ctx.disabled}
-        >
-          <NumberField
-            fieldKey={`html:${ctx.node.id}:width`}
+        <>
+          <PropertyRow
             label="W"
-            value={typeof ctx.attempted.width === "number" ? ctx.attempted.width : width}
-            min={0}
-            disabled={ctx.disabled}
-            invalid={ctx.refusalFor("width")}
-            onCommit={(next) => ctx.commit("width", "W", htmlPxTextOf(width), next, htmlSizeOps("width", next))}
-          />
-        </PropertyRow>
-        <PropertyRow
-          label="H"
-          origin={originLabel(heightOrigin)}
-          onReset={
-            heightOrigin === "override"
-              ? () => ctx.commit("height", "H", htmlPxTextOf(height), undefined, htmlResetOps(ctx.node, "height"))
-              : undefined
-          }
-          resetDisabled={ctx.disabled}
-        >
-          <NumberField
-            fieldKey={`html:${ctx.node.id}:height`}
+            origin={originLabel(widthOrigin)}
+            describedBy={inlineDescribedBy(ctx, "width")}
+            onReset={
+              widthOrigin === "override"
+                ? () => ctx.commit("width", "W", htmlPxTextOf(width), undefined, htmlResetOps(ctx.node, "width"))
+                : undefined
+            }
+            resetDisabled={ctx.disabled}
+          >
+            <NumberField
+              fieldKey={`html:${ctx.node.id}:width`}
+              label="W"
+              property="width"
+              value={typeof ctx.attempted.width === "number" ? ctx.attempted.width : width}
+              min={0}
+              disabled={ctx.disabled}
+              invalid={ctx.refusalFor("width")}
+              onCommit={(next) => ctx.commit("width", "W", htmlPxTextOf(width), next, htmlSizeOps("width", next))}
+            />
+          </PropertyRow>
+          {inlineRefusalNotice(ctx, "width", "col-span-full")}
+        </>
+        <>
+          <PropertyRow
             label="H"
-            value={typeof ctx.attempted.height === "number" ? ctx.attempted.height : height}
-            min={0}
-            disabled={ctx.disabled}
-            invalid={ctx.refusalFor("height")}
-            onCommit={(next) => ctx.commit("height", "H", htmlPxTextOf(height), next, htmlSizeOps("height", next))}
-          />
-        </PropertyRow>
+            origin={originLabel(heightOrigin)}
+            describedBy={inlineDescribedBy(ctx, "height")}
+            onReset={
+              heightOrigin === "override"
+                ? () => ctx.commit("height", "H", htmlPxTextOf(height), undefined, htmlResetOps(ctx.node, "height"))
+                : undefined
+            }
+            resetDisabled={ctx.disabled}
+          >
+            <NumberField
+              fieldKey={`html:${ctx.node.id}:height`}
+              label="H"
+              property="height"
+              value={typeof ctx.attempted.height === "number" ? ctx.attempted.height : height}
+              min={0}
+              disabled={ctx.disabled}
+              invalid={ctx.refusalFor("height")}
+              onCommit={(next) => ctx.commit("height", "H", htmlPxTextOf(height), next, htmlSizeOps("height", next))}
+            />
+          </PropertyRow>
+          {inlineRefusalNotice(ctx, "height", "col-span-full")}
+        </>
       </PropertyGrid>
     </InspectorSection>
   );
@@ -746,16 +889,44 @@ const asShadowAttempt = (value: unknown): InteriorShadowValue | null => {
   return record as InteriorShadowValue;
 };
 
+type BorderSubfield = "color" | "width" | "style" | "sides";
+type ShadowSubfield = "color" | "x" | "y" | "blur";
+
+const borderSubfieldOf = (attempted: InteriorBorderValue | null, real: InteriorBorderValue): BorderSubfield | null => {
+  if (attempted === null) return null;
+  if (interiorColorText(attempted.color) !== interiorColorText(real.color)) return "color";
+  if (attempted.width !== real.width) return "width";
+  if (attempted.style !== real.style) return "style";
+  if (attempted.sides.length !== real.sides.length || attempted.sides.some((side, index) => side !== real.sides[index]))
+    return "sides";
+  return null;
+};
+
+const shadowSubfieldOf = (attempted: InteriorShadowValue | null, real: InteriorShadowValue): ShadowSubfield | null => {
+  if (attempted === null) return null;
+  if (interiorColorText(attempted.color) !== interiorColorText(real.color)) return "color";
+  if (attempted.x !== real.x) return "x";
+  if (attempted.y !== real.y) return "y";
+  if (attempted.blur !== real.blur) return "blur";
+  return null;
+};
+
 function ToggleButton({
   label,
   expanded,
   disabled,
+  invalid,
+  describedBy,
+  property,
   onToggle,
   children,
 }: {
   readonly label: string;
   readonly expanded: boolean;
   readonly disabled?: boolean;
+  readonly invalid?: boolean;
+  readonly describedBy?: string;
+  readonly property?: string;
   readonly onToggle: () => void;
   readonly children?: ReactNode;
 }) {
@@ -765,6 +936,9 @@ function ToggleButton({
       size="sm"
       aria-label={label}
       aria-expanded={expanded}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      data-inspector-property={property}
       disabled={disabled}
       onClick={onToggle}
     >
@@ -776,7 +950,9 @@ function ToggleButton({
 function BorderRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorBorderOf(ctx.source);
   const [open, setOpen] = useState(false);
-  const attempted = asBorderAttempt(ctx.attempted.border);
+  const active = ctx.inlineRefusalFor("border");
+  const noticeId = active ? ctx.refusalIdOf("border") : undefined;
+  const attempted = asBorderAttempt(ctx.attempted.border ?? (active ? ctx.refusal?.attempted : undefined));
   if (value.state === "unsupported") return <UnsupportedRow label="Border" value={value.label} wide />;
   if (value.state === "none") {
     if (ctx.readOnly) {
@@ -787,12 +963,15 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
       );
     }
     return (
-      <NoneRow
-        ctx={ctx}
-        label="Border"
-        wide
-        onAdd={() => ctx.commit("border", "Border", "None", undefined, htmlBorderOps(ctx.node, HTML_DEFAULT_BORDER))}
-      />
+      <>
+        <NoneRow
+          ctx={ctx}
+          label="Border"
+          wide
+          onAdd={() => ctx.commit("border", "Border", "None", undefined, htmlBorderOps(ctx.node, HTML_DEFAULT_BORDER))}
+        />
+        {inlineRefusalNotice(ctx, "border", "col-span-full")}
+      </>
     );
   }
   const real = value.value;
@@ -805,6 +984,9 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
   }
   const current = attempted ?? real;
   const savedText = htmlBorderTextOf(real);
+  const subfield = open ? borderSubfieldOf(attempted, real) : null;
+  const noticeAfter = (key: BorderSubfield): ReactNode =>
+    active && subfield === key ? inlineRefusalNotice(ctx, "border", "col-span-full") : null;
   const update = (next: InteriorBorderValue) =>
     ctx.commit("border", "Border", savedText, next, htmlBorderOps(ctx.node, next));
   return (
@@ -812,6 +994,7 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
       label="Border"
       wide
       origin={originLabel(value.origin)}
+      describedBy={noticeId}
       onReset={
         value.origin === "override"
           ? () => ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"))
@@ -820,7 +1003,14 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
       resetLabel="Remove"
       resetDisabled={ctx.disabled}
       aside={
-        <ToggleButton label="Border details" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
+        <ToggleButton
+          label="Border details"
+          expanded={open}
+          invalid={active}
+          describedBy={noticeId}
+          property="border"
+          onToggle={() => setOpen((currentOpen) => !currentOpen)}
+        >
           {open ? "Hide" : "Expand"}
         </ToggleButton>
       }
@@ -832,7 +1022,8 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
             <PropertyRow label="Color">
               <ColorField
                 name={`${ctx.node.id}:border:color`}
-                label="Color"
+                label="Border color"
+                property="border"
                 value={interiorColorText(current.color)}
                 disabled={ctx.disabled}
                 invalid={ctx.refusalFor("border")}
@@ -843,10 +1034,12 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
                 }}
               />
             </PropertyRow>
+            {noticeAfter("color")}
             <PropertyRow label="Width">
               <NumberField
                 fieldKey={`html:${ctx.node.id}:border:width`}
                 label="Width"
+                property="border"
                 value={current.width}
                 min={0}
                 disabled={ctx.disabled}
@@ -854,40 +1047,48 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
                 onCommit={(next) => update({ ...current, width: next })}
               />
             </PropertyRow>
+            {noticeAfter("width")}
             <PropertyRow label="Style">
-              <Select
-                label="Style"
-                value={current.style}
-                options={[
-                  { value: "", label: "From artboard", separated: true, muted: true },
-                  ...BORDER_STYLE_OPTIONS.map((style) => ({ value: style, label: style })),
-                ]}
-                disabled={ctx.disabled}
-                invalid={ctx.refusalFor("border")}
-                onChange={(next) => {
-                  if (next === "") {
-                    ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"));
-                    return;
-                  }
-                  update({ ...current, style: next });
-                }}
-              />
+              <PropertyField property="border">
+                <RowSelect
+                  label="Style"
+                  value={current.style}
+                  options={[
+                    { value: "", label: "From artboard", separated: true, muted: true },
+                    ...BORDER_STYLE_OPTIONS.map((style) => ({ value: style, label: style })),
+                  ]}
+                  disabled={ctx.disabled}
+                  invalid={ctx.refusalFor("border")}
+                  onChange={(next) => {
+                    if (next === "") {
+                      ctx.commit("border", "Border", savedText, undefined, htmlResetOps(ctx.node, "border"));
+                      return;
+                    }
+                    update({ ...current, style: next });
+                  }}
+                />
+              </PropertyField>
             </PropertyRow>
+            {noticeAfter("style")}
             <PropertyRow label="Sides">
-              <MultiSelect
-                label="Sides"
-                values={[...current.sides]}
-                options={BORDER_SIDES.map((side) => ({ value: side, label: BORDER_SIDE_LABELS[side] }))}
-                allLabel="All sides"
-                emptyLabel="No sides"
-                minSelected={1}
-                disabled={ctx.disabled}
-                invalid={ctx.refusalFor("border")}
-                onChange={(next) => update({ ...current, sides: BORDER_SIDES.filter((side) => next.includes(side)) })}
-              />
+              <PropertyField property="border">
+                <RowMultiSelect
+                  label="Sides"
+                  values={[...current.sides]}
+                  options={BORDER_SIDES.map((side) => ({ value: side, label: BORDER_SIDE_LABELS[side] }))}
+                  allLabel="All sides"
+                  emptyLabel="No sides"
+                  minSelected={1}
+                  disabled={ctx.disabled}
+                  invalid={ctx.refusalFor("border")}
+                  onChange={(next) => update({ ...current, sides: BORDER_SIDES.filter((side) => next.includes(side)) })}
+                />
+              </PropertyField>
             </PropertyRow>
+            {noticeAfter("sides")}
           </PropertyGrid>
         ) : null}
+        {active && (!open || subfield === null) ? inlineRefusalNotice(ctx, "border") : null}
       </div>
     </PropertyRow>
   );
@@ -896,7 +1097,9 @@ function BorderRow({ ctx }: { readonly ctx: EditContext }) {
 function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorRadiusOf(ctx.source);
   const [editEach, setEditEach] = useState(false);
-  const attempted = asRadiusAttempt(ctx.attempted.radius);
+  const active = ctx.inlineRefusalFor("radius");
+  const noticeId = active ? ctx.refusalIdOf("radius") : undefined;
+  const attempted = asRadiusAttempt(ctx.attempted.radius ?? (active ? ctx.refusal?.attempted : undefined));
   if (value.state === "unsupported") return <UnsupportedRow label="Radius" value={value.label} wide />;
   const real = value.state === "value" ? value.value : HTML_DEFAULT_RADIUS;
   if (ctx.readOnly) {
@@ -918,12 +1121,15 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
     { key: "bottomRight", label: "Bottom right" },
     { key: "bottomLeft", label: "Bottom left" },
   ];
+  const matchedCorner =
+    attempted === null ? null : (corners.find((corner) => attempted[corner.key] !== real[corner.key])?.key ?? null);
   return (
     <PropertyRow
       label="Radius"
       wide
       mixed={!uniform && !editEach}
       origin={originLabel(value.origin)}
+      describedBy={noticeId}
       onReset={
         value.origin === "override"
           ? () => ctx.commit("radius", "Radius", savedText, undefined, htmlResetOps(ctx.node, "radius"))
@@ -934,6 +1140,7 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
         <ToggleButton
           label="Edit each corner"
           expanded={editEach}
+          property="radius"
           onToggle={() => setEditEach((currentEach) => !currentEach)}
         >
           Edit each
@@ -941,31 +1148,42 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
       }
     >
       {editEach ? (
-        <PropertyGrid>
-          {corners.map((corner) => (
-            <PropertyRow key={corner.key} label={corner.label}>
-              <NumberField
-                fieldKey={`html:${ctx.node.id}:radius:${corner.key}`}
-                label={corner.label}
-                value={current[corner.key]}
-                min={0}
-                disabled={ctx.disabled}
-                invalid={ctx.refusalFor("radius")}
-                onCommit={(next) => update({ ...current, [corner.key]: next })}
-              />
-            </PropertyRow>
-          ))}
-        </PropertyGrid>
+        <>
+          <PropertyGrid>
+            {corners.map((corner) => (
+              <Fragment key={corner.key}>
+                <PropertyRow label={corner.label}>
+                  <NumberField
+                    fieldKey={`html:${ctx.node.id}:radius:${corner.key}`}
+                    label={corner.label}
+                    property="radius"
+                    value={current[corner.key]}
+                    min={0}
+                    disabled={ctx.disabled}
+                    invalid={ctx.refusalFor("radius")}
+                    onCommit={(next) => update({ ...current, [corner.key]: next })}
+                  />
+                </PropertyRow>
+                {active && matchedCorner === corner.key ? inlineRefusalNotice(ctx, "radius", "col-span-full") : null}
+              </Fragment>
+            ))}
+          </PropertyGrid>
+          {active && matchedCorner === null ? inlineRefusalNotice(ctx, "radius") : null}
+        </>
       ) : (
-        <NumberField
-          fieldKey={`html:${ctx.node.id}:radius`}
-          label="Radius"
-          value={uniform ? current.topLeft : 0}
-          min={0}
-          disabled={ctx.disabled}
-          invalid={ctx.refusalFor("radius")}
-          onCommit={(next) => update({ topLeft: next, topRight: next, bottomRight: next, bottomLeft: next })}
-        />
+        <>
+          <NumberField
+            fieldKey={`html:${ctx.node.id}:radius`}
+            label="Radius"
+            property="radius"
+            value={uniform ? current.topLeft : 0}
+            min={0}
+            disabled={ctx.disabled}
+            invalid={ctx.refusalFor("radius")}
+            onCommit={(next) => update({ topLeft: next, topRight: next, bottomRight: next, bottomLeft: next })}
+          />
+          {active ? inlineRefusalNotice(ctx, "radius") : null}
+        </>
       )}
     </PropertyRow>
   );
@@ -974,7 +1192,9 @@ function RadiusRow({ ctx }: { readonly ctx: EditContext }) {
 function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
   const value = interiorShadowOf(ctx.source);
   const [open, setOpen] = useState(false);
-  const attempted = asShadowAttempt(ctx.attempted.shadow);
+  const active = ctx.inlineRefusalFor("shadow");
+  const noticeId = active ? ctx.refusalIdOf("shadow") : undefined;
+  const attempted = asShadowAttempt(ctx.attempted.shadow ?? (active ? ctx.refusal?.attempted : undefined));
   if (value.state === "unsupported") return <UnsupportedRow label="Shadow" value={value.label} wide />;
   if (value.state === "none") {
     if (ctx.readOnly) {
@@ -985,12 +1205,15 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
       );
     }
     return (
-      <NoneRow
-        ctx={ctx}
-        label="Shadow"
-        wide
-        onAdd={() => ctx.commit("shadow", "Shadow", "None", undefined, htmlShadowOps(HTML_DEFAULT_SHADOW))}
-      />
+      <>
+        <NoneRow
+          ctx={ctx}
+          label="Shadow"
+          wide
+          onAdd={() => ctx.commit("shadow", "Shadow", "None", undefined, htmlShadowOps(HTML_DEFAULT_SHADOW))}
+        />
+        {inlineRefusalNotice(ctx, "shadow", "col-span-full")}
+      </>
     );
   }
   const real = value.value;
@@ -1003,12 +1226,16 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
   }
   const current = attempted ?? real;
   const savedText = htmlShadowTextOf(real);
+  const subfield = open ? shadowSubfieldOf(attempted, real) : null;
+  const noticeAfter = (key: ShadowSubfield): ReactNode =>
+    active && subfield === key ? inlineRefusalNotice(ctx, "shadow", "col-span-full") : null;
   const update = (next: InteriorShadowValue) => ctx.commit("shadow", "Shadow", savedText, next, htmlShadowOps(next));
   return (
     <PropertyRow
       label="Shadow"
       wide
       origin={originLabel(value.origin)}
+      describedBy={noticeId}
       onReset={
         value.origin === "override"
           ? () => ctx.commit("shadow", "Shadow", savedText, undefined, htmlResetOps(ctx.node, "shadow"))
@@ -1017,7 +1244,14 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
       resetLabel="Remove"
       resetDisabled={ctx.disabled}
       aside={
-        <ToggleButton label="Shadow details" expanded={open} onToggle={() => setOpen((currentOpen) => !currentOpen)}>
+        <ToggleButton
+          label="Shadow details"
+          expanded={open}
+          invalid={active}
+          describedBy={noticeId}
+          property="shadow"
+          onToggle={() => setOpen((currentOpen) => !currentOpen)}
+        >
           {open ? "Hide" : "Expand"}
         </ToggleButton>
       }
@@ -1029,7 +1263,8 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
             <PropertyRow label="Color">
               <ColorField
                 name={`${ctx.node.id}:shadow:color`}
-                label="Color"
+                label="Shadow color"
+                property="shadow"
                 value={interiorColorText(current.color)}
                 disabled={ctx.disabled}
                 invalid={ctx.refusalFor("shadow")}
@@ -1040,10 +1275,12 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
                 }}
               />
             </PropertyRow>
+            {noticeAfter("color")}
             <PropertyRow label="X">
               <NumberField
                 fieldKey={`html:${ctx.node.id}:shadow:x`}
                 label="X"
+                property="shadow"
                 value={current.x}
                 min={-512}
                 max={512}
@@ -1052,10 +1289,12 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
                 onCommit={(next) => update({ ...current, x: next })}
               />
             </PropertyRow>
+            {noticeAfter("x")}
             <PropertyRow label="Y">
               <NumberField
                 fieldKey={`html:${ctx.node.id}:shadow:y`}
                 label="Y"
+                property="shadow"
                 value={current.y}
                 min={-512}
                 max={512}
@@ -1064,10 +1303,12 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
                 onCommit={(next) => update({ ...current, y: next })}
               />
             </PropertyRow>
+            {noticeAfter("y")}
             <PropertyRow label="Blur">
               <NumberField
                 fieldKey={`html:${ctx.node.id}:shadow:blur`}
                 label="Blur"
+                property="shadow"
                 value={current.blur}
                 min={0}
                 max={512}
@@ -1076,8 +1317,10 @@ function ShadowRow({ ctx }: { readonly ctx: EditContext }) {
                 onCommit={(next) => update({ ...current, blur: next })}
               />
             </PropertyRow>
+            {noticeAfter("blur")}
           </PropertyGrid>
         ) : null}
+        {active && (!open || subfield === null) ? inlineRefusalNotice(ctx, "shadow") : null}
       </div>
     </PropertyRow>
   );
@@ -1168,16 +1411,18 @@ function ContentSection({
   }
   return (
     <InspectorSection id="content" title={SECTION_TITLES.content}>
-      <PropertyRow label="Content">
+      <PropertyRow label="Content" describedBy={inlineDescribedBy(ctx, "text")}>
         <ContentField
           fieldKey={`html:${ctx.node.id}:content`}
           label="Content"
+          property="text"
           value={shownText}
           disabled={ctx.disabled}
           invalid={ctx.refusalFor("text")}
           onCommit={(next) => ctx.commit("text", "Content", ctx.node.text, next, [{ kind: "text", value: next }])}
         />
       </PropertyRow>
+      {inlineRefusalNotice(ctx, "text")}
     </InspectorSection>
   );
 }
@@ -1338,6 +1583,42 @@ export function HtmlInspector({
   const refusal = interior?.interiorWriteRefusal ?? null;
   const hereRefusal = refusal !== null && refusal.nodeId === node.id && (frameId === "" || refusal.frameId === frameId);
   const refusalFor = (property: string): boolean => hereRefusal && refusal.property === property;
+  const refusalIdPrefix = useId().replace(/:/g, "");
+  const inlineRefusalFor = (property: string): boolean => refusalFor(property) && !readOnly && !disabled;
+  const refusalIdOf = (property: string): string => `${refusalIdPrefix}-${property.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const lastFieldRef = useRef<{ readonly property: string; readonly element: HTMLElement } | null>(null);
+  const pendingFocusRef = useRef<string | null>(null);
+  const focusRefusalField = (property: string): void => {
+    const last = lastFieldRef.current;
+    if (
+      last !== null &&
+      last.property === property &&
+      last.element.isConnected &&
+      !last.element.hasAttribute("disabled")
+    ) {
+      last.element.focus({ preventScroll: true });
+      return;
+    }
+    const scope = rootRef.current;
+    if (scope === null) return;
+    const holders = Array.from(scope.querySelectorAll<HTMLElement>("[data-inspector-property]")).filter(
+      (entry) => entry.getAttribute("data-inspector-property") === property,
+    );
+    const holder = holders.find((entry) => entry.matches("input, textarea, select, [role='combobox']")) ?? holders[0];
+    if (holder === undefined) return;
+    const selector = "input, textarea, select, [role='combobox'], button";
+    const target = holder.matches(selector) ? holder : holder.querySelector<HTMLElement>(selector);
+    target?.focus({ preventScroll: true });
+  };
+  const retryRefusal = (property: string): void => {
+    pendingFocusRef.current = property;
+    void interior?.retryInteriorWrite?.();
+  };
+  const useSavedRefusal = (property: string): void => {
+    pendingFocusRef.current = property;
+    interior?.useSavedInteriorValue?.();
+  };
   const [attempted, setAttemptedState] = useState<Record<string, unknown>>({});
   const setAttempted = (property: string, value: unknown | undefined) => {
     setAttemptedState((current) => {
@@ -1365,6 +1646,13 @@ export function HtmlInspector({
       return changed ? next : current;
     });
   }, [snapshotDigest, hereRefusal, refusalProperty]);
+  useEffect(() => {
+    if (refusal !== null) return;
+    const property = pendingFocusRef.current;
+    if (property === null) return;
+    pendingFocusRef.current = null;
+    focusRefusalField(property);
+  }, [refusal]);
   const commit = (
     property: string,
     label: string,
@@ -1394,6 +1682,10 @@ export function HtmlInspector({
     setAttempted,
     refusal,
     refusalFor,
+    inlineRefusalFor,
+    refusalIdOf,
+    retryRefusal,
+    useSavedRefusal,
     commit,
   };
   const beginTextEdit = () => {
@@ -1430,5 +1722,19 @@ export function HtmlInspector({
       );
     return null;
   };
-  return <div className="flex flex-col gap-4">{sections.map(sectionBody)}</div>;
+  return (
+    <div
+      ref={rootRef}
+      className="flex flex-col gap-4"
+      onFocusCapture={(event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const holder = target.closest("[data-inspector-property]");
+        const property = holder?.getAttribute("data-inspector-property") ?? null;
+        if (property !== null) lastFieldRef.current = { property, element: target };
+      }}
+    >
+      {sections.map(sectionBody)}
+    </div>
+  );
 }

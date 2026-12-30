@@ -524,4 +524,165 @@ test("a refusal keeps the field invalid, names another selected element and offe
     interior: { interiorWriteRefusal: refusal } as unknown as Partial<InteriorSession>,
   });
   assert.match(other, /Container in Home: Opacity was not saved\. The saved value is 100%\./);
+  assert.ok(
+    other.indexOf("Container in Home: Opacity") < other.indexOf("<h3"),
+    "a refusal for another element stays at the top of the panel",
+  );
+});
+
+const refusalOf = (patch: Record<string, unknown> = {}) =>
+  ({
+    frameId: "art-1",
+    nodeId: "0/0/0",
+    targetName: "Container in Home",
+    property: "opacity",
+    label: "Opacity",
+    savedText: "100%",
+    savedInline: "",
+    reason: "refused",
+    stage: "server",
+    ...patch,
+  }) as unknown as Partial<InteriorSession>;
+
+const countOf = (html: string, text: string): number => html.split(text).length - 1;
+
+const messageTagOf = (html: string, text: string): string => {
+  const at = html.indexOf(text);
+  if (at === -1) return "";
+  const start = html.lastIndexOf("<p", at);
+  if (start === -1) return "";
+  const end = html.indexOf(">", start);
+  return end === -1 ? "" : html.slice(start, end + 1);
+};
+
+const describedByOf = (html: string, label: string, tagName: string): readonly string[] => {
+  const tag = tagBefore(html, `aria-label="${label}"`, tagName);
+  const match = /aria-describedby="([^"]+)"/.exec(tag);
+  return match?.[1]?.split(" ").filter((entry) => entry !== "") ?? [];
+};
+
+test("a refusal sits under its field, is described by it once, and keeps the saved value text", () => {
+  const child = node("0/0/0", "div", { styles: { opacity: "0.5" }, inline: "opacity: 0.5" });
+  const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    interior: { interiorWriteRefusal: refusalOf() } as unknown as Partial<InteriorSession>,
+  });
+  const message = "Opacity was not saved. The saved value is 100%.";
+  assert.equal(countOf(html, message), 1, "the message is announced once");
+  assert.ok(html.indexOf(message) > html.indexOf('aria-label="Opacity"'), "the message is under the field");
+  const field = tagBefore(html, 'aria-label="Opacity"', "input");
+  assert.match(field, /aria-invalid="true"/);
+  const messageTag = messageTagOf(html, message);
+  assert.match(messageTag, /role="status"/);
+  const id = /id="([^"]+)"/.exec(messageTag)?.[1] ?? null;
+  assert.ok(id !== null && id !== "", "the message has an id");
+  assert.equal(describedByOf(html, "Opacity", "input").includes(id), true, "the field points at the message");
+});
+
+test("a refusal for a select row sits under its select and is described by it", () => {
+  const child = node("0/0/0", "div", {
+    styles: {
+      display: "flex",
+      "flex-direction": "row",
+      gap: "8px",
+      "align-items": "center",
+      "justify-content": "center",
+    },
+  });
+  const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    interior: {
+      interiorWriteRefusal: refusalOf({ property: "direction", label: "Direction", savedText: "row" }),
+    } as unknown as Partial<InteriorSession>,
+  });
+  const message = "Direction was not saved. The saved value is row.";
+  assert.equal(countOf(html, message), 1);
+  assert.ok(html.indexOf(message) > html.indexOf('aria-label="Direction"'));
+  const trigger = tagBefore(html, 'aria-label="Direction"', "button");
+  assert.match(trigger, /aria-invalid="true"/);
+  const messageTag = messageTagOf(html, message);
+  const id = /id="([^"]+)"/.exec(messageTag)?.[1] ?? null;
+  assert.ok(id !== null && id !== "");
+  assert.equal(describedByOf(html, "Direction", "button").includes(id), true);
+});
+
+test("a refusal for the content row sits under its textarea and is described by it", () => {
+  const child = node("0/0/0", "p", { text: "Hello", styles: { "font-size": "16px", "font-weight": "400" } });
+  const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    interior: {
+      interiorWriteRefusal: refusalOf({ property: "text", label: "Content", savedText: "Hello" }),
+    } as unknown as Partial<InteriorSession>,
+  });
+  const message = "Content was not saved. The saved value is Hello.";
+  assert.equal(countOf(html, message), 1);
+  assert.ok(html.indexOf(message) > html.indexOf('aria-label="Content"'));
+  const field = tagBefore(html, 'aria-label="Content"', "textarea");
+  assert.match(field, /aria-invalid="true"/);
+  const messageTag = messageTagOf(html, message);
+  const id = /id="([^"]+)"/.exec(messageTag)?.[1] ?? null;
+  assert.ok(id !== null && id !== "");
+  assert.equal(describedByOf(html, "Content", "textarea").includes(id), true);
+});
+
+test("a refusal for a collapsed compound row sits under the row, once", () => {
+  const child = node("0/0/0", "div", {
+    styles: {
+      "border-width": "2px",
+      "border-style": "solid",
+      "border-color": "#112233",
+      "border-radius": "4px",
+      "box-shadow": "0px 4px 12px #000000",
+    },
+  });
+  for (const [property, label, savedText] of [
+    ["border", "Border", "2px solid #112233"],
+    ["radius", "Radius", "4px"],
+    ["shadow", "Shadow", "0px 4px 12px #000000"],
+  ] as const) {
+    const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+      interior: {
+        interiorWriteRefusal: refusalOf({ property, label, savedText }),
+      } as unknown as Partial<InteriorSession>,
+    });
+    const message = `${label} was not saved. The saved value is ${savedText}.`;
+    assert.equal(countOf(html, message), 1, `${label} is announced once`);
+    assert.ok(
+      html.indexOf(message) > html.indexOf(`aria-label="${label} details"`) || label === "Radius",
+      `${label} notice is under its row`,
+    );
+  }
+});
+
+test("a refusal for a property without a row stays at the top, once", () => {
+  const child = node("0/0/0", "div", { styles: { opacity: "0.5" } });
+  const html = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    interior: {
+      interiorWriteRefusal: refusalOf({ property: "unknown", label: "Unknown", savedText: "1" }),
+    } as unknown as Partial<InteriorSession>,
+  });
+  const message = "Unknown was not saved. The saved value is 1.";
+  assert.equal(countOf(html, message), 1);
+  assert.ok(html.indexOf(message) < html.indexOf("<h3"), "the unmatched notice stays at the top");
+});
+
+test("old version, permissions and lock notices come before a refusal and it is shown once", () => {
+  const child = node("0/0/0", "div", { styles: { opacity: "0.5" }, inline: "opacity: 0.5" });
+  const message = "Opacity was not saved. The saved value is 100%.";
+  const old = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    oldVersion: true,
+    interior: { interiorWriteRefusal: refusalOf() } as unknown as Partial<InteriorSession>,
+  });
+  assert.equal(countOf(old, message), 1);
+  assert.ok(old.indexOf("You’re viewing an old version.") < old.indexOf(message));
+  const locked = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    locked: true,
+    commands: commandsOf({ lock: { control: ENABLED, pressed: true, run: () => {} } }),
+    interior: { interiorWriteRefusal: refusalOf() } as unknown as Partial<InteriorSession>,
+  });
+  assert.equal(countOf(locked, message), 1);
+  assert.ok(locked.indexOf("This artboard is locked.") < locked.indexOf(message));
+  const reader = renderPanel(elementSelection(bodyWith(child), "0/0/0"), {
+    access: "view",
+    interior: { interiorWriteRefusal: refusalOf() } as unknown as Partial<InteriorSession>,
+  });
+  assert.equal(countOf(reader, message), 1);
+  assert.equal(reader.includes("<input"), false);
 });

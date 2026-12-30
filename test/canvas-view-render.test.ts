@@ -2278,9 +2278,11 @@ const runAct = async (fn) => {
   }
 };
 const patches = [];
+const actions = { retry: 0, saved: 0 };
 function App() {
   const [selected, setSelected] = useState(false);
   const [text, setText] = useState("Book a ride");
+  const [refusal, setRefusal] = useState(null);
   const [propertyEdits] = useState(createPropertyEdits);
   const panelRef = useRef(null);
   const snapshot = snapshotFor(text);
@@ -2309,6 +2311,8 @@ function App() {
   globalThis.__inspectorPanelApi = {
     selectElement: () => runAct(() => setSelected(true)),
     setText: (next) => runAct(() => setText(next)),
+    setRefusal: (next) => runAct(() => setRefusal(next)),
+    actions: () => ({ ...actions }),
     patches: () => patches.slice(),
   };
   return createElement(
@@ -2337,8 +2341,17 @@ function App() {
             editScene: () => {},
             liveScene: () => scene,
             interior: {
+              interiorWriteRefusal: refusal,
               requestInteriorPatch: (editTarget, ops, meta) => {
                 patches.push({ target: editTarget, ops, meta });
+              },
+              retryInteriorWrite: async () => {
+                actions.retry += 1;
+                setRefusal(null);
+              },
+              useSavedInteriorValue: () => {
+                actions.saved += 1;
+                setRefusal(null);
               },
             },
           }),
@@ -5720,6 +5733,403 @@ testBrowser(
     }
   },
 );
+
+const setInspectorRefusal = async (page: HarnessPage, refusal: unknown) => {
+  await page.evaluate(
+    (next) =>
+      (
+        globalThis as unknown as { __inspectorPanelApi: { setRefusal: (value: unknown) => Promise<void> } }
+      ).__inspectorPanelApi.setRefusal(next),
+    refusal,
+  );
+};
+
+const refusalFor = (patch: Record<string, unknown>) => ({
+  frameId: "art-1",
+  nodeId: "0/0/0",
+  targetName: "Button “Book a ride”",
+  property: "opacity",
+  label: "Opacity",
+  savedText: "50%",
+  savedInline: "",
+  reason: "refused",
+  stage: "server",
+  ...patch,
+});
+
+const refusalLayoutOf = (page: HarnessPage, message: string) =>
+  evaluateScript<{
+    readonly count: number;
+    readonly role: string | null;
+    readonly id: string | null;
+    readonly notice: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+    readonly grid: {
+      readonly left: number;
+      readonly top: number;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+    readonly inGrid: boolean;
+    readonly field: {
+      readonly label: string | null;
+      readonly invalid: string | null;
+      readonly describedBy: readonly string[];
+      readonly top: number;
+      readonly bottom: number;
+    } | null;
+    readonly buttons: readonly { readonly name: string; readonly height: number; readonly width: number }[];
+  }>(
+    page,
+    String.raw`(() => {
+      const panel = document.querySelector("section[aria-label='Properties']");
+      if (panel === null) throw new Error("Properties panel is missing");
+      const boxOf = (element) => {
+        if (element === null) return null;
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      };
+      const message = ${JSON.stringify(message)};
+      const matches = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+        (entry) => entry.textContent === message,
+      );
+      const paragraph = matches[0] ?? null;
+      const notice = paragraph?.parentElement ?? null;
+      const grid = notice?.closest(".inspector-property-grid") ?? panel.querySelector(".inspector-property-grid");
+      const label = "Opacity";
+      const field = panel.querySelector('input[aria-label="' + label + '"]');
+      const buttons = Array.from(panel.querySelectorAll("button"))
+        .filter((button) => ["Try again", "Use saved value"].includes(button.textContent?.trim() ?? ""))
+        .map((button) => ({ name: button.textContent?.trim() ?? "", height: button.getBoundingClientRect().height, width: button.getBoundingClientRect().width }));
+      return {
+        count: matches.length,
+        role: paragraph?.getAttribute("role") ?? null,
+        id: paragraph?.getAttribute("id") ?? null,
+        notice: boxOf(notice),
+        grid: boxOf(grid),
+        inGrid: notice !== null && grid !== null && grid.contains(notice),
+        field: field === null ? null : {
+          label: field.getAttribute("aria-label"),
+          invalid: field.getAttribute("aria-invalid"),
+          describedBy: (field.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+          top: field.getBoundingClientRect().top,
+          bottom: field.getBoundingClientRect().bottom,
+        },
+        buttons,
+      };
+    })()`,
+  );
+
+testBrowser(
+  "a refused save sits under its field, names border and shadow colors for assistive technology, and returns focus",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      await selectInspectorElement(page);
+      await openAllAppearanceRows(page);
+      const names = await evaluateScript<readonly string[]>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] [aria-label]"))
+          .map((element) => element.getAttribute("aria-label"))`,
+      );
+      for (const label of [
+        "Border color",
+        "Border color hex",
+        "Border color alpha",
+        "Shadow color",
+        "Shadow color hex",
+        "Shadow color alpha",
+      ]) {
+        assert.equal(names.includes(label), true, `${label} is named for assistive technology`);
+      }
+      const visibleColorLabels = await evaluateScript<number>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] [data-inspector-row] > div:first-child > span:first-child"))
+          .filter((label) => label.textContent?.trim() === "Color").length`,
+      );
+      assert.ok(visibleColorLabels >= 3, "the visible label stays Color on text, border and shadow");
+
+      await page.locator('input[aria-label="Opacity"]').focus();
+      const message = "Opacity was not saved. The saved value is 50%.";
+      await setInspectorRefusal(page, refusalFor({}));
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      const state = await refusalLayoutOf(page, message);
+      assert.equal(state.count, 1, "the message is announced once");
+      assert.equal(state.role, "status");
+      assert.ok(state.id !== null && state.id !== "");
+      assert.equal(state.field?.label, "Opacity");
+      assert.equal(state.field?.invalid, "true");
+      assert.equal(state.field?.describedBy.includes(state.id), true, "the field points at the message");
+      assert.ok(state.notice !== null && state.grid !== null);
+      assert.ok(Math.abs(state.notice.left - state.grid.left) <= 1, "the notice starts at the grid edge");
+      assert.ok(Math.abs(state.notice.width - state.grid.width) <= 1, "the notice takes the full grid width");
+      assert.ok(state.notice.top >= (state.field?.bottom ?? 0) - 1, "the notice is under the field");
+      assert.ok(state.notice.top - (state.field?.bottom ?? 0) <= 80, "the notice is directly under the field");
+      for (const name of ["Try again", "Use saved value"]) {
+        const button = state.buttons.find((entry) => entry.name === name);
+        assert.ok(button !== undefined, `${name} is present`);
+        assert.ok(Math.abs(button.height - 44) <= 0.5, `${name} is 44 px high in the bottom sheet`);
+      }
+      assert.equal(
+        await evaluateScript<string | null>(page, `document.activeElement?.getAttribute("aria-label") ?? null`),
+        "Opacity",
+        "focus does not move when the message appears",
+      );
+
+      await page.getByRole("button", { name: "Use saved value" }).click();
+      await until(
+        () =>
+          evaluateScript<{ readonly message: string; readonly active: string | null }>(
+            page,
+            String.raw`({
+              message: document.querySelector("section[aria-label='Properties'] p[role='status']")?.textContent ?? "",
+              active: document.activeElement?.getAttribute("aria-label") ?? null,
+            })`,
+          ),
+        (next) => !next.message.includes("Opacity was not saved") && next.active === "Opacity",
+        "Use saved value clears the message and focuses the field",
+      );
+
+      await page.locator('input[aria-label="Fill hex"]').focus();
+      const fillMessage = "Fill was not saved. The saved value is #ff0000.";
+      await setInspectorRefusal(
+        page,
+        refusalFor({ property: "fill", label: "Fill", savedText: "#ff0000", attempted: "#00ff00" }),
+      );
+      await page.getByText(fillMessage).waitFor({ timeout: 10_000 });
+      const fillState = await refusalLayoutOf(page, fillMessage);
+      assert.equal(fillState.count, 1);
+      assert.ok(fillState.id !== null && fillState.id !== "");
+      assert.equal(fillState.field?.label, "Opacity");
+      const fillHex = await evaluateScript<{
+        readonly invalid: string | null;
+        readonly describedBy: readonly string[];
+      }>(
+        page,
+        String.raw`(() => {
+          const field = document.querySelector('section[aria-label="Properties"] input[aria-label="Fill hex"]');
+          return {
+            invalid: field?.getAttribute("aria-invalid") ?? null,
+            describedBy: (field?.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+          };
+        })()`,
+      );
+      assert.equal(fillHex.invalid, "true");
+      const fillMessageId = await evaluateScript<string | null>(
+        page,
+        String.raw`Array.from(document.querySelectorAll("section[aria-label='Properties'] p[role='status']"))
+          .find((entry) => entry.textContent === "Fill was not saved. The saved value is #ff0000.")?.getAttribute("id") ?? null`,
+      );
+      assert.ok(fillMessageId !== null && fillHex.describedBy.includes(fillMessageId));
+      await page.getByRole("button", { name: "Try again" }).click();
+      await until(
+        () =>
+          evaluateScript<{ readonly present: boolean; readonly active: string | null }>(
+            page,
+            String.raw`({
+              present: Array.from(document.querySelectorAll("section[aria-label='Properties'] p[role='status']"))
+                .some((entry) => entry.textContent === "Fill was not saved. The saved value is #ff0000."),
+              active: document.activeElement?.getAttribute("aria-label") ?? null,
+            })`,
+          ),
+        (next) => !next.present && next.active === "Fill hex",
+        "a successful Try again clears the message and focuses the field",
+      );
+      const actions = await evaluateScript<{ readonly retry: number; readonly saved: number }>(
+        page,
+        `globalThis.__inspectorPanelApi.actions()`,
+      );
+      assert.equal(actions.retry, 1);
+      assert.equal(actions.saved, 1);
+    });
+  },
+);
+
+testBrowser(
+  "a refusal inside an expanded compound row sits under the failed field and a collapsed one under its row",
+  async () => {
+    await openInspectorPanelHarness(async (page) => {
+      await selectInspectorElement(page);
+      const message = "Border was not saved. The saved value is 3px solid #112233.";
+      const refusal = refusalFor({
+        property: "border",
+        label: "Border",
+        savedText: "3px solid #112233",
+        attempted: {
+          width: 3,
+          style: "solid",
+          color: { hex: "#445566", alpha: 100 },
+          sides: ["top", "right", "bottom", "left"],
+        },
+      });
+      await setInspectorRefusal(page, refusal);
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      const collapsed = await refusalLayoutOf(page, message);
+      assert.equal(collapsed.count, 1);
+      assert.ok(collapsed.id !== null && collapsed.id !== "");
+      const collapsedGeometry = await evaluateScript<{
+        readonly noticeTop: number;
+        readonly toggleBottom: number;
+        readonly gridWidth: number;
+        readonly noticeWidth: number;
+      }>(
+        page,
+        String.raw`(() => {
+          const panel = document.querySelector("section[aria-label='Properties']");
+          const paragraph = Array.from(panel.querySelectorAll("p[role='status']")).find(
+            (entry) => entry.textContent === ${JSON.stringify(message)},
+          );
+          const notice = paragraph?.parentElement;
+          const toggle = panel.querySelector('button[aria-label="Border details"]');
+          const grid = panel.querySelector(".inspector-property-grid");
+          return {
+            noticeTop: notice?.getBoundingClientRect().top ?? 0,
+            toggleBottom: toggle?.getBoundingClientRect().bottom ?? 0,
+            gridWidth: grid?.getBoundingClientRect().width ?? 0,
+            noticeWidth: notice?.getBoundingClientRect().width ?? 0,
+          };
+        })()`,
+      );
+      assert.ok(collapsedGeometry.noticeTop >= collapsedGeometry.toggleBottom - 1);
+      assert.ok(Math.abs(collapsedGeometry.noticeWidth - collapsedGeometry.gridWidth) <= 1);
+
+      await page.getByRole("button", { name: "Border details" }).click();
+      await page.locator('input[aria-label="Border color hex"]').waitFor({ timeout: 10_000 });
+      const expanded = await evaluateScript<{
+        readonly messageCount: number;
+        readonly noticeTop: number;
+        readonly colorBottom: number;
+        readonly widthTop: number;
+        readonly colorInvalid: string | null;
+        readonly colorDescribedBy: readonly string[];
+        readonly messageId: string | null;
+      }>(
+        page,
+        String.raw`(() => {
+          const panel = document.querySelector("section[aria-label='Properties']");
+          const paragraphs = Array.from(panel.querySelectorAll("p[role='status']")).filter(
+            (entry) => entry.textContent === ${JSON.stringify(message)},
+          );
+          const paragraph = paragraphs[0] ?? null;
+          const notice = paragraph?.parentElement ?? null;
+          const color = panel.querySelector('input[aria-label="Border color hex"]');
+          const width = panel.querySelector('input[aria-label="Width"]');
+          return {
+            messageCount: paragraphs.length,
+            noticeTop: notice?.getBoundingClientRect().top ?? 0,
+            colorBottom: color?.getBoundingClientRect().bottom ?? 0,
+            widthTop: width?.getBoundingClientRect().top ?? 0,
+            colorInvalid: color?.getAttribute("aria-invalid") ?? null,
+            colorDescribedBy: (color?.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+            messageId: paragraph?.getAttribute("id") ?? null,
+          };
+        })()`,
+      );
+      assert.equal(expanded.messageCount, 1, "expanding the row does not repeat the message");
+      assert.ok(expanded.noticeTop >= expanded.colorBottom - 1, "the notice is under the border color field");
+      assert.ok(expanded.noticeTop < expanded.widthTop, "the notice comes before the next border field");
+      assert.equal(expanded.colorInvalid, "true");
+      assert.ok(expanded.messageId !== null && expanded.colorDescribedBy.includes(expanded.messageId));
+    });
+  },
+);
+
+testBrowser("a refused save notice and its 44 px buttons fit at 320, 390 and 200% text", async () => {
+  const scenarios = [
+    { name: "320 px", width: 320, textScale: false },
+    { name: "390 px", width: 390, textScale: false },
+    { name: "200% text", width: 390, textScale: true },
+  ] as const;
+  for (const scenario of scenarios) {
+    await openInspectorPanelHarness(
+      async (page) => {
+        await selectInspectorElement(page);
+        await openAllAppearanceRows(page);
+        if (scenario.textScale) {
+          await evaluateScript<void>(
+            page,
+            String.raw`(() => {
+              const panel = document.querySelector("section[aria-label='Properties']");
+              if (panel === null) throw new Error("Properties panel is missing");
+              const elements = Array.from(panel.querySelectorAll("*")).filter((element) => element instanceof HTMLElement);
+              const sizes = elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+              elements.forEach((element, index) => {
+                const size = sizes[index] ?? 0;
+                if (Number.isFinite(size) && size > 0) element.style.fontSize = (size * 2) + "px";
+              });
+            })()`,
+          );
+        }
+        for (const refusal of [
+          refusalFor({}),
+          refusalFor({ property: "fill", label: "Fill", savedText: "#ff0000", attempted: "#00ff00" }),
+          refusalFor({ property: "text-align", label: "Align", savedText: "left", attempted: "right" }),
+          refusalFor({ property: "text", label: "Content", savedText: "Book a ride", attempted: "Book a tour" }),
+          refusalFor({
+            property: "border",
+            label: "Border",
+            savedText: "3px solid #112233",
+            attempted: {
+              width: 3,
+              style: "solid",
+              color: { hex: "#445566", alpha: 100 },
+              sides: ["top", "right", "bottom", "left"],
+            },
+          }),
+          refusalFor({
+            property: "radius",
+            label: "Radius",
+            savedText: "4px 8px 4px 4px",
+            attempted: { topLeft: 9, topRight: 8, bottomRight: 4, bottomLeft: 4 },
+          }),
+          refusalFor({
+            property: "shadow",
+            label: "Shadow",
+            savedText: "0px 4px 12px #000000",
+            attempted: { color: { hex: "#000000", alpha: 100 }, x: 1, y: 4, blur: 12 },
+          }),
+        ]) {
+          await setInspectorRefusal(page, refusal);
+          const message = `${String(refusal.label)} was not saved. The saved value is ${String(refusal.savedText)}.`;
+          await page.getByText(message).waitFor({ timeout: 10_000 });
+          const layout = await panelLayoutOf(page);
+          assert.ok(
+            layout.bodyScrollWidth <= layout.bodyClientWidth + 1,
+            `${scenario.name}/${String(refusal.label)}: body scrolls horizontally`,
+          );
+          assert.deepEqual(
+            layout.outOfBounds,
+            [],
+            `${scenario.name}/${String(refusal.label)}: nothing leaves the panel`,
+          );
+          assert.deepEqual(layout.overlaps, [], `${scenario.name}/${String(refusal.label)}: no text overlaps`);
+          assert.deepEqual(layout.cutInputs, [], `${scenario.name}/${String(refusal.label)}: no input text is cut`);
+          const notice = await refusalLayoutOf(page, message);
+          assert.equal(notice.count, 1, `${scenario.name}/${String(refusal.label)}: announced once`);
+          assert.ok(notice.notice !== null && notice.grid !== null);
+          if (refusal.property !== "text")
+            assert.equal(notice.inGrid, true, `${scenario.name}/${String(refusal.label)}: notice sits inside the grid`);
+          assert.ok(
+            Math.abs(notice.notice.width - notice.grid.width) <= 1,
+            `${scenario.name}/${String(refusal.label)}: notice takes the full grid width`,
+          );
+          for (const name of ["Try again", "Use saved value"]) {
+            const button = notice.buttons.find((entry) => entry.name === name);
+            assert.ok(button !== undefined, `${scenario.name}/${String(refusal.label)}: ${name} is present`);
+            assert.ok(
+              Math.abs(button.height - 44) <= 0.5,
+              `${scenario.name}/${String(refusal.label)}: ${name} is 44 px high (${button.height})`,
+            );
+          }
+        }
+      },
+      { width: scenario.width, height: 1600 },
+    );
+  }
+});
 
 testBrowser(
   "a changed element reading updates the header and status without a new selection announcement",

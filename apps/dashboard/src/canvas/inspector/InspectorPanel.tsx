@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { ControlState } from "@artiflow/domain/artifact-controls";
 import {
@@ -25,7 +25,7 @@ import type { InteriorSession } from "../hooks/useInteriorSession.ts";
 import { STROKE_WIDTH } from "../pencil.ts";
 import { annotationKindOf, textNodeDefaultsOf, textNodeStyleOf, textNodeStyleUnsetOf } from "../text-defaults.ts";
 import { ColorField } from "./ColorField.tsx";
-import { HtmlInspector, type HtmlInspectorInterior } from "./HtmlInspector.tsx";
+import { HtmlInspector, RefusalNotice, type HtmlInspectorInterior } from "./HtmlInspector.tsx";
 import { InspectorSection } from "./InspectorSection.tsx";
 import {
   PATH_WIDTH_MAX,
@@ -46,6 +46,7 @@ import {
 } from "./inspector-edits.ts";
 import {
   htmlNodeAt,
+  htmlRefusalRowOf,
   inspectorActionsOf,
   inspectorLayoutOf,
   type InspectorLayoutCode,
@@ -957,6 +958,36 @@ export function InspectorPanel({
   const refusal = interior?.interiorWriteRefusal ?? null;
   const effectiveLocked = locked || writeCode === "frame_locked" || refusal?.reason === "frame_locked";
   const layout = inspectorLayoutOf({ selection, access, oldVersion, locked: effectiveLocked, load });
+  const locatedElement = selection.kind === "element" ? htmlNodeAt(selection.snapshot, selection.nodeId) : null;
+  const hereRefusal =
+    refusal !== null &&
+    selection.kind === "element" &&
+    refusal.nodeId === selection.nodeId &&
+    (elementFrameId === null || refusal.frameId === elementFrameId);
+  const inlineRefusal =
+    refusal !== null &&
+    hereRefusal &&
+    layout.state === "ready" &&
+    layout.layout !== null &&
+    htmlRefusalRowOf(layout.layout, layout.sections, refusal.property, locatedElement?.node.text.length ?? 0);
+  const showRefusal = refusal !== null && refusal.reason !== "frame_locked" && !inlineRefusal;
+  const refusalMessageId = useId().replace(/:/g, "");
+  const pendingRefusalFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (refusal !== null) return;
+    const property = pendingRefusalFocus.current;
+    if (property === null) return;
+    pendingRefusalFocus.current = null;
+    if (selection.kind !== "element") return;
+    const holders = Array.from(document.querySelectorAll<HTMLElement>("[data-inspector-property]")).filter(
+      (entry) => entry.getAttribute("data-inspector-property") === property,
+    );
+    const holder = holders.find((entry) => entry.matches("input, textarea, select, [role='combobox']")) ?? holders[0];
+    if (holder === undefined) return;
+    const selector = "input, textarea, select, [role='combobox'], button";
+    const target = holder.matches(selector) ? holder : holder.querySelector<HTMLElement>(selector);
+    target?.focus({ preventScroll: true });
+  }, [refusal, selection.kind]);
   const nodes = selection.kind === "nodes" ? selection.nodes : [];
   const ids = nodes.map((node) => node.id);
   const nodeBaseControl: ControlState =
@@ -1160,25 +1191,24 @@ export function InspectorPanel({
       {layout.state === "unavailable" && load.status === "unavailable" ? (
         <UnavailableNotice reason={load.reason} onTryAgain={onTryAgain} onSelectArtboard={onSelectArtboard} />
       ) : null}
-      {refusal === null || refusal.reason === "frame_locked" ? null : (
-        <div className="flex flex-col gap-2 rounded-[8px] bg-surface px-3 py-2.5">
-          <p role="status" className="m-0 text-[13px] text-fg">
-            {selection.kind === "element" &&
-            refusal.nodeId === selection.nodeId &&
-            (elementFrameId === null || refusal.frameId === elementFrameId)
+      {showRefusal && refusal !== null ? (
+        <RefusalNotice
+          messageId={`${refusalMessageId}-top`}
+          message={
+            hereRefusal
               ? `${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
-              : `${refusal.targetName}: ${refusal.label} was not saved. The saved value is ${refusal.savedText}.`}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => void interior?.retryInteriorWrite?.()}>
-              Try again
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => interior?.useSavedInteriorValue?.()}>
-              Use saved value
-            </Button>
-          </div>
-        </div>
-      )}
+              : `${refusal.targetName}: ${refusal.label} was not saved. The saved value is ${refusal.savedText}.`
+          }
+          onTryAgain={() => {
+            pendingRefusalFocus.current = refusal.property;
+            void interior?.retryInteriorWrite?.();
+          }}
+          onUseSaved={() => {
+            pendingRefusalFocus.current = refusal.property;
+            interior?.useSavedInteriorValue?.();
+          }}
+        />
+      ) : null}
       {body()}
     </div>
   );

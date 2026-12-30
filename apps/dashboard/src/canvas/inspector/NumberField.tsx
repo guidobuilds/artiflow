@@ -17,6 +17,7 @@ export function NumberField({
   max,
   disabled = false,
   invalid = false,
+  property,
   onCommit,
 }: {
   readonly fieldKey: string;
@@ -26,6 +27,7 @@ export function NumberField({
   readonly max?: number;
   readonly disabled?: boolean;
   readonly invalid?: boolean;
+  readonly property?: string;
   readonly onCommit: (value: number) => void;
 }) {
   const row = usePropertyRow();
@@ -74,6 +76,7 @@ export function NumberField({
         inputMode="decimal"
         aria-label={label}
         data-inspector-field=""
+        data-inspector-property={property}
         aria-invalid={invalid || field.invalid || undefined}
         aria-describedby={describedBy}
         value={field.text}
@@ -181,6 +184,7 @@ export function ContentField({
   value,
   disabled = false,
   invalid = false,
+  property,
   onCommit,
 }: {
   readonly fieldKey: string;
@@ -188,6 +192,7 @@ export function ContentField({
   readonly value: string;
   readonly disabled?: boolean;
   readonly invalid?: boolean;
+  readonly property?: string;
   readonly onCommit: (value: string) => void;
 }) {
   const row = usePropertyRow();
@@ -205,6 +210,7 @@ export function ContentField({
     <Textarea
       aria-label={label}
       data-inspector-field=""
+      data-inspector-property={property}
       aria-invalid={invalid || undefined}
       aria-describedby={row.describedBy}
       rows={3}

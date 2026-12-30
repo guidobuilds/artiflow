@@ -51,6 +51,17 @@ type HarnessBrowser = {
   readonly close: () => Promise<void>;
 };
 
+type HarnessElement = {
+  readonly querySelector: (selector: string) => HarnessElement | null;
+  readonly querySelectorAll: (selector: string) => readonly HarnessElement[];
+  readonly closest: (selector: string) => HarnessElement | null;
+  readonly getAttribute: (name: string) => string | null;
+  readonly textContent: string | null;
+  readonly parentElement: HarnessElement | null;
+  readonly compareDocumentPosition: (other: HarnessElement) => number;
+  readonly contains: (other: HarnessElement) => boolean;
+};
+
 const HARNESS_SOURCE = String.raw`
 import { act, createElement, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -78,6 +89,7 @@ const INITIAL = '<!doctype html><html><head><meta charset="utf-8"></head><body s
 const stored = { html: INITIAL, seq: 0 };
 const calls = { puts: [], picks: [] };
 let forceConflict = false;
+let networkDown = false;
 let holdReplies = false;
 const heldReplies = [];
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -93,6 +105,7 @@ globalThis.fetch = async (input, init) => {
   }
   if (path.endsWith("/api/artifacts/" + ARTIFACT + "/frames/" + FRAME + "/html")) {
     if (method === "PUT") {
+      if (networkDown) throw new TypeError("Failed to fetch");
       const body = JSON.parse(String(init.body));
       calls.puts.push(body);
       if (forceConflict) return json({ error: "stale_artboard", currentSeq: stored.seq, currentHtmlDigest: sceneArtboardDigest(stored.html) }, 409);
@@ -263,6 +276,7 @@ function App() {
     enqueueFixed: (ops) =>
       writes.enqueue(ops, null, FRAME, "Board", { retain: false, baseDigest: sceneArtboardDigest(stored.html), recorded: true }),
     setConflict: (on) => { forceConflict = on; },
+    setOffline: (on) => { networkDown = on; },
     setHoldReplies: (on) => { holdReplies = on; },
     releaseReplies: () => {
       holdReplies = false;
@@ -858,6 +872,97 @@ test(
         (value) => value.opacity === "0.6" && value.text === "After",
         "the screen shows both changes",
       );
+    });
+  },
+);
+
+test(
+  "a connection loss shows the refused save under the field and returns focus after either action",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    await openHarness(async (page) => {
+      const nodeId = await selectElement(page, 1);
+      const message = "Opacity was not saved. The saved value is 100%.";
+      const field = opacityField(page);
+      await field.waitFor({ timeout: 10_000 });
+      await callEdit(page, "setOffline", true);
+      await field.focus();
+      await field.fill("50");
+      await field.press("Enter");
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      const layout = await page.evaluate((text) => {
+        const view = globalThis as unknown as {
+          document: {
+            querySelector: (selector: string) => HarnessElement | null;
+            activeElement: HarnessElement | null;
+          };
+          Node: { DOCUMENT_POSITION_FOLLOWING: number };
+        };
+        const panel = view.document.querySelector("#card-inspector");
+        const input = panel?.querySelector('input[aria-label="Opacity"]') ?? null;
+        const paragraph =
+          panel === null
+            ? null
+            : (Array.from(panel.querySelectorAll('p[role="status"]')).find((entry) => entry.textContent === text) ??
+              null);
+        const notice = paragraph?.parentElement ?? null;
+        const grid = input?.closest(".inspector-property-grid") ?? null;
+        return {
+          count:
+            panel === null
+              ? 0
+              : Array.from(panel.querySelectorAll('p[role="status"]')).filter((entry) => entry.textContent === text)
+                  .length,
+          messageId: paragraph?.getAttribute("id") ?? null,
+          noticeAfterField:
+            input !== null && notice !== null
+              ? (input.compareDocumentPosition(notice) & view.Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+              : false,
+          noticeInGrid: grid !== null && notice !== null ? grid.contains(notice) : false,
+          describedBy: (input?.getAttribute("aria-describedby") ?? "").split(" ").filter((entry) => entry !== ""),
+          invalid: input?.getAttribute("aria-invalid") ?? null,
+          active: view.document.activeElement?.getAttribute("aria-label") ?? null,
+        };
+      }, message);
+      assert.equal(layout.count, 1, "the message is announced once");
+      assert.ok(layout.messageId !== null && layout.messageId !== "");
+      assert.equal(layout.noticeAfterField, true, "the message is under the field");
+      assert.equal(layout.noticeInGrid, true, "the message is inside the property grid");
+      assert.equal(layout.invalid, "true");
+      assert.equal(layout.describedBy.includes(layout.messageId), true);
+      assert.equal(layout.active, "Opacity", "focus does not move when the message appears");
+
+      await page.getByRole("button", { name: "Use saved value" }).click();
+      await until(
+        async () => {
+          const snapshot = await snapshotOf(page);
+          return { active: snapshot.activeLabel, text: snapshot.panelText };
+        },
+        (state) => state.active === "Opacity" && !state.text.includes(message),
+        "Use saved value clears the message and focuses the field",
+      );
+      await until(
+        () => opacityField(page).inputValue(),
+        (value) => value.trim() === "100",
+        "Use saved value restores the saved field value",
+      );
+
+      await callEdit(page, "setOffline", true);
+      await field.focus();
+      await field.fill("40");
+      await field.press("Enter");
+      await page.getByText(message).waitFor({ timeout: 10_000 });
+      await callEdit(page, "setOffline", false);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await until(
+        async () => {
+          const snapshot = await snapshotOf(page);
+          return { active: snapshot.activeLabel, text: snapshot.panelText, seq: snapshot.serverSeq };
+        },
+        (state) => state.active === "Opacity" && !state.text.includes(message) && state.seq > 0,
+        "a successful Try again clears the message and focuses the field",
+      );
+      assert.equal((await snapshotOf(page)).selection?.hit.id, nodeId);
     });
   },
 );

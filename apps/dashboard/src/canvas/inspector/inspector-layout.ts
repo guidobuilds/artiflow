@@ -338,6 +338,34 @@ const layoutFactsOf = (
   return { layout: same ? "N6" : "N7", nodeType: first.type };
 };
 
+const PADDING_PROPERTIES = new Set(["padding-top", "padding-right", "padding-bottom", "padding-left"]);
+
+export const htmlRefusalRowOf = (
+  layout: InspectorLayoutCode,
+  sections: readonly InspectorSectionId[],
+  property: string,
+  textLength: number,
+): boolean => {
+  const has = (section: InspectorSectionId): boolean => sections.includes(section);
+  if (property === "width" || property === "height") return layout !== "H7" && has("size");
+  if (property === "text") return layout === "H4" && textLength < INTERIOR_TEXT_LIMIT && has("content");
+  if (property === "font-size" || property === "font-weight" || property === "color" || property === "text-align")
+    return has("typography");
+  if (property === "direction" || property === "align" || property === "justify")
+    return has("layout") && layout !== "H3";
+  if (property === "gap") return has("layout");
+  if (PADDING_PROPERTIES.has(property)) return has("padding");
+  if (
+    property === "fill" ||
+    property === "opacity" ||
+    property === "border" ||
+    property === "radius" ||
+    property === "shadow"
+  )
+    return has("appearance");
+  return false;
+};
+
 export const inspectorLayoutOf = (input: InspectorLayoutInput): InspectorLayout => {
   const selection = input.selection;
   const load = input.load;
