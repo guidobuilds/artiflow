@@ -181,10 +181,13 @@ the HTML as it was.
 
 The dashboard side is `sendInteriorWrite` in `apps/dashboard/src/canvas/interior-write.ts` and
 `useInteriorWrites`. The request times out after `INTERIOR_WRITE_TIMEOUT_MS` (4000 ms). Before a retry,
-the editor asks `GET .../frames/<frameId>/html?opId=<opId>` for the receipt: if the server recorded the
-operation as applied, the edit is adopted instead of applied twice. The same `opId` is reused for the
-retry. The queue lives in `apps/dashboard/src/canvas/interior-retention.ts`, so it survives a route
-change inside the tab.
+the editor asks `GET .../frames/<frameId>/html?opId=<opId>` for the receipt: `seq` and `htmlDigest` are
+the current draft head, while `opSeq` and `opHtmlDigest` are what the operation itself produced. If the
+server recorded the operation as applied, the edit is adopted from the operation's own digest and
+sequence instead of applied twice, so a later change by another editor still arrives through the next
+scene read. A repeated `PUT` answers the recorded `seq` and `htmlDigest` with the current `headSeq`
+beside them. The same `opId` is reused for the retry. The queue lives in
+`apps/dashboard/src/canvas/interior-retention.ts`, so it survives a route change inside the tab.
 
 ## How an artboard preview is loaded
 

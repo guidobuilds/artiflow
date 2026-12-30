@@ -18,6 +18,7 @@ import type { ArtboardOp } from "../packages/domain/src/scene/artboard-edits.ts"
 
 const DIGEST = "a".repeat(64);
 const MOVED = "b".repeat(64);
+const LATER = "c".repeat(64);
 const OP_ID = "op-00000000-0000-4000-8000-000000000000";
 const OPS: ArtboardOp[] = [{ kind: "patch", nodeId: "0/1/0", ops: [{ kind: "text", value: "Hi" }] }];
 
@@ -37,6 +38,8 @@ const transportOf = (
   receipt: InteriorWriteState | ((opId: string) => InteriorWriteState | null) | null = {
     seq: 3,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: false,
   },
 ): Probe => {
@@ -108,9 +111,11 @@ test("a stale digest is a conflict and never turns into a write", async () => {
 });
 
 test("a sequence conflict whose receipt proves our batch landed is a write, not a resend", async () => {
-  const probe = transportOf([{ kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 6 } }], {
-    seq: 6,
-    htmlDigest: MOVED,
+  const probe = transportOf([{ kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 9 } }], {
+    seq: 9,
+    htmlDigest: LATER,
+    opSeq: 6,
+    opHtmlDigest: MOVED,
     opApplied: true,
   });
   const outcome = await sendInteriorWrite({
@@ -131,7 +136,7 @@ test("a sequence conflict that only moved the sequence is retried once with the 
       { kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 5 } },
       { kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } },
     ],
-    { seq: 5, htmlDigest: DIGEST, opApplied: false },
+    { seq: 5, htmlDigest: DIGEST, opSeq: null, opHtmlDigest: null, opApplied: false },
   );
   const outcome = await sendInteriorWrite({
     transport: probe.transport,
@@ -148,14 +153,31 @@ test("a sequence conflict that only moved the sequence is retried once with the 
 });
 
 test("a timeout whose receipt proves our batch landed is a write", async () => {
-  const outcome = await write([{ kind: "timeout" }], { seq: 7, htmlDigest: MOVED, opApplied: true });
+  const outcome = await write([{ kind: "timeout" }], {
+    seq: 9,
+    htmlDigest: LATER,
+    opSeq: 7,
+    opHtmlDigest: MOVED,
+    opApplied: true,
+  });
   assert.deepEqual(outcome, { status: "written", seq: 7, htmlDigest: MOVED, applied: null });
+});
+
+test("a timeout whose receipt says applied without its own digest and sequence is unconfirmed", async () => {
+  for (const receipt of [
+    { seq: 9, htmlDigest: LATER, opSeq: 7, opHtmlDigest: null, opApplied: true },
+    { seq: 9, htmlDigest: LATER, opSeq: null, opHtmlDigest: MOVED, opApplied: true },
+    { seq: 9, htmlDigest: LATER, opSeq: null, opHtmlDigest: null, opApplied: true },
+  ] as const) {
+    const outcome = await write([{ kind: "timeout" }], receipt);
+    assert.deepEqual(outcome, { status: "unconfirmed", htmlDigest: receipt.opHtmlDigest });
+  }
 });
 
 test("a timeout whose receipt denies the batch is resent once with the same identity", async () => {
   const probe = transportOf(
     [{ kind: "timeout" }, { kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1 } }],
-    { seq: 2, htmlDigest: DIGEST, opApplied: false },
+    { seq: 2, htmlDigest: DIGEST, opSeq: null, opHtmlDigest: null, opApplied: false },
   );
   const outcome = await sendInteriorWrite({
     transport: probe.transport,
@@ -174,6 +196,8 @@ test("a timeout with a changed digest that nobody can attribute is unconfirmed, 
   const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], (_opId: string) => ({
     seq: 8,
     htmlDigest: MOVED,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: false,
   }));
   const outcome = await sendInteriorWrite({
@@ -214,7 +238,13 @@ test("a transport failure is reported as a failure, not as a conflict", async ()
 });
 
 test("retrying asks the receipt first and adopts a batch that landed", async () => {
-  const probe = transportOf([], { seq: 8, htmlDigest: MOVED, opApplied: true });
+  const probe = transportOf([], {
+    seq: 9,
+    htmlDigest: LATER,
+    opSeq: 8,
+    opHtmlDigest: MOVED,
+    opApplied: true,
+  });
   const outcome = await retryInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
@@ -227,10 +257,69 @@ test("retrying asks the receipt first and adopts a batch that landed", async () 
   assert.equal(probe.sent.length, 0, "a landed write is adopted instead of being sent again");
 });
 
+test("retrying an applied receipt without its own digest and sequence stays unconfirmed and sends nothing", async () => {
+  const probe = transportOf([], {
+    seq: 9,
+    htmlDigest: LATER,
+    opSeq: null,
+    opHtmlDigest: null,
+    opApplied: true,
+  });
+  const outcome = await retryInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(outcome, { status: "unconfirmed", htmlDigest: null });
+  assert.equal(probe.sent.length, 0, "an applied operation is never sent again");
+});
+
+test("the next edit after a recovered write uses the operation's own digest and sequence and conflicts with the later head", async () => {
+  const probe = transportOf(
+    [
+      { kind: "timeout" },
+      { kind: "response", status: 409, body: { error: "stale_artboard", currentSeq: 9, currentHtmlDigest: LATER } },
+    ],
+    (opId) =>
+      opId === OP_ID
+        ? { seq: 9, htmlDigest: LATER, opSeq: 7, opHtmlDigest: MOVED, opApplied: true }
+        : { seq: 9, htmlDigest: LATER, opSeq: null, opHtmlDigest: null, opApplied: false },
+  );
+  const first = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(first, { status: "written", seq: 7, htmlDigest: MOVED, applied: null });
+  const next = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: "op-next-0001",
+    baseSeq: first.seq,
+    baseDigest: first.htmlDigest,
+  });
+  assert.deepEqual(probe.sent[1], { ops: OPS, htmlDigest: MOVED, expectedSeq: 7, opId: "op-next-0001" });
+  assert.deepEqual(next, {
+    status: "conflict",
+    reason: "stale_artboard",
+    currentSeq: 9,
+    currentHtmlDigest: LATER,
+  });
+});
+
 test("retrying an unattributed batch sends it again with the sequence the server holds", async () => {
   const probe = transportOf([{ kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } }], {
     seq: 5,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: false,
   });
   const outcome = await retryInteriorWrite({
@@ -250,6 +339,8 @@ test("the reconcile read is always bounded by the same timeout as the write", as
   const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], {
     seq: 2,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: false,
   });
   await sendInteriorWrite({
@@ -306,11 +397,31 @@ test("the endpoint paths and the parsers keep to the wire contract", () => {
   assert.deepEqual(parseInteriorWriteStateValue({ seq: 4, htmlDigest: DIGEST, opApplied: true }), {
     seq: 4,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: true,
   });
+  assert.deepEqual(
+    parseInteriorWriteStateValue({
+      seq: 4,
+      htmlDigest: DIGEST,
+      opSeq: 3,
+      opHtmlDigest: MOVED,
+      opApplied: true,
+    }),
+    {
+      seq: 4,
+      htmlDigest: DIGEST,
+      opSeq: 3,
+      opHtmlDigest: MOVED,
+      opApplied: true,
+    },
+  );
   assert.deepEqual(parseInteriorWriteStateValue({ seq: 4, htmlDigest: DIGEST }), {
     seq: 4,
     htmlDigest: DIGEST,
+    opSeq: null,
+    opHtmlDigest: null,
     opApplied: null,
   });
   assert.equal(parseInteriorWriteStateValue({ seq: 4 }), null);

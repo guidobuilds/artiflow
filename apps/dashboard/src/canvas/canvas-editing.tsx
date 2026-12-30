@@ -378,7 +378,7 @@ export function EditingCanvas({
   }, []);
   const selectionRef = useRef(interiorSelection);
   selectionRef.current = interiorSelection;
-  const { hasWritten, sourceOf } = writes;
+  const { hasWritten, sourceOf, pendingStructureHtmlOf } = writes;
   const elementRemovedIn = useCallback(
     (document: SceneDraft, frameId: string, nodeId: string): boolean => {
       const htmlIn = (from: Scene | undefined) => {
@@ -386,11 +386,13 @@ export function EditingCanvas({
         return owner === undefined ? null : frameHtmlOf(owner);
       };
       const now = htmlIn(document.scene);
-      const before = sourceOf(frameId) ?? (hasWritten(frameId) ? null : htmlIn(session.current?.state.scene));
+      const sceneHtml = htmlIn(session.current?.state.scene);
+      const before =
+        pendingStructureHtmlOf(frameId, sceneHtml) ?? sourceOf(frameId) ?? (hasWritten(frameId) ? null : sceneHtml);
       if (now === null) return true;
       return before !== null && elementFateIn(before, now, nodeId) === "removed";
     },
-    [hasWritten, session, sourceOf],
+    [hasWritten, pendingStructureHtmlOf, session, sourceOf],
   );
   const selectionRemovedIn = useCallback(
     (document: SceneDraft): boolean => {

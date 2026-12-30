@@ -40,7 +40,7 @@ import {
 } from "../http/published-scene.ts";
 import { readerLiveSceneOf } from "../application/generation/reader-scene.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { editFrameHtml } from "../application/scene/edit-frame-html.ts";
+import { editFrameHtml, recordedFrameHtmlOf } from "../application/scene/edit-frame-html.ts";
 import {
   RETIRED_SCENE_REASONS,
   unreadableDraftRefusal,
@@ -72,6 +72,8 @@ export type FrameHtmlState = {
   readonly htmlDigest: string;
   readonly opId: string | null;
   readonly opApplied: boolean | null;
+  readonly opSeq: number | null;
+  readonly opHtmlDigest: string | null;
   readonly publishedSeq: number;
   readonly publish: PublishState;
 };
@@ -382,6 +384,7 @@ export function createSceneApp(options: SceneOptions) {
     if (artboard === null) return c.json({ error: "not_an_artboard" }, 409);
     const opId = c.req.query("opId") ?? null;
     const recorded = opId === null ? null : await store.readOperation(row.id, opId);
+    const replay = recordedFrameHtmlOf(recorded, frameId);
     c.header("cache-control", "no-store");
     return c.json({
       artifactId: row.id,
@@ -390,6 +393,8 @@ export function createSceneApp(options: SceneOptions) {
       htmlDigest: artboard.sha256,
       opId,
       opApplied: opId === null ? null : recorded?.result === "applied",
+      opSeq: replay?.seq ?? null,
+      opHtmlDigest: replay?.htmlDigest ?? null,
       publishedSeq: row.publishedSeq,
       publish: current.seq > row.publishedSeq ? "pending" : "published",
     } satisfies FrameHtmlState);

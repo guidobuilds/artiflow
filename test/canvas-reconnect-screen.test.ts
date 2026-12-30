@@ -126,7 +126,7 @@ test("an unanswered artboard write is resolved by its receipt before the decisio
     },
     state: async (_frameId, opId) => {
       calls.push(`state:${opId}`);
-      return { seq: 5, htmlDigest: DIGEST, opApplied: true };
+      return { seq: 5, htmlDigest: DIGEST, opSeq: 5, opHtmlDigest: DIGEST, opApplied: true };
     },
   };
   let pending = true;

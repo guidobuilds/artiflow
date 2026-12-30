@@ -2346,6 +2346,249 @@ test.describe("canvas editor", () => {
     return { puts: () => puts };
   };
 
+  type AnswerMode = "lost" | "slow";
+  type FirstEditKind = "delete" | "opacity" | "content";
+  const ANSWER_MODES: readonly AnswerMode[] = ["lost", "slow"];
+  const FIRST_EDIT_KINDS: readonly FirstEditKind[] = ["delete", "opacity", "content"];
+
+  const holdOrdersAnswer = async (page: Page, id: string, mode: AnswerMode) => {
+    let puts = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/frames/orders/html**`, async (route) => {
+      const request = route.request();
+      if (request.method() !== "PUT") return route.continue();
+      puts += 1;
+      if (puts > 1) return route.continue();
+      const response = await route.fetch();
+      await held;
+      if (mode === "lost") await route.abort("connectionreset").catch(() => {});
+      else await route.fulfill({ response }).catch(() => {});
+    });
+    return {
+      puts: () => puts,
+      release,
+      unroute: () => page.unroute(`**/api/artifacts/${id}/frames/orders/html**`),
+    };
+  };
+
+  const holdSceneReads = async (page: Page, id: string) => {
+    let holding = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/scene`, async (route) => {
+      if (route.request().method() === "GET" && holding) await held;
+      await route.continue().catch(() => {});
+    });
+    return {
+      hold: () => {
+        holding = true;
+      },
+      release,
+      unroute: () => page.unroute(`**/api/artifacts/${id}/scene`),
+    };
+  };
+
+  const openPropertiesScene = async (page: Page, title: string) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await newCanvas(page, title, propertiesScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    return id;
+  };
+
+  const applyFirstEdit = async (page: Page, kind: FirstEditKind) => {
+    if (kind === "delete") {
+      await deleteElement(page, "orders", "Orders", 45, "h1");
+      return;
+    }
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    if (kind === "opacity") {
+      const opacity = panel.getByRole("textbox", { name: "Opacity", exact: true });
+      await opacity.fill("50");
+      await opacity.press("Enter");
+      return;
+    }
+    const content = panel.getByRole("textbox", { name: "Content" });
+    await content.fill("Orders heading edited");
+    await content.press("ControlOrMeta+Enter");
+  };
+
+  const waitFirstEditOnServer = async (page: Page, id: string, kind: FirstEditKind) => {
+    if (kind === "delete") {
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders title");
+      return;
+    }
+    if (kind === "opacity") {
+      await expect.poll(() => artboardHtmlOf(page, id, "orders")).toMatch(/<h1[^>]*style="[^"]*opacity: ?0\.5/);
+      return;
+    }
+    await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders heading edited");
+  };
+
+  const paragraphChangeData = async (page: Page, id: string, text: string) => {
+    const current = await sceneOf(page, id);
+    return {
+      scene: {
+        ...current.scene,
+        frames: current.scene.frames.map((entry) =>
+          entry.id === "orders" ? { ...entry, html: String(entry.html).replace("Orders text", text) } : entry,
+        ),
+      },
+      expectedSeq: current.seq,
+      requestId: randomUUID(),
+    };
+  };
+
+  const saveParagraphChange = async (page: Page, id: string, data: unknown) => {
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data,
+    });
+    expect(saved.ok()).toBe(true);
+  };
+
+  const ordersElement = (page: Page, selector: string) =>
+    page.frameLocator("iframe[title='Artboard Orders']").locator(selector).first();
+
+  const pickOrdersElement = async (page: Page, selector: string) => {
+    const box = await ordersElement(page, selector).boundingBox();
+    if (box === null) throw new Error(`the ${selector} has no box`);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
+  const ensureProperties = async (page: Page) => {
+    const panel = propertiesOf(page);
+    if ((await panel.count()) === 0) await propertiesToggle(page).click();
+    return panel;
+  };
+
+  const waitForBParagraph = async (page: Page) => {
+    await expect(ordersElement(page, "p")).toContainText("Orders text from B", { timeout: 20_000 });
+  };
+
+  test("a lost or slow first-element answer shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes", async ({
+    page,
+  }) => {
+    test.slow();
+    for (const mode of ANSWER_MODES) {
+      for (const kind of FIRST_EDIT_KINDS) {
+        const id = await openPropertiesScene(page, `Lost ${mode} ${kind}`);
+        const cut = await holdOrdersAnswer(page, id, mode);
+        try {
+          await applyFirstEdit(page, kind);
+          await expect.poll(() => cut.puts()).toBe(1);
+          await waitFirstEditOnServer(page, id, kind);
+          await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+          if (mode === "lost") cut.release();
+          await waitForBParagraph(page);
+          if (mode === "slow") cut.release();
+          await expect(page.getByText("Someone changed the same part")).toHaveCount(0);
+          expect(cut.puts()).toBe(1);
+
+          await pickOrdersElement(page, "p");
+          const panel = await ensureProperties(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text from B");
+          const content = panel.getByRole("textbox", { name: "Content" });
+          await content.fill("Orders text after B");
+          await content.press("ControlOrMeta+Enter");
+          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+          const undo = buttonByName(page, "Undo");
+          await expect(undo).toBeEnabled({ timeout: 5_000 });
+          await undo.click();
+          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          await expect.poll(() => artboardHtmlOf(page, id, "orders")).not.toContain("Orders text after B");
+          const redo = buttonByName(page, "Redo");
+          await expect(redo).toBeEnabled({ timeout: 5_000 });
+          await redo.click();
+          await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
+        } finally {
+          cut.release();
+          await cut.unroute();
+        }
+      }
+    }
+  });
+
+  test("a paragraph edit before the lost or slow scene read conflicts and keeps B's text", async ({ page }) => {
+    test.slow();
+    for (const mode of ANSWER_MODES) {
+      for (const kind of FIRST_EDIT_KINDS) {
+        const id = await openPropertiesScene(page, `Before read ${mode} ${kind}`);
+        const cut = await holdOrdersAnswer(page, id, mode);
+        const scenes = await holdSceneReads(page, id);
+        try {
+          await applyFirstEdit(page, kind);
+          await expect.poll(() => cut.puts()).toBe(1);
+          await waitFirstEditOnServer(page, id, kind);
+          const data = await paragraphChangeData(page, id, "Orders text from B");
+          scenes.hold();
+          await saveParagraphChange(page, id, data);
+          const receipt = page.waitForResponse(
+            (response) =>
+              response.request().method() === "GET" &&
+              response.url().includes("/frames/orders/html") &&
+              response.url().includes("opId="),
+          );
+          if (mode === "lost") {
+            cut.release();
+            await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+          }
+          await receipt;
+          await pickOrdersElement(page, "p");
+          const panel = await ensureProperties(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders text");
+          const content = panel.getByRole("textbox", { name: "Content" });
+          await content.fill("Orders text before read");
+          await content.press("ControlOrMeta+Enter");
+          await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+          expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+          expect(await artboardHtmlOf(page, id, "orders")).not.toContain("Orders text before read");
+        } finally {
+          cut.release();
+          scenes.release();
+          await cut.unroute();
+          await scenes.unroute();
+        }
+      }
+    }
+  });
+
+  test("a draft typed in another element while the lost or slow answer is pending survives", async ({ page }) => {
+    test.slow();
+    for (const mode of ANSWER_MODES) {
+      for (const kind of FIRST_EDIT_KINDS) {
+        const id = await openPropertiesScene(page, `Draft ${mode} ${kind}`);
+        const cut = await holdOrdersAnswer(page, id, mode);
+        try {
+          await applyFirstEdit(page, kind);
+          await expect.poll(() => cut.puts()).toBe(1);
+          await waitFirstEditOnServer(page, id, kind);
+          await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+          await pickOrdersElement(page, "button");
+          const panel = await ensureProperties(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
+          const width = panel.getByRole("textbox", { name: "W", exact: true });
+          await width.fill("555");
+          await expect(width).toHaveValue("555");
+          if (mode === "lost") cut.release();
+          await waitForBParagraph(page);
+          await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
+          await expect(width).toHaveValue("555");
+        } finally {
+          cut.release();
+          await cut.unroute();
+        }
+      }
+    }
+  });
+
   test("a deletion whose answer is lost is saved without a conflict and a later edit still saves", async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1440, height: 900 });

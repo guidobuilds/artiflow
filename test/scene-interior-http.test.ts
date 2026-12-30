@@ -315,6 +315,8 @@ test("the read reports the draft sequence and the digest of the stored artboard"
     htmlDigest: sceneArtboardDigest(HTML),
     opId: null,
     opApplied: null,
+    opSeq: null,
+    opHtmlDigest: null,
     publishedSeq: 0,
     publish: "published",
   });
@@ -348,10 +350,102 @@ test("a typed patch writes the artboard, advances the sequence and answers the n
   assert.deepEqual([reread.seq, reread.htmlDigest], [1, body.htmlDigest], "the read reconciles with the write");
   const receipt = await json(await read(target, "f1", String(body.opId)));
   assert.deepEqual(
-    [receipt.opApplied, receipt.htmlDigest],
-    [true, body.htmlDigest],
+    [receipt.opApplied, receipt.htmlDigest, receipt.opSeq, receipt.opHtmlDigest],
+    [true, body.htmlDigest, body.seq, body.htmlDigest],
     "the receipt names the batch the client sent",
   );
+});
+
+test("a receipt and replay report the operation's own digest and sequence after a later change", async () => {
+  const target = world();
+  const firstRequest = {
+    ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#ff0000" }] }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "op-own-0001",
+  };
+  const applied = await json(await write(target, firstRequest));
+  assert.equal(applied.seq, 1);
+  const ownDigest = String(applied.htmlDigest);
+  const later = await json(
+    await write(target, {
+      ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#0000ff" }] }],
+      htmlDigest: ownDigest,
+      expectedSeq: 1,
+      opId: "op-later-0002",
+    }),
+  );
+  assert.equal(later.seq, 2);
+  const laterDigest = String(later.htmlDigest);
+  const laterHtml = String(target.draftHtml());
+  const receipt = await json(await read(target, "f1", "op-own-0001"));
+  assert.deepEqual(
+    [receipt.seq, receipt.htmlDigest, receipt.opApplied, receipt.opSeq, receipt.opHtmlDigest],
+    [2, laterDigest, true, 1, ownDigest],
+    "the current head and the operation's own result are separate",
+  );
+  const replayResponse = await write(target, firstRequest);
+  assert.equal(replayResponse.status, 200);
+  const replay = await json(replayResponse);
+  assert.deepEqual(
+    [replay.seq, replay.headSeq, replay.htmlDigest, replay.applied, replay.opId],
+    [1, 2, ownDigest, 0, "op-own-0001"],
+    "the replay reports the recorded sequence and digest with the current head beside them",
+  );
+  assert.equal(target.draftHtml(), laterHtml, "the replay never rewrites the later change");
+});
+
+test("an opId recorded for another frame does not carry its digest into this frame's receipt or replay", async () => {
+  const scene = sceneOf();
+  scene.frames.push({
+    id: "f2",
+    name: "Other",
+    x: 400,
+    y: 0,
+    w: 320,
+    h: 200,
+    html: HTML.replace("Text", "Other"),
+    mode: "fluid",
+    page: "page-1",
+  });
+  const target = world({ scene });
+  const otherFrameBase = sceneArtboardDigest(HTML.replace("Text", "Other"));
+  const otherRequest = {
+    ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#00ff00" }] }],
+    htmlDigest: otherFrameBase,
+    expectedSeq: 0,
+    opId: "op-other-frame-0001",
+  };
+  const applied = await json(await write(target, otherRequest, "f2"));
+  assert.equal(applied.seq, 1);
+  const ownDigest = String(applied.htmlDigest);
+  const receipt = await json(await read(target, "f1", "op-other-frame-0001"));
+  assert.deepEqual(
+    [receipt.seq, receipt.htmlDigest, receipt.opApplied, receipt.opSeq, receipt.opHtmlDigest],
+    [1, sceneArtboardDigest(HTML), true, null, null],
+    "another frame's applied operation is not this frame's result",
+  );
+  const ownReceipt = await json(await read(target, "f2", "op-other-frame-0001"));
+  assert.deepEqual(
+    [ownReceipt.opApplied, ownReceipt.opSeq, ownReceipt.opHtmlDigest],
+    [true, 1, ownDigest],
+    "its own frame still receives the operation's result",
+  );
+  const before = target.draftHtml();
+  const replayResponse = await write(
+    target,
+    {
+      ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#ff0000" }] }],
+      htmlDigest: sceneArtboardDigest(HTML),
+      expectedSeq: 1,
+      opId: "op-other-frame-0001",
+    },
+    "f1",
+  );
+  assert.equal(replayResponse.status, 409);
+  const refusal = await json(replayResponse);
+  assert.deepEqual([refusal.error, refusal.reason], ["edit_rejected", "request_payload_mismatch"]);
+  assert.equal(target.draftHtml(), before, "the other frame's identity never applies to this frame");
 });
 
 test("a typed patch saves legacy incomplete artboard html without demanding new completeness", async () => {

@@ -7,6 +7,7 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import {
   INTERIOR_WRITE_TIMEOUT_MS,
+  appliedReceiptOutcome,
   interiorHtmlPath,
   interiorSettledOf,
   parseInteriorWriteStateValue,
@@ -15,6 +16,7 @@ import {
   sendInteriorWrite,
   type InteriorWriteBody,
   type InteriorWriteOutcome,
+  type InteriorWriteState,
   type InteriorWriteTransport,
 } from "../interior-write.ts";
 import type { SceneAutosave, UncertainResolution } from "../scene-autosave.ts";
@@ -298,10 +300,11 @@ const settleDroppedSlot = async (
   const receipt = await transport.state(slot.frameId, slot.opId, INTERIOR_WRITE_TIMEOUT_MS);
   if (slot.state !== "pending") return;
   if (receipt?.opApplied === true) {
+    if (receipt.opSeq === null || receipt.opHtmlDigest === null) return;
     finishSlot(
       channel,
       slot,
-      savedEventFor(channel, slot, receipt.htmlDigest, "removed" in receipt ? receipt.removed : null),
+      savedEventFor(channel, slot, receipt.opHtmlDigest, "removed" in receipt ? receipt.removed : null),
     );
     return;
   }
@@ -373,17 +376,8 @@ const rejectedReasonOf = (raw: unknown, fallback: string): string => {
   return typeof reason === "string" ? reason : fallback;
 };
 
-const writtenFromReceipt = (receipt: {
-  readonly seq: number;
-  readonly htmlDigest: string;
-  readonly removed?: unknown;
-}): InteriorWriteOutcome => ({
-  status: "written",
-  seq: receipt.seq,
-  htmlDigest: receipt.htmlDigest,
-  applied: null,
-  ...("removed" in receipt ? { removed: receipt.removed } : {}),
-});
+const writtenFromReceipt = (receipt: InteriorWriteState): InteriorWriteOutcome =>
+  appliedReceiptOutcome(receipt) ?? { status: "unconfirmed", htmlDigest: receipt.opHtmlDigest };
 
 const fixedStateOutcome = async (
   transport: InteriorWriteTransport,
@@ -1190,6 +1184,27 @@ export function useInteriorWrites({
 
   const hasWritten = useCallback((frameId: string): boolean => channel.written.has(frameId), [channel]);
 
+  const pendingStructureHtmlOf = useCallback(
+    (frameId: string, sceneHtml: string | null): string | null => {
+      const failed = channel.failed;
+      if (failed === null || failed.frameId !== frameId) return null;
+      const queued = channel.batches.filter((batch) => batch.frameId === frameId && batch.opId !== failed.opId);
+      if (!interiorStructural(failed.ops) && !queued.some((batch) => interiorStructural(batch.ops))) return null;
+      const baseHtml =
+        exactHtmlOf(channel, frameId, failed.baseDigest) ??
+        (sceneHtml !== null && digestOfHtml(sceneHtml) === failed.baseDigest ? sceneHtml : null);
+      if (baseHtml === null) return null;
+      let html = baseHtml;
+      for (const batch of [failed, ...queued]) {
+        const applied = applyArtboardOps(html, batch.ops);
+        if (applied.rejection !== null) return null;
+        html = applied.html;
+      }
+      return html;
+    },
+    [channel],
+  );
+
   const forgetLineage = useCallback(
     (frameId?: string): void => {
       if (frameId !== undefined) {
@@ -1829,6 +1844,7 @@ export function useInteriorWrites({
     bindRun,
     bound,
     sourceOf,
+    pendingStructureHtmlOf,
     forgetLineage,
     hasWritten,
     holdsNow,
