@@ -292,6 +292,26 @@ test("Escape leaves edit mode, clears the flag and drops the listeners", () => {
   assert.deepEqual(textCommandsOf(frame), []);
 });
 
+test("a press outside the edited element ends the edit and says why", () => {
+  const frame = frameWith();
+  start(frame);
+  frame.posted.length = 0;
+  frame.emitDocument("pointerdown", { target: frame.elementAt("title") });
+  assert.deepEqual(frame.posted, [], "a press inside the edited element keeps editing");
+  frame.emitDocument("pointerdown", { target: frame.elementAt("copy") });
+  assert.equal(frame.elementAt("title").contentEditable, "inherit");
+  assert.equal(frame.elementAt("title").blurred, true);
+  const message = frame.posted.find((entry) => (entry as { type?: string }).type === "artboard:edit-text:state");
+  assert.equal((message as { endedBy?: string } | undefined)?.endedBy, "outside");
+  assert.equal(stateOf(frame.posted).editing, false);
+  frame.posted.length = 0;
+  start(frame);
+  frame.posted.length = 0;
+  frame.elementAt("title").emit("keydown", { key: "Escape", preventDefault: () => {} });
+  const escaped = frame.posted.find((entry) => (entry as { type?: string }).type === "artboard:edit-text:state");
+  assert.equal((escaped as { endedBy?: string } | undefined)?.endedBy, "escape");
+});
+
 test("the stop flag ends the edit and a later start opens the new node", () => {
   const frame = frameWith();
   start(frame);

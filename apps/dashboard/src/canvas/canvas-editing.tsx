@@ -158,6 +158,7 @@ export function EditingCanvas({
     historyQueue,
     onRetryWrite: () => writes.retry(),
     onDiscardFailedWrite: () => writes.discardFailed(),
+    focusCanvas: () => stage.current?.focus({ preventScroll: true }),
   });
   previewSessionRef.current = interior;
   const prepareFrameLock = useCallback(

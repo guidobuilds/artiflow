@@ -1379,7 +1379,7 @@ function ContentSection({
 }: {
   readonly ctx: EditContext;
   readonly layout: InspectorLayoutCode;
-  readonly onBeginTextEdit: () => void;
+  readonly onBeginTextEdit: (element: HTMLElement) => void;
 }) {
   const long = ctx.node.text.length >= INTERIOR_TEXT_LIMIT;
   const previewOnly = layout === "H5" || long;
@@ -1401,7 +1401,12 @@ function ContentSection({
         <PropertyRow label="Content">
           <div className="flex flex-col gap-2">
             <ContentPreview text={ctx.node.text} />
-            <Button variant="secondary" size="sm" disabled={ctx.disabled} onClick={onBeginTextEdit}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={ctx.disabled}
+              onClick={(event) => onBeginTextEdit(event.currentTarget)}
+            >
               Edit text on canvas
             </Button>
           </div>
@@ -1688,14 +1693,17 @@ export function HtmlInspector({
     useSavedRefusal,
     commit,
   };
-  const beginTextEdit = () => {
+  const beginTextEdit = (element: HTMLElement) => {
     if (disabled) return;
-    interior?.beginTextEdit?.({
-      id: node.id,
-      ancestors: interiorAncestorsOf(node.id),
-      tag: node.tag,
-      box: node.box,
-    } satisfies InteriorHitTest);
+    interior?.beginTextEdit?.(
+      {
+        id: node.id,
+        ancestors: interiorAncestorsOf(node.id),
+        tag: node.tag,
+        box: node.box,
+      } satisfies InteriorHitTest,
+      { kind: "properties", element },
+    );
   };
   const sectionBody = (section: InspectorSectionId): ReactNode => {
     if (section === "content")

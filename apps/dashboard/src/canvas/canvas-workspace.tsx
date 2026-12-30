@@ -658,7 +658,11 @@ export function CanvasWorkspace({
     },
     DISMISS_LEVEL.oldVersion,
   );
-  useDismissLayer(interior.interiorText !== null, interior.stopInteriorText, DISMISS_LEVEL.textEdit);
+  useDismissLayer(
+    interior.interiorText !== null,
+    () => interior.stopInteriorText({ restoreFocus: true }),
+    DISMISS_LEVEL.textEdit,
+  );
   useDismissLayer(interaction !== null, closeInteraction, DISMISS_LEVEL.interaction);
   useDismissLayer(
     interiorSelection !== null,

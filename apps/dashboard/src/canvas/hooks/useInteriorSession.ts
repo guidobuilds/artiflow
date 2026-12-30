@@ -17,6 +17,7 @@ import {
   type InteriorPoint,
   type InteriorSelection,
   type InteriorTextEdit,
+  type InteriorTextOrigin,
   type InteriorView,
 } from "../interior-selection.ts";
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
@@ -64,6 +65,26 @@ export const INTERIOR_EDIT_TIMEOUT = "The artboard stopped answering. The change
 
 export const interiorLeftIssueNoticeOf = (name: string, reason: InteriorFailure | "timeout" | "changed"): string =>
   `${name}: the change was not saved. ${reason === "missing-node" ? "That element is no longer in the artboard." : "Select it and try again."}`;
+
+type FocusNode = {
+  readonly isConnected: boolean;
+  readonly disabled?: boolean;
+  closest(selector: string): unknown;
+  focus(options?: { readonly preventScroll?: boolean }): void;
+};
+
+type FocusDocument = {
+  readonly activeElement: unknown;
+  readonly body: unknown;
+  querySelector(selector: string): FocusNode | null;
+  addEventListener(type: string, listener: (event: { readonly target: unknown }) => void, capture?: boolean): void;
+  removeEventListener(type: string, listener: (event: { readonly target: unknown }) => void, capture?: boolean): void;
+};
+
+const focusDocumentOf = (): FocusDocument | null => {
+  const candidate = (globalThis as { readonly document?: unknown }).document;
+  return typeof candidate === "object" && candidate !== null ? (candidate as FocusDocument) : null;
+};
 
 const savedValueText = <T>(value: InteriorValue<T>, format: (item: T) => string, missing: string): string => {
   if (value.state === "unsupported") return value.label;
@@ -305,6 +326,7 @@ export function useInteriorSession({
   historyQueue,
   onRetryWrite,
   onDiscardFailedWrite,
+  focusCanvas,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
@@ -325,6 +347,7 @@ export function useInteriorSession({
   historyQueue?: InteriorHistoryQueue;
   onRetryWrite?: () => void | Promise<void>;
   onDiscardFailedWrite?: () => { readonly ops: readonly ArtboardOp[]; readonly frameId: string } | null;
+  focusCanvas?: () => void;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
@@ -371,6 +394,8 @@ export function useInteriorSession({
         readonly tag: string;
         readonly frameId: string;
         readonly opened: InteriorTextState | null;
+        readonly origin: InteriorTextOrigin | undefined;
+        readonly restoreFocus: boolean;
       }
     >(),
   );
@@ -390,6 +415,60 @@ export function useInteriorSession({
   onRetryWriteRef.current = onRetryWrite;
   const onDiscardFailedWriteRef = useRef(onDiscardFailedWrite);
   onDiscardFailedWriteRef.current = onDiscardFailedWrite;
+  const focusCanvasRef = useRef(focusCanvas);
+  focusCanvasRef.current = focusCanvas;
+  const pendingTextFocusRef = useRef<{
+    readonly origin: InteriorTextOrigin | undefined;
+    readonly snapshot: InteriorSnapshot | null;
+  } | null>(null);
+  const textFocusWaiting = (): boolean => {
+    const doc = focusDocumentOf();
+    if (doc === null) return false;
+    const active = doc.activeElement;
+    if (active === null || active === doc.body) return true;
+    return (
+      typeof active === "object" && active !== null && (active as { readonly tagName?: unknown }).tagName === "IFRAME"
+    );
+  };
+  const restoreTextFocus = useCallback((origin: InteriorTextOrigin | undefined) => {
+    const doc = focusDocumentOf();
+    if (doc === null) return;
+    if (origin?.kind === "properties") {
+      const element = origin.element as unknown as FocusNode | null;
+      if (element !== null && element.isConnected && element.disabled !== true && element.closest("[inert]") === null) {
+        element.focus({ preventScroll: true });
+        return;
+      }
+    }
+    const focus = focusCanvasRef.current;
+    if (focus !== undefined) {
+      focus();
+      return;
+    }
+    doc.querySelector(".canvas-stage")?.focus({ preventScroll: true });
+  }, []);
+  const scheduleTextFocus = useCallback(
+    (origin: InteriorTextOrigin | undefined, waitForSnapshot: boolean) => {
+      if (!waitForSnapshot) {
+        restoreTextFocus(origin);
+        return;
+      }
+      const pending = { origin, snapshot: interiorSnapshotRef.current };
+      pendingTextFocusRef.current = pending;
+      setTimeout(() => {
+        if (pendingTextFocusRef.current !== pending) return;
+        pendingTextFocusRef.current = null;
+        if (textFocusWaiting()) restoreTextFocus(pending.origin);
+      }, INTERIOR_BRIDGE_TIMEOUT_MS);
+    },
+    [restoreTextFocus],
+  );
+  useEffect(() => {
+    const pending = pendingTextFocusRef.current;
+    if (pending === null || interiorSnapshot === pending.snapshot) return;
+    pendingTextFocusRef.current = null;
+    if (textFocusWaiting()) restoreTextFocus(pending.origin);
+  }, [interiorSnapshot, restoreTextFocus]);
   const refusalState = useCallback((next: InteriorWriteRefusal | null) => {
     interiorWriteRefusalRef.current = next;
     setInteriorWriteRefusal(next);
@@ -1219,7 +1298,7 @@ export function useInteriorSession({
     [interiorSelection, requestInteriorMove, requestInteriorSnapshot],
   );
   const beginTextEdit = useCallback(
-    (hit: InteriorHitTest) => {
+    (hit: InteriorHitTest, origin: InteriorTextOrigin = { kind: "canvas" }) => {
       const channel = interiorChannel.current;
       const view = interiorView.current;
       if (view.frameId !== null && lockedInteriorFrame(view.frameId)) {
@@ -1238,6 +1317,7 @@ export function useInteriorSession({
         state: null,
         text: "",
         notice: null,
+        origin,
       };
       interiorTextRef.current = next;
       setInteriorText(next);
@@ -1270,9 +1350,18 @@ export function useInteriorSession({
                 tag: pendingStop.tag,
                 frameId: pendingStop.frameId,
                 opened: pendingStop.opened,
+                origin: pendingStop.origin,
+                restoreFocus: pendingStop.restoreFocus,
               }
             : !reply.state.editing && open !== null && open.requestId === reply.requestId
-              ? { nodeId: open.hit.id, tag: open.hit.tag, frameId: open.frameId, opened: interiorTextOpenedRef.current }
+              ? {
+                  nodeId: open.hit.id,
+                  tag: open.hit.tag,
+                  frameId: open.frameId,
+                  opened: interiorTextOpenedRef.current,
+                  origin: open.origin,
+                  restoreFocus: reply.endedBy === "escape",
+                }
               : null;
         if (closing !== null) {
           if (pendingStop !== undefined) {
@@ -1337,6 +1426,8 @@ export function useInteriorSession({
             if (history !== undefined) recordHistoryWrite(target, closing.nodeId, history, result);
             updateOptimistic(closing.frameId, closing.nodeId, ops);
           }
+          if (closing.restoreFocus)
+            scheduleTextFocus(closing.origin, closing.origin?.kind === "properties" && ops.length > 0);
           return;
         }
         const current = interiorTextRef.current;
@@ -1589,35 +1680,61 @@ export function useInteriorSession({
       settle,
       syncPendingTextStopFrames,
       take,
+      restoreTextFocus,
+      scheduleTextFocus,
     ],
   );
 
-  const stopInteriorText = useCallback(() => {
-    const editingText = interiorTextRef.current;
-    if (editingText === null) return;
-    interiorTextRef.current = null;
-    setInteriorText(null);
-    pendingTextStopsRef.current.set(editingText.requestId, {
-      nodeId: editingText.hit.id,
-      tag: editingText.hit.tag,
-      frameId: editingText.frameId,
-      opened: interiorTextOpenedRef.current,
-    });
-    interiorTextOpenedRef.current = null;
-    syncPendingTextStopFrames();
-    interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
-    setTimeout(() => {
-      if (!pendingTextStopsRef.current.has(editingText.requestId)) return;
-      pendingTextStopsRef.current.delete(editingText.requestId);
-      syncPendingTextStopFrames();
-      setInteriorEditNotice({
-        frameId: editingText.frameId,
+  const stopInteriorText = useCallback(
+    (options?: { readonly restoreFocus?: boolean }) => {
+      const editingText = interiorTextRef.current;
+      if (editingText === null) return;
+      interiorTextRef.current = null;
+      setInteriorText(null);
+      pendingTextStopsRef.current.set(editingText.requestId, {
         nodeId: editingText.hit.id,
-        text: "The artboard stopped answering. The text edit was not saved; try it again.",
+        tag: editingText.hit.tag,
+        frameId: editingText.frameId,
+        opened: interiorTextOpenedRef.current,
+        origin: editingText.origin,
+        restoreFocus: options?.restoreFocus === true,
       });
-      requestInteriorSnapshot();
-    }, INTERIOR_BRIDGE_TIMEOUT_MS);
-  }, [requestInteriorSnapshot, syncPendingTextStopFrames]);
+      interiorTextOpenedRef.current = null;
+      syncPendingTextStopFrames();
+      interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
+      setTimeout(() => {
+        if (!pendingTextStopsRef.current.has(editingText.requestId)) return;
+        pendingTextStopsRef.current.delete(editingText.requestId);
+        syncPendingTextStopFrames();
+        setInteriorEditNotice({
+          frameId: editingText.frameId,
+          nodeId: editingText.hit.id,
+          text: "The artboard stopped answering. The text edit was not saved; try it again.",
+        });
+        requestInteriorSnapshot();
+      }, INTERIOR_BRIDGE_TIMEOUT_MS);
+    },
+    [requestInteriorSnapshot, syncPendingTextStopFrames],
+  );
+  useEffect(() => {
+    if (interiorText === null) return;
+    const doc = focusDocumentOf();
+    if (doc === null) return;
+    const onPointerDown = (event: { readonly target: unknown }) => {
+      const target = event.target as { closest?: (selector: string) => unknown } | null;
+      if (
+        target !== null &&
+        typeof target.closest === "function" &&
+        target.closest(
+          '.canvas-interior[data-kind="text"], [role="toolbar"], [role="dialog"], [role="menu"], [role="listbox"]',
+        ) !== null
+      )
+        return;
+      stopInteriorText();
+    };
+    doc.addEventListener("pointerdown", onPointerDown, true);
+    return () => doc.removeEventListener("pointerdown", onPointerDown, true);
+  }, [interiorText, stopInteriorText]);
   const settleFrameForLock = useCallback(
     async (frameId: string): Promise<void> => {
       propertyEdits.flush();

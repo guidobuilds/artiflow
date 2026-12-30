@@ -32,7 +32,7 @@ type HarnessLocator = {
 
 type HarnessFrame = {
   readonly url: () => string;
-  readonly evaluate: <T>(fn: () => T | Promise<T>) => Promise<T>;
+  readonly evaluate: <T, A = undefined>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
 };
 
 type HarnessPage = {
@@ -78,14 +78,18 @@ import { elementFateIn } from "/src/canvas/element-fate-dom.ts";
 import { useInteriorWrites } from "/src/canvas/hooks/useInteriorWrites.ts";
 import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
 import { useSceneHistory } from "/src/canvas/hooks/useSceneHistory.ts";
+import { useCanvasShortcuts } from "/src/canvas/hooks/useCanvasShortcuts.ts";
+import { InteriorTextToolbar } from "/src/canvas/interior-text-toolbar.tsx";
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { ScenePinsSuppressed } from "/src/canvas/scene-comments.tsx";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { useDismissLayer } from "/src/components/ui/use-dismiss-layer.ts";
+import { DISMISS_LEVEL } from "/src/components/ui/dismiss-stack.ts";
 import { pickBodyOf } from "/__artboard_pick_helper__.ts";
 
 const ARTIFACT = "design-1";
 const FRAME = "frame-1";
-const INITIAL = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><main><p style="margin:0;opacity:0.6">Hello</p><p style="margin:0">Other</p></main></body></html>';
+const INITIAL = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><main><p style="margin:0;opacity:0.6">Hello</p><p style="margin:0">Other</p><p style="margin:0">Formatted <strong>bold</strong> text</p></main></body></html>';
 const stored = { html: INITIAL, seq: 0 };
 const calls = { puts: [], picks: [] };
 let forceConflict = false;
@@ -161,7 +165,9 @@ function App() {
   const previewRef = useRef(null);
   const selectionRef = useRef(null);
   const bindRunRef = useRef(0);
+  const stageRef = useRef(null);
   const [preview, setPreview] = useState({ status: "loading", key: null });
+  const [propertiesOpen, setPropertiesOpen] = useState(true);
   const writes = useInteriorWrites({
     artifactId: ARTIFACT,
     frame,
@@ -218,6 +224,7 @@ function App() {
     },
     onRetryWrite: () => writes.retry(),
     onDiscardFailedWrite: () => writes.discardFailed(),
+    focusCanvas: () => stageRef.current?.focus({ preventScroll: true }),
   });
   previewRef.current = interior;
   selectionRef.current = interior.interiorSelection;
@@ -256,6 +263,37 @@ function App() {
     copyLink: { control: enabled, notice: null, run: async () => {} },
     download: { control: enabled, pending: false, notice: null, error: null, run: () => {} },
   };
+  useDismissLayer(element !== null && propertiesOpen, () => setPropertiesOpen(false), DISMISS_LEVEL.panel);
+  useDismissLayer(
+    interior.interiorText !== null,
+    () => interior.stopInteriorText({ restoreFocus: true }),
+    DISMISS_LEVEL.textEdit,
+  );
+  useDismissLayer(
+    element !== null,
+    () => interior.clearInteriorSelection(),
+    DISMISS_LEVEL.selection,
+  );
+  useCanvasShortcuts({
+    enabled: true,
+    selected: [],
+    readOnly: false,
+    sceneWrites: true,
+    scene,
+    session,
+    interiorSelection: interior.interiorSelection,
+    interiorSnapshotRef: interior.interiorSnapshotRef,
+    interiorStructureRef: interior.interiorStructureRef,
+    stepFrame: () => {},
+    editScene: () => {},
+    endTextEdit: () => {},
+    redo: history.redo,
+    undo: history.undo,
+    requestInteriorMove: interior.requestInteriorMove,
+    requestInteriorSnapshot: interior.requestInteriorSnapshot,
+    setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
+    setSelected: () => {},
+  });
   globalThis.__editApi = {
     select: (tag = "p", index = 0) => {
       const snapshot = interior.interiorSnapshotRef.current;
@@ -271,6 +309,12 @@ function App() {
       return found.node.id;
     },
     requestSnapshot: () => interior.requestInteriorSnapshot(),
+    beginTextEditFromCanvas: () => {
+      const current = interior.interiorSelection;
+      if (current === null) return false;
+      interior.beginTextEdit(current.hit);
+      return true;
+    },
     undo: () => history.undo(),
     redo: () => history.redo(),
     enqueueFixed: (ops) =>
@@ -301,6 +345,19 @@ function App() {
       written: writes.written.get(FRAME) || null,
       reloadVersion: typeof writes.reloadVersion === "function" ? writes.reloadVersion(FRAME) : null,
       activeLabel: document.activeElement instanceof HTMLElement ? document.activeElement.getAttribute("aria-label") : null,
+      active: document.activeElement instanceof HTMLElement
+        ? {
+            tag: document.activeElement.tagName,
+            id: document.activeElement.id || null,
+            label: document.activeElement.getAttribute("aria-label"),
+            text: (document.activeElement.textContent || "").trim().slice(0, 120),
+            className: typeof document.activeElement.className === "string" ? document.activeElement.className : "",
+            isIframe: document.activeElement.tagName === "IFRAME",
+          }
+        : null,
+      editingText: interior.interiorText !== null,
+      textReady: interior.interiorText !== null && interior.interiorText.state !== null,
+      panelOpen: element !== null && propertiesOpen,
       panelText: document.querySelector("#card-inspector") ? document.querySelector("#card-inspector").textContent || "" : "",
     }),
   };
@@ -315,33 +372,55 @@ function App() {
         null,
         createElement(
           "div",
-          { id: "card-frame", style: { position: "absolute", left: "0px", top: "0px", width: "400px", height: "300px" } },
-          createElement(ArtboardCard, {
-            designId: ARTIFACT,
-            frame,
-            systemSignature: "",
-            interactive: false,
-            textEditing: false,
-            interiorChannel: interior.interiorChannel,
-            onInteriorReply: (reply) => {
-              if (holdReplies && reply.kind === "patch") {
-                heldReplies.push(reply);
-                return;
-              }
-              interior.onInteriorReply(reply);
-            },
-            suppressed: writes.suppressed(frame),
-            savedVersion: writes.savedVersion(FRAME),
-            reloadVersion: typeof writes.reloadVersion === "function" ? writes.reloadVersion(FRAME) : null,
-            replaceWhileLoading: true,
-            onPreviewStatusChange: (status, key) =>
-              setPreview((current) => (current.status === status && current.key === key ? current : { status, key })),
-          }),
+          {
+            id: "stage",
+            ref: stageRef,
+            tabIndex: -1,
+            className: "canvas-stage",
+            style: { position: "relative", width: "400px", height: "300px" },
+          },
+          createElement(
+            "div",
+            { id: "card-frame", style: { position: "absolute", left: "0px", top: "0px", width: "400px", height: "300px" } },
+            createElement(ArtboardCard, {
+              designId: ARTIFACT,
+              frame,
+              systemSignature: "",
+              interactive: false,
+              textEditing: interior.interiorText !== null,
+              interiorChannel: interior.interiorChannel,
+              onInteriorReply: (reply) => {
+                if (holdReplies && reply.kind === "patch") {
+                  heldReplies.push(reply);
+                  return;
+                }
+                interior.onInteriorReply(reply);
+              },
+              suppressed: writes.suppressed(frame),
+              savedVersion: writes.savedVersion(FRAME),
+              reloadVersion: typeof writes.reloadVersion === "function" ? writes.reloadVersion(FRAME) : null,
+              replaceWhileLoading: true,
+              onPreviewStatusChange: (status, key) =>
+                setPreview((current) => (current.status === status && current.key === key ? current : { status, key })),
+            }),
+          ),
         ),
+        interior.interiorText === null
+          ? null
+          : createElement(
+              "div",
+              { style: { position: "fixed", left: "420px", top: "320px", zIndex: 10 } },
+              createElement(InteriorTextToolbar, {
+                edit: interior.interiorText,
+                geometry: { left: 0, top: 0, anchor: "above", inverse: 1 },
+                onFormat: () => {},
+                onStop: () => interior.stopInteriorText({ restoreFocus: true }),
+              }),
+            ),
         createElement(
           "div",
           { id: "card-inspector", style: { position: "absolute", left: "420px", top: "0px", width: "360px" } },
-          element === null
+          element === null || !propertiesOpen
             ? null
             : createElement(
                 PropertyEditsProvider,
@@ -519,6 +598,17 @@ type EditSnapshot = {
   readonly written: { readonly from: string; readonly to: string } | null;
   readonly reloadVersion: string | null;
   readonly activeLabel: string | null;
+  readonly active: {
+    readonly tag: string;
+    readonly id: string | null;
+    readonly label: string | null;
+    readonly text: string;
+    readonly className: string;
+    readonly isIframe: boolean;
+  } | null;
+  readonly editingText: boolean;
+  readonly textReady: boolean;
+  readonly panelOpen: boolean;
   readonly panelText: string;
 };
 
@@ -564,31 +654,57 @@ const selectElement = async (page: HarnessPage, index = 0): Promise<string> => {
   return nodeId;
 };
 
-const iframeDoc = async <T>(page: HarnessPage, fn: () => T): Promise<T> => {
+const iframeDoc = async <T, A = undefined>(page: HarnessPage, fn: (arg: A) => T, arg?: A): Promise<T> => {
   const frames = page.frames().filter((frame) => frame.url() === "about:srcdoc");
   assert.ok(frames.length > 0, "the artboard iframe exists");
   const frame = frames[frames.length - 1];
   assert.ok(frame !== undefined);
-  return frame.evaluate(fn);
+  return frame.evaluate(fn, arg);
 };
 
-const iframeParagraph = (page: HarnessPage) =>
+const iframeParagraph = (page: HarnessPage, index = 0) =>
+  iframeDoc(
+    page,
+    (at: number) => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelectorAll: (selector: string) => readonly {
+              readonly style: { readonly opacity: string };
+              readonly textContent: string | null;
+              readonly innerHTML: string;
+            }[];
+          };
+        }
+      ).document;
+      const paragraphs = doc.querySelectorAll("p");
+      const paragraph = paragraphs[at] ?? null;
+      return {
+        count: paragraphs.length,
+        opacity: paragraph?.style.opacity ?? "",
+        text: paragraph?.textContent ?? "",
+        html: paragraph?.innerHTML ?? "",
+      };
+    },
+    index,
+  );
+
+const iframeActive = (page: HarnessPage) =>
   iframeDoc(page, () => {
     const doc = (
       globalThis as unknown as {
         document: {
-          querySelector: (
-            selector: string,
-          ) => { readonly style: { readonly opacity: string }; readonly textContent: string | null } | null;
-          querySelectorAll: (selector: string) => { readonly length: number };
+          activeElement: {
+            readonly tagName?: string;
+            getAttribute?: (name: string) => string | null;
+          } | null;
         };
       }
     ).document;
-    const paragraph = doc.querySelector("p");
+    const active = doc.activeElement;
     return {
-      count: doc.querySelectorAll("p").length,
-      opacity: paragraph?.style.opacity ?? "",
-      text: paragraph?.textContent ?? "",
+      tag: active?.tagName ?? "",
+      editable: active?.getAttribute?.("contenteditable") ?? "",
     };
   });
 
@@ -647,6 +763,303 @@ const settleHistory = async (page: HarnessPage, settle: () => Promise<void>) => 
     "the history run settles",
   );
 };
+
+const selectFormatted = async (page: HarnessPage): Promise<string> => {
+  const nodeId = await selectElement(page, 2);
+  await until(
+    async () => (await snapshotOf(page)).snapshotNode?.text ?? null,
+    (text) => text === "Formatted bold text",
+    "the formatted paragraph snapshot arrives",
+  );
+  return nodeId;
+};
+
+const waitTextEditing = async (page: HarnessPage) => {
+  await until(
+    async () => {
+      const snapshot = await snapshotOf(page);
+      const active = await iframeActive(page);
+      return { editing: snapshot.editingText, ready: snapshot.textReady, active };
+    },
+    (state) => state.editing && state.ready && state.active.tag === "P" && state.active.editable === "true",
+    "text editing starts in the iframe",
+  );
+};
+
+const startTextEditFromProperties = async (page: HarnessPage) => {
+  const button = page.getByRole("button", { name: "Edit text on canvas" });
+  await button.waitFor({ timeout: 10_000 });
+  await button.click();
+  await waitTextEditing(page);
+};
+
+const startTextEditFromCanvas = async (page: HarnessPage) => {
+  const started = await callEdit<boolean>(page, "beginTextEditFromCanvas");
+  assert.equal(started, true, "the canvas started the text edit");
+  await waitTextEditing(page);
+};
+
+test(
+  "Escape from Properties returns focus to the button and undo restores the formatted HTML",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    await openHarness(async (page) => {
+      const selected = await selectFormatted(page);
+      await startTextEditFromProperties(page);
+      await page.keyboard.type("Changed");
+      await until(
+        async () => (await iframeParagraph(page, 2)).text,
+        (text) => text === "Changed",
+        "the typed text replaces the paragraph",
+      );
+      await page.keyboard.press("Escape");
+      await until(
+        async () => {
+          const snapshot = await snapshotOf(page);
+          return {
+            editing: snapshot.editingText,
+            active: snapshot.active,
+            selection: snapshot.selection,
+            panelOpen: snapshot.panelOpen,
+            server: snapshot.serverHtml,
+          };
+        },
+        (state) =>
+          !state.editing &&
+          state.server.includes(">Changed</p>") &&
+          state.active?.className === "canvas-stage" &&
+          state.panelOpen &&
+          state.selection?.hit.id === selected,
+        "Escape saves and returns focus to the canvas when the Properties button is gone",
+      );
+      assert.equal((await iframeParagraph(page, 2)).html, "Changed");
+      assert.match((await snapshotOf(page)).panelText, /Changed/);
+      await page.keyboard.press("Meta+z");
+      await until(
+        async () => {
+          const paragraph = await iframeParagraph(page, 2);
+          const snapshot = await snapshotOf(page);
+          return {
+            html: paragraph.html,
+            server: snapshot.serverHtml,
+            panel: snapshot.panelText,
+            node: snapshot.snapshotNode?.text ?? null,
+            busy: snapshot.history.busy,
+          };
+        },
+        (state) =>
+          state.html === "Formatted <strong>bold</strong> text" &&
+          state.server.includes("Formatted <strong>bold</strong> text") &&
+          state.panel.includes("Formatted bold text") &&
+          state.node === "Formatted bold text" &&
+          !state.busy,
+        "Cmd+Z restores the earlier formatted HTML in the iframe, panel and server",
+      );
+      assert.match((await snapshotOf(page)).serverHtml, /Formatted <strong>bold<\/strong> text/);
+      await page.keyboard.press("Meta+Shift+z");
+      await until(
+        async () => {
+          const paragraph = await iframeParagraph(page, 2);
+          const snapshot = await snapshotOf(page);
+          return {
+            html: paragraph.html,
+            server: snapshot.serverHtml,
+            panel: snapshot.panelText,
+            node: snapshot.snapshotNode?.text ?? null,
+            busy: snapshot.history.busy,
+          };
+        },
+        (state) =>
+          state.html === "Changed" &&
+          state.server.includes(">Changed</p>") &&
+          state.panel.includes("Changed") &&
+          state.node === "Changed" &&
+          !state.busy,
+        "Cmd+Shift+Z brings the edited HTML back",
+      );
+    });
+  },
+);
+
+test(
+  "Escape from Properties returns focus to the button when it is still there and Cmd+Z undoes from it",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    await openHarness(async (page) => {
+      const selected = await selectFormatted(page);
+      await startTextEditFromProperties(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.type(" more");
+      await until(
+        async () => {
+          const paragraph = await iframeParagraph(page, 2);
+          return { text: paragraph.text, html: paragraph.html };
+        },
+        (paragraph) =>
+          paragraph.text === "Formatted bold text more" && paragraph.html.includes("<strong>bold</strong>"),
+        "typing keeps the inline formatting",
+      );
+      await page.keyboard.press("Escape");
+      await until(
+        async () => {
+          const snapshot = await snapshotOf(page);
+          return {
+            editing: snapshot.editingText,
+            active: snapshot.active,
+            selection: snapshot.selection,
+            panelOpen: snapshot.panelOpen,
+            server: snapshot.serverHtml,
+          };
+        },
+        (state) =>
+          !state.editing &&
+          state.server.includes("Formatted <strong>bold</strong> text more") &&
+          state.active?.tag === "BUTTON" &&
+          state.active.text === "Edit text on canvas" &&
+          state.panelOpen &&
+          state.selection?.hit.id === selected,
+        "Escape saves and returns focus to the Edit text on canvas button",
+      );
+      await page.keyboard.press("Meta+z");
+      await until(
+        async () => {
+          const paragraph = await iframeParagraph(page, 2);
+          const snapshot = await snapshotOf(page);
+          return {
+            html: paragraph.html,
+            server: snapshot.serverHtml,
+            panel: snapshot.panelText,
+            node: snapshot.snapshotNode?.text ?? null,
+            busy: snapshot.history.busy,
+          };
+        },
+        (state) =>
+          state.html === "Formatted <strong>bold</strong> text" &&
+          state.server.includes("Formatted <strong>bold</strong> text") &&
+          state.panel.includes("Formatted bold text") &&
+          !state.panel.includes("Formatted bold text more") &&
+          state.node === "Formatted bold text" &&
+          !state.busy,
+        "Cmd+Z from the focused button restores the earlier HTML",
+      );
+      await page.keyboard.press("Meta+Shift+z");
+      await until(
+        async () => {
+          const paragraph = await iframeParagraph(page, 2);
+          const snapshot = await snapshotOf(page);
+          return {
+            html: paragraph.html,
+            server: snapshot.serverHtml,
+            node: snapshot.snapshotNode?.text ?? null,
+            busy: snapshot.history.busy,
+          };
+        },
+        (state) =>
+          state.html === "Formatted <strong>bold</strong> text more" &&
+          state.server.includes("Formatted <strong>bold</strong> text more") &&
+          state.node === "Formatted bold text more" &&
+          !state.busy,
+        "Cmd+Shift+Z from the focused button brings the edit back",
+      );
+    });
+  },
+);
+
+test(
+  "Escape from the canvas returns focus to the stage with the element selected",
+  { skip: NO_BROWSER_REASON },
+  async () => {
+    await openHarness(async (page) => {
+      const selected = await selectFormatted(page);
+      await startTextEditFromCanvas(page);
+      await page.keyboard.type("Changed");
+      await until(
+        async () => (await iframeParagraph(page, 2)).text,
+        (text) => text === "Changed",
+        "the typed text replaces the paragraph",
+      );
+      await page.keyboard.press("Escape");
+      const state = await until(
+        async () => {
+          const snapshot = await snapshotOf(page);
+          return {
+            editing: snapshot.editingText,
+            active: snapshot.active,
+            selection: snapshot.selection,
+            server: snapshot.serverHtml,
+          };
+        },
+        (snapshot) =>
+          !snapshot.editing &&
+          snapshot.server.includes(">Changed</p>") &&
+          snapshot.active?.className === "canvas-stage" &&
+          snapshot.selection?.hit.id === selected,
+        "Escape saves and returns focus to the canvas",
+      );
+      assert.equal(state.active?.tag, "DIV");
+      assert.equal(state.active?.isIframe, false);
+    });
+  },
+);
+
+test("Done in the text bar returns focus by where editing started", { skip: NO_BROWSER_REASON }, async () => {
+  await openHarness(async (page) => {
+    await selectFormatted(page);
+    await startTextEditFromProperties(page);
+    const done = page.getByRole("button", { name: "Done" });
+    await done.waitFor({ timeout: 10_000 });
+    await done.click();
+    await until(
+      async () => {
+        const snapshot = await snapshotOf(page);
+        return { editing: snapshot.editingText, active: snapshot.active };
+      },
+      (state) => !state.editing && state.active?.tag === "BUTTON" && state.active.text === "Edit text on canvas",
+      "Done returns focus to the Properties button",
+    );
+    await startTextEditFromCanvas(page);
+    const doneAgain = page.getByRole("button", { name: "Done" });
+    await doneAgain.waitFor({ timeout: 10_000 });
+    await doneAgain.click();
+    await until(
+      async () => {
+        const snapshot = await snapshotOf(page);
+        return { editing: snapshot.editingText, active: snapshot.active };
+      },
+      (state) => !state.editing && state.active?.className === "canvas-stage",
+      "Done returns focus to the canvas",
+    );
+  });
+});
+
+test("pressing somewhere else ends editing with focus where pressed", { skip: NO_BROWSER_REASON }, async () => {
+  await openHarness(async (page) => {
+    const selected = await selectFormatted(page);
+    await startTextEditFromProperties(page);
+    const field = opacityField(page);
+    await field.waitFor({ timeout: 10_000 });
+    await field.click();
+    const state = await until(
+      async () => {
+        const snapshot = await snapshotOf(page);
+        return {
+          editing: snapshot.editingText,
+          activeLabel: snapshot.activeLabel,
+          active: snapshot.active,
+          selection: snapshot.selection,
+          panelOpen: snapshot.panelOpen,
+        };
+      },
+      (snapshot) =>
+        !snapshot.editing &&
+        snapshot.activeLabel === "Opacity" &&
+        snapshot.selection?.hit.id === selected &&
+        snapshot.panelOpen,
+      "pressing the Opacity field ends editing and keeps focus there",
+    );
+    assert.equal(state.active?.isIframe, false);
+  });
+});
 
 test("opacity undo and redo change the iframe and the field", { skip: NO_BROWSER_REASON }, async () => {
   await openHarness(async (page) => {
@@ -740,7 +1153,7 @@ test("a structural write reloads the preview and shows it", { skip: NO_BROWSER_R
     );
     await until(
       async () => (await iframeParagraph(page)).count,
-      (count) => count === 1,
+      (count) => count === 2,
       "the reload removes the paragraph",
     );
     const after = await snapshotOf(page);

@@ -131,7 +131,7 @@ export function useInteriorPointer({
     channel.focus();
     channel.format(current.requestId, format);
   };
-  const stopTextEdit = stopInteriorText;
+  const stopTextEdit = () => stopInteriorText({ restoreFocus: true });
   const startInteriorElementDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame): boolean => {
     const target = artboardFrame;
     const current = interiorSelection;

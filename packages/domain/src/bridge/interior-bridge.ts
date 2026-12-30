@@ -934,7 +934,13 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       range: { start: 0, end: text.length },
     };
   };
-  const postStateWith = (requestId) => post({ type: "artboard:edit-text:state", requestId: requestId, state: stateOf() });
+  const postStateWith = (requestId, endedBy) =>
+    post({
+      type: "artboard:edit-text:state",
+      requestId: requestId,
+      state: stateOf(),
+      ...(endedBy ? { endedBy: endedBy } : {}),
+    });
   const applyFormat = (format) => {
     if (!edit) return "not-editing";
     if (!selectionInside()) return "no-selection";
@@ -979,7 +985,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     if (key === "Escape" || key === "Esc") {
       if (event && typeof event.preventDefault === "function") event.preventDefault();
       const previous = stopEdit();
-      if (previous) postStateWith(previous.requestId);
+      if (previous) postStateWith(previous.requestId, "escape");
       return;
     }
     if (key === "Enter") {
@@ -1302,6 +1308,13 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     }
   });
   if (typeof document.addEventListener === "function") {
+    document.addEventListener("pointerdown", (event) => {
+      if (!edit) return;
+      const target = event && event.target ? event.target : null;
+      if (target && containsNode(edit.element, target)) return;
+      const previous = stopEdit();
+      if (previous) postStateWith(previous.requestId, "outside");
+    });
     document.addEventListener("keydown", (event) => {
       if (!event || event.defaultPrevented || event.isComposing || edit) return;
       const key = String(event.key || "");

@@ -135,11 +135,19 @@ export type InteriorBridgeReply =
       readonly changed: boolean;
     }
   | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure }
-  | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
+  | {
+      readonly kind: "text-state";
+      readonly requestId: string;
+      readonly state: InteriorTextState;
+      readonly endedBy?: "escape" | "outside";
+    }
   | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
   | { readonly kind: "format"; readonly requestId: string; readonly outcome: InteriorTextOutcome };
 
 export type InteriorReplyContext = { readonly nonce: string; readonly source: unknown; readonly frame: unknown };
+
+export type InteriorTextOrigin =
+  { readonly kind: "canvas" } | { readonly kind: "properties"; readonly element: HTMLElement | null };
 
 export type InteriorTextEdit = {
   readonly frameId: string;
@@ -149,6 +157,7 @@ export type InteriorTextEdit = {
   readonly state: InteriorTextState | null;
   readonly text: string;
   readonly notice: string | null;
+  readonly origin?: InteriorTextOrigin;
 };
 
 export type InteriorTextToolbarGeometry = {
@@ -340,7 +349,13 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
     return { kind: "error", requestId, reason: record.reason as InteriorFailure };
   }
   if (record.type === "artboard:edit-text:state") {
-    return { kind: "text-state", requestId, state: record.state as InteriorTextState };
+    const endedBy = record.endedBy === "escape" || record.endedBy === "outside" ? record.endedBy : null;
+    return {
+      kind: "text-state",
+      requestId,
+      state: record.state as InteriorTextState,
+      ...(endedBy === null ? {} : { endedBy }),
+    };
   }
   if (record.type === "artboard:set-text") {
     return { kind: "text", requestId, id: record.id as string, text: record.text as string };
