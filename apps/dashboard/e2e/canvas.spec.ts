@@ -3848,6 +3848,252 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("Use saved value keeps the element selected and shows B's text after a failed read and Try again", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const expected = savedConflictValueOf("content");
+    const id = await newCanvas(page, "Saved value failed read try again", forestScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    const puts = countSavedConflictPuts(page, id);
+    const scenePattern = `**/api/artifacts/${id}/scene`;
+    let failing = false;
+    await page.route(scenePattern, async (route) => {
+      if (route.request().method() === "GET" && failing) {
+        await route.abort("failed").catch(() => {});
+        return;
+      }
+      await route.continue().catch(() => {});
+    });
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await ensureProperties(page);
+      const panel = propertiesOf(page);
+      const content = savedConflictInput(panel, "content");
+      await content.fill(expected.draft);
+      const received = sceneReadWith(page, id, (text) => text.includes(expected.bValue));
+      await savedConflictBEdit(other, id, "content", expected.bValue);
+      await received;
+      await page.waitForTimeout(350);
+      const put = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" && response.url().includes(`/api/artifacts/${id}/frames/checkout/html`),
+      );
+      await savedConflictConfirm(content, "content");
+      expect((await put).status()).toBe(409);
+      await expect(panel).toContainText("Content was not saved. Someone changed it.", { timeout: 20_000 });
+      failing = true;
+      const before = puts();
+      await page.getByRole("button", { name: "Use saved value" }).click();
+      const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+      await expect(statusButton).toHaveAttribute("aria-label", "You’re offline", { timeout: 20_000 });
+      await expect(content).toHaveValue(expected.oldSaved, { timeout: 10_000 });
+      failing = false;
+      await statusButton.click();
+      await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
+        timeout: 20_000,
+      });
+      await expect(content).toHaveValue(expected.bValue);
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText(expected.heading);
+      await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toBeVisible();
+      await expect(statusButton).not.toHaveAttribute("aria-label", "You’re offline");
+      await page.waitForTimeout(350);
+      expect(puts() - before).toBe(0);
+    } finally {
+      failing = false;
+      await page.unroute(scenePattern).catch(() => {});
+      await context.close().catch(() => {});
+    }
+  });
+
+  test("Use saved value keeps a changed element selected at its new position and edits it on the server", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const expected = savedConflictValueOf("content");
+    const id = await newCanvas(page, "Saved value inserted sibling", forestScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const puts = countSavedConflictPuts(page, id);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    await ensureProperties(page);
+    const panel = propertiesOf(page);
+    const content = savedConflictInput(panel, "content");
+    await content.fill(expected.draft);
+    const current = await sceneOf(page, id);
+    const checkout = current.scene.frames.find((entry) => entry.id === "checkout")!;
+    const html = String(checkout.html).replace(
+      '<p style="margin:16px 0;width:300px">Forest</p>',
+      `<div>Inserted by B</div><p style="margin:16px 0;width:300px">${expected.bValue}</p>`,
+    );
+    expect(html).toContain("Inserted by B");
+    const received = sceneReadWith(page, id, (text) => text.includes("Inserted by B"));
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) => (entry.id === "checkout" ? { ...entry, html } : entry)),
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await received;
+    await page.waitForTimeout(350);
+    const put = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" && response.url().includes(`/api/artifacts/${id}/frames/checkout/html`),
+    );
+    await savedConflictConfirm(content, "content");
+    expect((await put).status()).toBe(409);
+    await expect(panel).toContainText("Content was not saved. Someone changed it.", { timeout: 20_000 });
+    const before = puts();
+    await page.getByRole("button", { name: "Use saved value" }).click();
+    await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
+      timeout: 20_000,
+    });
+    await expect(content).toHaveValue(expected.bValue);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText(expected.heading);
+    await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Element actions for div", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(350);
+    expect(puts() - before).toBe(0);
+    await content.fill("Changed by A");
+    await content.press("ControlOrMeta+Enter");
+    await expect.poll(() => artboardHtmlOf(page, id, "checkout")).toContain("Changed by A");
+    const stored = await artboardHtmlOf(page, id, "checkout");
+    expect(stored).toContain("<div>Inserted by B</div>");
+    expect(stored).toMatch(/<p style="margin:16px 0;width:300px">Changed by A<\/p>/);
+  });
+
+  test("Use saved value selects nothing when the element is removed and another of the same tag is added", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const expected = savedConflictValueOf("content");
+    const id = await newCanvas(page, "Saved value removed and replaced", forestScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const puts = countSavedConflictPuts(page, id);
+    await pickElement(page, "checkout", "Checkout", 90, "p");
+    await ensureProperties(page);
+    const panel = propertiesOf(page);
+    const content = savedConflictInput(panel, "content");
+    await content.fill(expected.draft);
+    const current = await sceneOf(page, id);
+    const checkout = current.scene.frames.find((entry) => entry.id === "checkout")!;
+    const html = String(checkout.html)
+      .replace('<p style="margin:16px 0;width:300px">Forest</p>', "")
+      .replace("</button>", '</button><p style="margin:16px 0;width:300px">Another paragraph by B</p>');
+    expect(html).toContain("Another paragraph by B");
+    expect(html).not.toContain(">Forest<");
+    const received = sceneReadWith(page, id, (text) => text.includes("Another paragraph by B"));
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) => (entry.id === "checkout" ? { ...entry, html } : entry)),
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await received;
+    await page.waitForTimeout(350);
+    const put = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" && response.url().includes(`/api/artifacts/${id}/frames/checkout/html`),
+    );
+    await savedConflictConfirm(content, "content");
+    expect((await put).status()).toBe(409);
+    await expect(panel).toContainText("Content was not saved. Someone changed it.", { timeout: 20_000 });
+    const before = puts();
+    await page.getByRole("button", { name: "Use saved value" }).click();
+    await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(
+      "Another paragraph by B",
+      { timeout: 20_000 },
+    );
+    await expect(panel).toContainText("Nothing selected", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Element actions for button", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(350);
+    expect(puts() - before).toBe(0);
+  });
+
+  test("Use saved value after a failed read keeps a selection made during the failure", async ({ page, browser }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const expected = savedConflictValueOf("content");
+    const id = await newCanvas(page, "Saved value failed read selection", forestScene());
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    const { other, context } = await openSecondEditor(page, browser, id);
+    const puts = countSavedConflictPuts(page, id);
+    const scenePattern = `**/api/artifacts/${id}/scene`;
+    let failing = false;
+    await page.route(scenePattern, async (route) => {
+      if (route.request().method() === "GET" && failing) {
+        await route.abort("failed").catch(() => {});
+        return;
+      }
+      await route.continue().catch(() => {});
+    });
+    try {
+      await pickElement(page, "checkout", "Checkout", 90, "p");
+      await ensureProperties(page);
+      const panel = propertiesOf(page);
+      const content = savedConflictInput(panel, "content");
+      await content.fill(expected.draft);
+      const received = sceneReadWith(page, id, (text) => text.includes(expected.bValue));
+      await savedConflictBEdit(other, id, "content", expected.bValue);
+      await received;
+      await page.waitForTimeout(350);
+      const put = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" && response.url().includes(`/api/artifacts/${id}/frames/checkout/html`),
+      );
+      await savedConflictConfirm(content, "content");
+      expect((await put).status()).toBe(409);
+      await expect(panel).toContainText("Content was not saved. Someone changed it.", { timeout: 20_000 });
+      failing = true;
+      const before = puts();
+      await page.getByRole("button", { name: "Use saved value" }).click();
+      const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+      await expect(statusButton).toHaveAttribute("aria-label", "You’re offline", { timeout: 20_000 });
+      await expect(content).toHaveValue(expected.oldSaved, { timeout: 10_000 });
+      await pickElement(page, "checkout", "Checkout", 45, "h1");
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title");
+      failing = false;
+      await statusButton.click();
+      await page.locator("#artifact-status-window").getByRole("button", { name: "Try again" }).click();
+      await expect(page.frameLocator("iframe[title='Artboard Checkout']").locator("p")).toHaveText(expected.bValue, {
+        timeout: 20_000,
+      });
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Checkout title");
+      await expect(page.getByRole("button", { name: "Element actions for h1", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Element actions for p", exact: true })).toHaveCount(0);
+      await expect(content).toHaveValue("Checkout title");
+      await expect(statusButton).not.toHaveAttribute("aria-label", "You’re offline");
+      await page.waitForTimeout(350);
+      expect(puts() - before).toBe(0);
+    } finally {
+      failing = false;
+      await page.unroute(scenePattern).catch(() => {});
+      await context.close().catch(() => {});
+    }
+  });
+
   test("a refused save keeps an element that moved while its identical copy was deleted", async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -4121,13 +4367,22 @@ test.describe("canvas editor", () => {
     expect(saved.ok()).toBe(true);
     await bRead;
     await page.waitForTimeout(350);
-    await page.locator("[data-node-id='note-1']").click();
-    await page.locator(".canvas-stage").focus();
-    await page.keyboard.press("Delete");
-    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
-    const stored = await sceneOf(page, id);
-    expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
-    expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+    const writes = await holdWrites(page, id);
+    try {
+      await page.locator("[data-node-id='note-1']").click();
+      await expect.poll(() => writes.sent()).toBe(1);
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Delete");
+      await expect(page.locator("[data-node-id='note-1']")).toHaveCount(0);
+      writes.release();
+      await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+      const stored = await sceneOf(page, id);
+      expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
+      expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+    } finally {
+      writes.release();
+      await page.unroute(`**/api/artifacts/${id}/frames/*/html**`).catch(() => {});
+    }
   });
 
   test("a draft in W left by deleting a note keeps B's paragraph from another artboard", async ({ page }) => {
@@ -4170,14 +4425,32 @@ test.describe("canvas editor", () => {
     expect(saved.ok()).toBe(true);
     await bRead;
     await page.waitForTimeout(350);
-    await page.locator("[data-node-id='note-1']").click();
-    await page.locator(".canvas-stage").focus();
-    await page.keyboard.press("Delete");
-    await page.waitForTimeout(2000);
-    const stored = await sceneOf(page, id);
-    const conflict = (await conflictTitle(page).count()) > 0;
-    expect(conflict || !stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
-    expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+    const writes = await holdWrites(page, id);
+    try {
+      await page.locator("[data-node-id='note-1']").click();
+      await expect.poll(() => writes.sent()).toBe(1);
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Delete");
+      await expect(page.locator("[data-node-id='note-1']")).toHaveCount(0);
+      writes.release();
+      await expect
+        .poll(
+          async () => {
+            const stored = await sceneOf(page, id);
+            const conflict = (await conflictTitle(page).count()) > 0;
+            return conflict || !stored.scene.nodes.some((node) => node.id === "note-1");
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
+      const stored = await sceneOf(page, id);
+      const conflict = (await conflictTitle(page).count()) > 0;
+      expect(conflict || !stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+      expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
+    } finally {
+      writes.release();
+      await page.unroute(`**/api/artifacts/${id}/frames/*/html**`).catch(() => {});
+    }
   });
 
   test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({

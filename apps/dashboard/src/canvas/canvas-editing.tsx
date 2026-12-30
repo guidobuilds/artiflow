@@ -29,7 +29,7 @@ import { useViewport } from "./hooks/useViewport.ts";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
-import { elementFateIn } from "./element-fate-dom.ts";
+import { elementFateIn, newNodeIdIn } from "./element-fate-dom.ts";
 import { elementKeyOf } from "./properties-target.ts";
 import { interiorNamedNoticeOf, interiorWriteNoticeOf } from "./interior-write.ts";
 import { isPhaseLive } from "../lib/generation-presence.ts";
@@ -47,6 +47,11 @@ const CATCH_UP_MS = 500;
 
 const newestRemoteDraft = (waiting: SceneDraft | null, next: SceneDraft): SceneDraft =>
   waiting === null || next.seq > waiting.seq ? next : waiting;
+
+const frameHtmlIn = (from: Scene | undefined, frameId: string): string | null => {
+  const owner = from?.frames.find((entry) => entry.id === frameId);
+  return owner === undefined ? null : frameHtmlOf(owner);
+};
 
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
@@ -392,20 +397,31 @@ export function EditingCanvas({
   selectionRef.current = interiorSelection;
   const keepSelectionRef = useRef(false);
   const { hasWritten, sourceOf, pendingStructureHtmlOf } = writes;
-  const elementRemovedIn = useCallback(
-    (document: SceneDraft, frameId: string, nodeId: string): boolean => {
-      const htmlIn = (from: Scene | undefined) => {
-        const owner = from?.frames.find((entry) => entry.id === frameId);
-        return owner === undefined ? null : frameHtmlOf(owner);
-      };
-      const now = htmlIn(document.scene);
-      const sceneHtml = htmlIn(session.current?.state.scene);
-      const before =
-        pendingStructureHtmlOf(frameId, sceneHtml) ?? sourceOf(frameId) ?? (hasWritten(frameId) ? null : sceneHtml);
-      if (now === null) return true;
-      return before !== null && elementFateIn(before, now, nodeId) === "removed";
+  const baseHtmlOf = useCallback(
+    (frameId: string): string | null => {
+      const sceneHtml = frameHtmlIn(session.current?.state.scene, frameId);
+      return (
+        pendingStructureHtmlOf(frameId, sceneHtml) ?? sourceOf(frameId) ?? (hasWritten(frameId) ? null : sceneHtml)
+      );
     },
     [hasWritten, pendingStructureHtmlOf, session, sourceOf],
+  );
+  const elementRemovedIn = useCallback(
+    (document: SceneDraft, frameId: string, nodeId: string): boolean => {
+      const now = frameHtmlIn(document.scene, frameId);
+      if (now === null) return true;
+      const before = baseHtmlOf(frameId);
+      return before !== null && elementFateIn(before, now, nodeId) === "removed";
+    },
+    [baseHtmlOf],
+  );
+  const relocatedElementIn = useCallback(
+    (document: SceneDraft, frameId: string, nodeId: string): string | null => {
+      const now = frameHtmlIn(document.scene, frameId);
+      const before = baseHtmlOf(frameId);
+      return now === null || before === null ? null : newNodeIdIn(before, now, nodeId);
+    },
+    [baseHtmlOf],
   );
   const selectionRemovedIn = useCallback(
     (document: SceneDraft): boolean => {
@@ -422,6 +438,52 @@ export function EditingCanvas({
       return true;
     },
     [selectionRemovedIn],
+  );
+  const forgetRemovedSelection = useCallback(
+    (selection: NonNullable<typeof interiorSelection>) => {
+      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
+      forgetInteriorElement(selection.frameId, selection.hit.id);
+      setArtboardSelected(null);
+    },
+    [forgetInteriorElement, setArtboardSelected],
+  );
+  const clearRemovedSelection = useCallback(
+    (document: SceneDraft): boolean => {
+      let removed = false;
+      const selection = selectionRef.current;
+      if (selection !== null && markRemoved(document)) {
+        removed = true;
+        forgetRemovedSelection(selection);
+      }
+      const editingText = interiorTextRef.current;
+      if (editingText !== null && elementRemovedIn(document, editingText.frameId, editingText.hit.id)) {
+        removed = true;
+        removedElement.current = elementKeyOf(editingText.frameId, editingText.hit.id);
+        forgetInteriorElement(editingText.frameId, editingText.hit.id);
+        setArtboardSelected(null);
+      }
+      if (
+        interiorWriteRefusal !== null &&
+        elementRemovedIn(document, interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId)
+      )
+        forgetInteriorElement(interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId);
+      if (
+        interiorEditIssue !== null &&
+        elementRemovedIn(document, interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId)
+      )
+        forgetInteriorElement(interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId);
+      return removed;
+    },
+    [
+      elementRemovedIn,
+      forgetInteriorElement,
+      forgetRemovedSelection,
+      interiorEditIssue,
+      interiorTextRef,
+      interiorWriteRefusal,
+      markRemoved,
+      setArtboardSelected,
+    ],
   );
   const adoptRemote = useCallback(
     (document: SceneDraft) => {
@@ -441,15 +503,30 @@ export function EditingCanvas({
         nextFrame === null
           ? null
           : artboardPreviewKeyOf(initial.artifactId, nextFrame, designSystemSignatureOf(document.scene.system), null);
-      const restoreSelection =
-        keepSelection &&
-        activeFrame !== null &&
-        nextKey !== interiorKey &&
-        selection !== null &&
-        selection.frameId === nextFrameId
+      const sameFrameSelection =
+        keepSelection && activeFrame !== null && selection !== null && selection.frameId === nextFrameId
           ? selection
           : null;
+      const nextId =
+        sameFrameSelection === null
+          ? null
+          : relocatedElementIn(document, sameFrameSelection.frameId, sameFrameSelection.hit.id);
+      const restoreSelection =
+        sameFrameSelection !== null && nextId !== null && nextKey !== interiorKey
+          ? { ...sameFrameSelection, hit: { ...sameFrameSelection.hit, id: nextId } }
+          : null;
       retainInteriorSelection(restoreSelection);
+      if (
+        sameFrameSelection !== null &&
+        nextId !== null &&
+        nextKey === interiorKey &&
+        nextId !== sameFrameSelection.hit.id
+      )
+        setInteriorSelection({ ...sameFrameSelection, hit: { ...sameFrameSelection.hit, id: nextId } });
+      if (sameFrameSelection !== null && nextId === null) {
+        setInteriorSelection(null);
+        if (clearRemovedSelection(document)) setEditLost(true);
+      }
       if (keepSelection && activeFrame !== null && selection !== null && selection.frameId !== nextFrameId)
         setInteriorSelection(null);
       const keepArtboard =
@@ -470,16 +547,19 @@ export function EditingCanvas({
     [
       artboardView.frameId,
       canvas.artboardSelected,
+      clearRemovedSelection,
       forgetHistory,
       forgetInteriorEdits,
       initial.artifactId,
       interiorKey,
       markRemoved,
       notice,
+      relocatedElementIn,
       retainInteriorSelection,
       session,
       setActiveFrame,
       setArtboardSelected,
+      setEditLost,
       setInteriorSelection,
       setSelected,
       writes,
@@ -544,52 +624,6 @@ export function EditingCanvas({
     }
     session.current?.retry();
   };
-  const forgetRemovedSelection = useCallback(
-    (selection: NonNullable<typeof interiorSelection>) => {
-      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
-      forgetInteriorElement(selection.frameId, selection.hit.id);
-      setArtboardSelected(null);
-    },
-    [forgetInteriorElement, setArtboardSelected],
-  );
-  const clearRemovedSelection = useCallback(
-    (document: SceneDraft): boolean => {
-      let removed = false;
-      const selection = selectionRef.current;
-      if (selection !== null && markRemoved(document)) {
-        removed = true;
-        forgetRemovedSelection(selection);
-      }
-      const editingText = interiorTextRef.current;
-      if (editingText !== null && elementRemovedIn(document, editingText.frameId, editingText.hit.id)) {
-        removed = true;
-        removedElement.current = elementKeyOf(editingText.frameId, editingText.hit.id);
-        forgetInteriorElement(editingText.frameId, editingText.hit.id);
-        setArtboardSelected(null);
-      }
-      if (
-        interiorWriteRefusal !== null &&
-        elementRemovedIn(document, interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId)
-      )
-        forgetInteriorElement(interiorWriteRefusal.frameId, interiorWriteRefusal.nodeId);
-      if (
-        interiorEditIssue !== null &&
-        elementRemovedIn(document, interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId)
-      )
-        forgetInteriorElement(interiorEditIssue.target.frameId, interiorEditIssue.target.nodeId);
-      return removed;
-    },
-    [
-      elementRemovedIn,
-      forgetInteriorElement,
-      forgetRemovedSelection,
-      interiorEditIssue,
-      interiorTextRef,
-      interiorWriteRefusal,
-      markRemoved,
-      setArtboardSelected,
-    ],
-  );
   const noteWriteLanded = useCallback(
     (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => {
       const removed = (nodeId: string) =>
@@ -663,10 +697,14 @@ export function EditingCanvas({
   readSavedVersion.current = async () => {
     const controller = session.current;
     if (controller === null) return;
+    keepSelectionRef.current = true;
     const result = await getScene(initial.artifactId);
-    if (session.current !== controller) return;
-    if (!result.ok) {
+    if (session.current !== controller) {
       keepSelectionRef.current = false;
+      return;
+    }
+    if (!result.ok) {
+      if (result.code === "forbidden") keepSelectionRef.current = false;
       interior.retainInteriorSelection(null);
       interior.restoreSavedInteriorValue();
       removalDraft.current = null;
@@ -685,13 +723,11 @@ export function EditingCanvas({
     const selection = selectionRef.current;
     const removed = selection !== null && elementRemovedIn(document, selection.frameId, selection.hit.id);
     if (removed) {
-      keepSelectionRef.current = false;
       interior.retainInteriorSelection(null);
       removalDraft.current = document;
       clearRemovedSelection(document);
       setEditLost(true);
     } else {
-      keepSelectionRef.current = true;
       interior.retainInteriorSelection(null);
     }
     reconcileRun.current += 1;
