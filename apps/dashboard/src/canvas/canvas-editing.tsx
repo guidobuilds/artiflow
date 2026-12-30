@@ -89,6 +89,10 @@ export function EditingCanvas({
   const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
+  const previewSessionRef = useRef<ReturnType<typeof useInteriorSession> | null>(null);
+  const writeFateRef = useRef<
+    (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => void
+  >(() => undefined);
   const writes = useInteriorWrites({
     artifactId: initial.artifactId,
     frame,
@@ -96,6 +100,8 @@ export function EditingCanvas({
     frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
     canEdit: () => sceneWrites && !readOnly && route.revision === null,
     retryRemote,
+    previewWrite: (input) => previewSessionRef.current?.previewWrite(input) ?? Promise.resolve(false),
+    onWriteLanded: (input) => writeFateRef.current(input),
   });
   const { bindPick, bindRun, bound } = writes;
   const removalDraft = useRef<SceneDraft | null>(null);
@@ -153,6 +159,7 @@ export function EditingCanvas({
     onRetryWrite: () => writes.retry(),
     onDiscardFailedWrite: () => writes.discardFailed(),
   });
+  previewSessionRef.current = interior;
   const prepareFrameLock = useCallback(
     async (frameId: string): Promise<boolean> => {
       await interior.settleFrameForLock(frameId);
@@ -489,6 +496,21 @@ export function EditingCanvas({
     },
     [forgetInteriorElement, markRemoved, setArtboardSelected],
   );
+  const noteWriteLanded = useCallback(
+    (input: { readonly frameId: string; readonly before: string | null; readonly after: string | null }) => {
+      const selection = selectionRef.current;
+      if (selection === null || selection.frameId !== input.frameId) return;
+      const removed =
+        input.after === null ||
+        (input.before !== null && elementFateIn(input.before, input.after, selection.hit.id) === "removed");
+      if (!removed) return;
+      removedElement.current = elementKeyOf(selection.frameId, selection.hit.id);
+      forgetInteriorElement(selection.frameId, selection.hit.id);
+      setArtboardSelected(null);
+    },
+    [forgetInteriorElement, setArtboardSelected],
+  );
+  writeFateRef.current = noteWriteLanded;
   const settledForServer = (): boolean => {
     const controller = session.current;
     return (
@@ -789,7 +811,12 @@ export function EditingCanvas({
         withdraw: actions.delete && !controls.editLocked ? withdraw : null,
         notice: withdrawNotice,
       }}
-      editing={{ suppressedReload: writes.suppressed, savedVersion: writes.savedVersion, removedElement }}
+      editing={{
+        suppressedReload: writes.suppressed,
+        savedVersion: writes.savedVersion,
+        reloadVersion: writes.reloadVersion,
+        removedElement,
+      }}
       lockNotice={lockNotice}
       onLockedAttempt={announceLocked}
       interiorWriteCode={writes.code}

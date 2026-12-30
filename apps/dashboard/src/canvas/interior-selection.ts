@@ -165,6 +165,10 @@ export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
+  readonly content: (
+    requestId: string,
+    request: { readonly nodeId: string; readonly digest: string; readonly html: string },
+  ) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly structure: (requestId: string, op: InteriorStructureOp, nodeId: string) => void;
   readonly move: (requestId: string, request: InteriorMoveRequest) => void;

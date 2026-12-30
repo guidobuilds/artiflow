@@ -22,6 +22,7 @@ import type { SceneAutosave, UncertainResolution } from "../scene-autosave.ts";
 import { fetchArtboardPick, type ArtboardPick } from "../artboard-source.ts";
 import { elementFateIn } from "../element-fate-dom.ts";
 import {
+  artboardHtmlDigestOf,
   artboardHtmlsEquivalent,
   interiorChunksOf,
   interiorPinnedOf,
@@ -509,6 +510,8 @@ export function useInteriorWrites({
   frameOf,
   canEdit,
   onBatchSettled,
+  previewWrite,
+  onWriteLanded,
 }: {
   artifactId: string;
   frame: SceneFrame | null;
@@ -517,12 +520,23 @@ export function useInteriorWrites({
   canEdit?: () => boolean;
   onBatchSettled?: (event: InteriorBatchSettled) => void;
   retryRemote?: () => void;
+  previewWrite?: (input: { readonly frameId: string; readonly ops: readonly ArtboardOp[] }) => Promise<boolean>;
+  onWriteLanded?: (input: {
+    readonly frameId: string;
+    readonly before: string | null;
+    readonly after: string | null;
+  }) => void;
 }) {
   const channel = interiorChannel(artifactId);
   const [status, setStatus] = useState<InteriorWriteStatus>(channel.status);
   const [code, setCode] = useState<string | null>(channel.code);
   const [notice, setNotice] = useState<string | null>(channel.notice);
   const [written, setWritten] = useState<ReadonlyMap<string, InteriorWrittenFrame>>(() => new Map(channel.written));
+  const [reloads, setReloads] = useState<ReadonlyMap<string, string>>(() => new Map(channel.reloadVersions));
+  const previewWriteRef = useRef(previewWrite);
+  previewWriteRef.current = previewWrite;
+  const onWriteLandedRef = useRef(onWriteLanded);
+  onWriteLandedRef.current = onWriteLanded;
   const frameRef = useRef<SceneFrame | null>(frame);
   const frameOfRef = useRef(frameOf);
   frameOfRef.current = frameOf;
@@ -722,22 +736,90 @@ export function useInteriorWrites({
     [channel],
   );
 
+  const schedulePreviewSync = useCallback(
+    (batch: InteriorBatch, confirmedDigest: string): void => {
+      const epoch = channel.resetEpoch;
+      const publish = (version: string | null): void => {
+        if (channel.resetEpoch !== epoch) return;
+        const next = new Map(channel.reloadVersions);
+        const serials = new Map(channel.reloadSerials);
+        if (version === null) {
+          next.delete(batch.frameId);
+          serials.delete(batch.frameId);
+        } else {
+          next.set(batch.frameId, version);
+          serials.set(batch.frameId, (serials.get(batch.frameId) ?? 0) + 1);
+        }
+        channel.reloadVersions = next;
+        channel.reloadSerials = serials;
+        setReloads(new Map(next));
+      };
+      const unsupported =
+        interiorStructural(batch.ops) || batch.ops.some((op) => op.kind !== "patch" && op.kind !== "content");
+      if (unsupported || previewWriteRef.current === undefined) {
+        publish(confirmedDigest);
+        return;
+      }
+      const run = async (): Promise<void> => {
+        let shown = false;
+        try {
+          shown = (await previewWriteRef.current?.({ frameId: batch.frameId, ops: batch.ops })) === true;
+        } catch {
+          shown = false;
+        }
+        publish(shown === true ? null : confirmedDigest);
+      };
+      let next: Promise<void>;
+      next = (channel.previewWork ?? Promise.resolve())
+        .then(run)
+        .catch((error: unknown) => {
+          console.error(error);
+          publish(confirmedDigest);
+        })
+        .then(() => {
+          if (channel.previewWork === next) channel.previewWork = null;
+          exactDone.current();
+        });
+      channel.previewWork = next;
+    },
+    [channel],
+  );
+
   const settle = useCallback(
     (batch: InteriorBatch, outcome: InteriorWriteOutcome): boolean => {
       const settled = interiorSettledOf(outcome);
       const mapped = channel.slots.get(batch.opId);
       if (settled.saved && (outcome.status === "written" || outcome.status === "unchanged")) {
-        const source = exactHtmlOf(channel, batch.frameId, batch.baseDigest);
-        if (mapped !== undefined && mapped.slot.sourceAtDrop === undefined) mapped.slot.sourceAtDrop = source;
-        const legacy = channel.sources.get(batch.baseDigest) ?? null;
-        if (legacy !== null && !interiorStructural(batch.ops) && !channel.sources.has(outcome.htmlDigest))
-          keepSource(outcome.htmlDigest, legacy);
+        const fixedSync = batch.baseOverride && batch.retain === false;
+        if (fixedSync) {
+          const baseHtml = exactHtmlOf(channel, batch.frameId, batch.baseDigest);
+          const previousSource = channel.sources.get(batch.baseDigest) ?? baseHtml;
+          if (baseHtml !== null) {
+            const applied = applyArtboardOps(baseHtml, batch.ops);
+            if (applied.rejection === null && digestOfHtml(applied.html) === outcome.htmlDigest) {
+              keepExactHtml(channel, batch.frameId, outcome.htmlDigest, applied.html);
+              keepSource(outcome.htmlDigest, applied.html);
+              onWriteLandedRef.current?.({
+                frameId: batch.frameId,
+                before: previousSource,
+                after: applied.html,
+              });
+            }
+          }
+        } else {
+          const source = exactHtmlOf(channel, batch.frameId, batch.baseDigest);
+          if (mapped !== undefined && mapped.slot.sourceAtDrop === undefined) mapped.slot.sourceAtDrop = source;
+          const legacy = channel.sources.get(batch.baseDigest) ?? null;
+          if (legacy !== null && !interiorStructural(batch.ops) && !channel.sources.has(outcome.htmlDigest))
+            keepSource(outcome.htmlDigest, legacy);
+        }
         remember(batch.frameId, batch.from, outcome.htmlDigest);
         session.current?.adoptSeq(outcome.seq);
         channel.failed = null;
         channel.notice = null;
         publishNotice(null);
         publishStatus("saved", null);
+        if (fixedSync) schedulePreviewSync(batch, outcome.htmlDigest);
         if (mapped !== undefined) {
           const removed = "removed" in outcome ? outcome.removed : null;
           finishSlot(channel, mapped.slot, savedEventFor(channel, mapped.slot, outcome.htmlDigest, removed));
@@ -811,7 +893,17 @@ export function useInteriorWrites({
       publishStatus(settled.status, settled.code);
       return false;
     },
-    [artifactId, channel, keepSource, publishNotice, publishStatus, remember, scheduleExactWork, session],
+    [
+      artifactId,
+      channel,
+      keepSource,
+      publishNotice,
+      publishStatus,
+      remember,
+      scheduleExactWork,
+      schedulePreviewSync,
+      session,
+    ],
   );
 
   const baseOf = useCallback(
@@ -879,7 +971,7 @@ export function useInteriorWrites({
       }
       if (pendingPicks.current > 0) continue;
       if (channel.batches.some((batch) => batch.frameId === frameId)) continue;
-      if (channel.exactWork !== null) continue;
+      if (channel.exactWork !== null || channel.previewWork !== null) continue;
       if (channel.paused || waiting.current.length > 0) {
         frameWaiters.current.delete(frameId);
         for (const resolve of waiters) resolve(false);
@@ -898,6 +990,7 @@ export function useInteriorWrites({
       if (
         pendingPicks.current === 0 &&
         channel.exactWork === null &&
+        channel.previewWork === null &&
         !channel.paused &&
         waiting.current.length === 0 &&
         !channel.batches.some((batch) => batch.frameId === frameId)
@@ -1003,14 +1096,31 @@ export function useInteriorWrites({
   const drain = useCallback(async () => {
     if (channel.running || channel.failed !== null || channel.paused) return;
     channel.running = true;
-    try {
-      while (channel.batches.length > 0) {
-        if (channel.paused) return;
-        if (channel.exactWork !== null) {
-          const pending = channel.exactWork;
-          await pending;
-          if (channel.exactWork === pending) channel.exactWork = null;
+    const waitWork = async (): Promise<void> => {
+      for (;;) {
+        const exact = channel.exactWork;
+        if (exact !== null) {
+          await exact;
+          if (channel.exactWork === exact) channel.exactWork = null;
+          continue;
         }
+        const preview = channel.previewWork;
+        if (preview !== null) {
+          await preview;
+          if (channel.previewWork === preview) channel.previewWork = null;
+          continue;
+        }
+        return;
+      }
+    };
+    try {
+      for (;;) {
+        if (channel.paused) return;
+        if (channel.exactWork !== null || channel.previewWork !== null) {
+          await waitWork();
+          continue;
+        }
+        if (channel.batches.length === 0) break;
         let batch = baseOf(channel.batches[0] as InteriorBatch);
         if (batch.baseOverride) {
           const prepared = prepareFixed(batch);
@@ -1022,16 +1132,6 @@ export function useInteriorWrites({
         const settled = await attempt(batch);
         if (!settled) return;
         channel.batches = channel.batches.filter((entry) => entry.opId !== batch.opId);
-        if (channel.exactWork !== null) {
-          const pending = channel.exactWork;
-          await pending;
-          if (channel.exactWork === pending) channel.exactWork = null;
-        }
-      }
-      if (channel.exactWork !== null) {
-        const pending = channel.exactWork;
-        await pending;
-        if (channel.exactWork === pending) channel.exactWork = null;
       }
       if (channel.status === "saving") publishStatus("idle", null);
     } finally {
@@ -1052,6 +1152,16 @@ export function useInteriorWrites({
           next.delete(frameId);
           channel.written = next;
           setWritten(new Map(next));
+        }
+        const reload = channel.reloadVersions.get(frameId);
+        if (reload !== undefined && reload !== htmlSha256) {
+          const next = new Map(channel.reloadVersions);
+          next.delete(frameId);
+          channel.reloadVersions = next;
+          const serials = new Map(channel.reloadSerials);
+          serials.delete(frameId);
+          channel.reloadSerials = serials;
+          setReloads(new Map(next));
         }
       }
       boundDigests.current.set(frameId, htmlSha256);
@@ -1090,7 +1200,8 @@ export function useInteriorWrites({
       interiorChannelHoldsEdits(channel) ||
       waiting.current.length > 0 ||
       channel.status === "saving" ||
-      channel.running,
+      channel.running ||
+      channel.previewWork !== null,
     [channel],
   );
 
@@ -1562,6 +1673,9 @@ export function useInteriorWrites({
     channel.lineage = new Map();
     channel.frameEpochs = new Map();
     channel.exactWork = null;
+    channel.previewWork = null;
+    channel.reloadVersions = new Map();
+    channel.reloadSerials = new Map();
     for (const frameId of boundDigests.current.keys()) outdatedDigests.current.add(frameId);
     boundDigests.current = new Map();
     setBindRun((run) => run + 1);
@@ -1573,13 +1687,22 @@ export function useInteriorWrites({
     channel.code = null;
     channel.notice = null;
     setWritten(new Map());
+    setReloads(new Map());
     setNotice(null);
     setStatus("idle");
     setCode(null);
   }, [artifactId, channel]);
 
   const suppressed = useCallback(
-    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), boundDigests.current.get(target.id)),
+    (target: SceneFrame): boolean => {
+      const entry = written.get(target.id);
+      if (entry === undefined) return false;
+      if (artboardHtmlDigestOf(target) === undefined) {
+        const digest = digestOfFrame(target)?.digest;
+        if (digest !== undefined && digest !== entry.from) return false;
+      }
+      return interiorSuppressedOf(entry, boundDigests.current.get(target.id));
+    },
     [written],
   );
 
@@ -1588,11 +1711,18 @@ export function useInteriorWrites({
     return written.get(frameId)?.to ?? null;
   };
 
+  const reloadVersion = (frameId: string): string | null => {
+    const version = reloads.get(frameId);
+    if (version === undefined) return null;
+    return `${version}:${channel.reloadSerials.get(frameId) ?? 0}`;
+  };
+
   return {
     status,
     code,
     notice,
     savedVersion,
+    reloadVersion,
     failedEdit: channel.failed?.opId ?? null,
     failedName: channel.failed === null ? unboundName.current : (channel.failed.name ?? null),
     written,

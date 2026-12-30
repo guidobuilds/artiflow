@@ -1,3 +1,5 @@
+import { ARTBOARD_OP_CONTENT_MAX_BYTES } from "@artiflow/contracts/scene-vocabulary";
+
 import {
   INTERIOR_EDIT_DIGEST_SOURCE,
   INTERIOR_EDIT_FORBIDDEN_VALUE_SOURCE,
@@ -45,6 +47,7 @@ const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<"
 
 export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   return `const CHANNEL = ${literal(INTERIOR_CHANNEL)};
+  const CONTENT_MAX_BYTES = ${literal(ARTBOARD_OP_CONTENT_MAX_BYTES)};
   const VERSION = ${literal(INTERIOR_VERSION)};
   const NONCE = ${literal(nonce)};
   const STYLE_PROPERTIES = ${literal(INTERIOR_STYLE_PROPERTIES)};
@@ -1140,6 +1143,59 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
           type: "artboard:patch:result",
           requestId: data.requestId,
           nodeId: patch.nodeId,
+          digest: after,
+          changed: before !== after,
+        });
+      } catch (error) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      }
+      return;
+    }
+    if (data.type === "artboard:content") {
+      const nodeId = data.nodeId;
+      const html = data.html;
+      if (
+        typeof nodeId !== "string" ||
+        pathOf(nodeId) === null ||
+        typeof html !== "string" ||
+        byteLength(html) > CONTENT_MAX_BYTES ||
+        typeof data.digest !== "string" ||
+        !DIGEST_SHAPE.test(data.digest)
+      ) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      const element = elementAt(nodeId);
+      if (element === null) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "missing-node" });
+        return;
+      }
+      const before = digest();
+      if (before !== "" && data.digest !== before) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "stale" });
+        return;
+      }
+      try {
+        if (typeof DOMParser !== "function") {
+          element.textContent = html.replace(/<[^>]*>/g, "");
+        } else {
+          const parsed = new DOMParser().parseFromString(html, "text/html");
+          const body = parsed && parsed.body ? parsed.body : null;
+          if (body === null) {
+            post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+            return;
+          }
+          element.textContent = "";
+          const nodes = Array.prototype.slice.call(body.childNodes);
+          for (let index = 0; index < nodes.length; index += 1) {
+            element.appendChild(document.importNode(nodes[index], true));
+          }
+        }
+        const after = digest();
+        post({
+          type: "artboard:patch:result",
+          requestId: data.requestId,
+          nodeId: nodeId,
           digest: after,
           changed: before !== after,
         });

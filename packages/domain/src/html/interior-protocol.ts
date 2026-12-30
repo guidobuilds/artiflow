@@ -1,3 +1,5 @@
+import { ARTBOARD_OP_CONTENT_MAX_BYTES } from "@artiflow/contracts/scene-vocabulary";
+
 import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "../bridge/html-bridge.ts";
 import { interiorMoveFailureOf, interiorMoveIndexIsValid } from "./interior-move.ts";
 import {
@@ -172,6 +174,13 @@ export type InteriorCommand =
       readonly nodeId: string;
       readonly digest: string;
       readonly ops: readonly InteriorPatchOp[];
+    }
+  | {
+      readonly type: "artboard:content";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly digest: string;
+      readonly html: string;
     }
   | {
       readonly type: "artboard:move";
@@ -487,6 +496,7 @@ const COMMAND_KEYS = new Set([
   "nodeId",
   "digest",
   "ops",
+  "html",
   "id",
   "format",
   "parentId",
@@ -512,7 +522,8 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.x === undefined &&
         raw.y === undefined &&
         raw.id === undefined &&
-        raw.format === undefined
+        raw.format === undefined &&
+        raw.html === undefined
       );
     case "artboard:hit-test":
       return (
@@ -520,7 +531,8 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         validCoordinate(raw.y) &&
         raw.limits === undefined &&
         raw.id === undefined &&
-        raw.format === undefined
+        raw.format === undefined &&
+        raw.html === undefined
       );
     case "artboard:patch":
       return (
@@ -529,7 +541,23 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.y === undefined &&
         raw.id === undefined &&
         raw.format === undefined &&
+        raw.html === undefined &&
         interiorPatchFailureOf({ nodeId: raw.nodeId, digest: raw.digest, ops: raw.ops }) === null
+      );
+    case "artboard:content":
+      return (
+        raw.limits === undefined &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined &&
+        raw.ops === undefined &&
+        raw.parentId === undefined &&
+        raw.index === undefined &&
+        validNodeId(raw.nodeId) &&
+        interiorEditDigestIsValid(raw.digest) &&
+        typeof raw.html === "string" &&
+        interiorByteLength(raw.html) <= ARTBOARD_OP_CONTENT_MAX_BYTES
       );
     case "artboard:move":
       return (
@@ -538,6 +566,7 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.y === undefined &&
         raw.id === undefined &&
         raw.format === undefined &&
+        raw.html === undefined &&
         raw.digest === undefined &&
         raw.ops === undefined &&
         interiorMoveFailureOf({ nodeId: raw.nodeId, parentId: raw.parentId, index: raw.index }) === null
@@ -546,14 +575,15 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
       return (
         idle &&
         raw.format === undefined &&
+        raw.html === undefined &&
         validNodeId(raw.id) &&
         (raw.x === undefined || typeof raw.x === "number") &&
         (raw.y === undefined || typeof raw.y === "number")
       );
     case "artboard:edit-text:stop":
-      return idle && raw.format === undefined && raw.id === undefined;
+      return idle && raw.format === undefined && raw.html === undefined && raw.id === undefined;
     case "artboard:format":
-      return idle && raw.id === undefined && interiorTextFormatIsValid(raw.format);
+      return idle && raw.html === undefined && raw.id === undefined && interiorTextFormatIsValid(raw.format);
     default:
       return false;
   }

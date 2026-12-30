@@ -56,6 +56,7 @@ export function ArtboardCard({
   onInteriorReply,
   suppressed = false,
   savedVersion = null,
+  reloadVersion = null,
   interiorPicking = false,
   viewportWidth,
   published = false,
@@ -78,6 +79,7 @@ export function ArtboardCard({
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
   savedVersion?: string | null;
+  reloadVersion?: string | null;
   interiorPicking?: boolean;
   viewportWidth?: number;
   published?: boolean;
@@ -98,6 +100,10 @@ export function ArtboardCard({
   useEffect(() => {
     if (waitingForSave && savedVersion !== "saving") setOpenedVersion(savedVersion);
   }, [savedVersion, waitingForSave]);
+  useEffect(() => {
+    if (reloadVersion === null || reloadVersion === openedVersion) return;
+    setOpenedVersion(reloadVersion);
+  }, [openedVersion, reloadVersion]);
   const requestKey = artboardRequestKeyOf(appliedKey, openedVersion);
   const expected = verifyPreview ? artboardPreviewExpectationOf(frame, liveDigest) : undefined;
   const expectedKey =
@@ -113,7 +119,7 @@ export function ArtboardCard({
       });
     },
     enabled: requestKey !== null && !waitingForSave,
-    placeholderData: replaceWhileLoading ? undefined : keepPreviousData,
+    placeholderData: replaceWhileLoading && reloadVersion === null ? undefined : keepPreviousData,
     retry: (failureCount) => previewRetryDelayOf(failureCount) !== null,
     retryDelay: (failureCount) => previewRetryDelayOf(failureCount) ?? 0,
   });
@@ -250,6 +256,15 @@ export function ArtboardCard({
           nodeId: request.nodeId,
           digest: request.digest,
           ops: request.ops,
+        });
+      },
+      content: (requestId, request) => {
+        post({
+          type: "artboard:content",
+          requestId,
+          nodeId: request.nodeId,
+          digest: request.digest,
+          html: request.html,
         });
       },
       move: (requestId, request) => {

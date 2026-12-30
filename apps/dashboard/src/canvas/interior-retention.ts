@@ -13,6 +13,9 @@ export type InteriorChannel = {
   batches: InteriorBatch[];
   failed: InteriorBatch | null;
   written: Map<string, InteriorWrittenFrame>;
+  reloadVersions: Map<string, string>;
+  reloadSerials: Map<string, number>;
+  previewWork: Promise<void> | null;
   status: InteriorWriteStatus;
   code: string | null;
   notice: string | null;
@@ -39,6 +42,9 @@ const freshChannel = (): InteriorChannel => ({
   batches: [],
   failed: null,
   written: new Map(),
+  reloadVersions: new Map(),
+  reloadSerials: new Map(),
+  previewWork: null,
   status: "idle",
   code: null,
   notice: null,

@@ -94,6 +94,7 @@ export function CanvasStage({
   systemSignature,
   suppressedReload,
   savedVersion,
+  reloadVersion,
   publishedArtboards = false,
   publishedRevision = null,
   liveShareable = false,
@@ -131,6 +132,7 @@ export function CanvasStage({
   systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
   savedVersion?: (frameId: string) => string | null;
+  reloadVersion?: (frameId: string) => string | null;
   publishedArtboards?: boolean;
   publishedRevision?: string | null;
   liveShareable?: boolean;
@@ -451,6 +453,7 @@ export function CanvasStage({
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
                     savedVersion={savedVersion?.(entry.id) ?? null}
+                    reloadVersion={reloadVersion?.(entry.id) ?? null}
                     published={publishedArtboards}
                     publishedRevision={publishedRevision}
                     replaceWhileLoading

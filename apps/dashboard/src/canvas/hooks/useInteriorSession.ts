@@ -218,6 +218,7 @@ type PatchOptions = {
   readonly edit?: InteriorEditMeta;
   readonly tracking?: WriteTracking;
   readonly history?: HistoryPlan;
+  readonly onPreview?: (ok: boolean) => void;
 };
 
 export type InteriorEditIssue = {
@@ -243,6 +244,7 @@ type PendingOp = {
   readonly tracking?: WriteTracking;
   readonly history?: HistoryPlan;
   readonly edit?: InteriorEditMeta;
+  readonly onPreview?: (ok: boolean) => void;
 };
 
 type PendingRead = {
@@ -256,11 +258,17 @@ type PendingRead = {
 type QueuedPatch = {
   readonly target: InteriorEditTarget;
   readonly ops: readonly InteriorPatchOp[];
+  readonly content?: string;
   readonly preview?: boolean;
   readonly tracking?: WriteTracking;
   readonly history?: HistoryPlan;
   readonly edit?: InteriorEditMeta;
+  readonly onPreview?: (ok: boolean) => void;
 };
+
+type BridgeEditRequest =
+  | { readonly kind: "patch"; readonly ops: readonly InteriorPatchOp[] }
+  | { readonly kind: "content"; readonly html: string };
 
 const textOpsOf = (
   state: InteriorTextState,
@@ -722,7 +730,10 @@ export function useInteriorSession({
     (leaving: (frameId: string) => boolean) => {
       for (const [requestId, entry] of pendingOpRef.current) {
         if (entry.target === null || !leaving(entry.target.frameId)) continue;
-        settle(take(requestId));
+        if (entry.preview === true) {
+          take(requestId);
+          entry.onPreview?.(false);
+        } else settle(take(requestId));
         if (interiorPatchPendingRef.current !== requestId) continue;
         interiorPatchPendingRef.current = null;
         setInteriorPatchPending(null);
@@ -731,12 +742,17 @@ export function useInteriorSession({
       queuedPatchesRef.current = queued.filter((entry) => !leaving(entry.target.frameId));
       for (const entry of queued)
         if (leaving(entry.target.frameId)) {
+          if (entry.preview === true) {
+            entry.onPreview?.(false);
+            continue;
+          }
+          if (entry.content !== undefined) continue;
           const result = emit(
             [{ kind: "patch", nodeId: entry.target.nodeId, ops: entry.ops }],
             null,
             entry.target.frameId,
             entry.target.name,
-            entry.preview === true ? undefined : { recorded: true },
+            { recorded: true },
           );
           if (entry.tracking !== undefined) settleTracking(entry.tracking, result);
           if (entry.history !== undefined) recordHistoryWrite(entry.target, entry.target.nodeId, entry.history, result);
@@ -749,8 +765,14 @@ export function useInteriorSession({
   }, [artboardView.frameId, settlePatches]);
   const forgetInteriorEdits = useCallback(() => {
     propertyEdits.discard();
+    for (const entry of queuedPatchesRef.current) entry.onPreview?.(false);
     queuedPatchesRef.current = [];
-    for (const [requestId, entry] of pendingOpRef.current) if (entry.target !== null) take(requestId);
+    for (const [requestId, entry] of pendingOpRef.current) {
+      if (entry.target !== null) {
+        take(requestId);
+        entry.onPreview?.(false);
+      }
+    }
     interiorPatchPendingRef.current = null;
     setInteriorPatchPending(null);
     refusalState(null);
@@ -760,10 +782,12 @@ export function useInteriorSession({
   useEffect(() => {
     if (lockedFrameId === null) return;
     propertyEdits.discard();
+    for (const entry of queuedPatchesRef.current) if (entry.target.frameId === lockedFrameId) entry.onPreview?.(false);
     queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => entry.target.frameId !== lockedFrameId);
     for (const [requestId, entry] of pendingOpRef.current) {
       if (entry.target === null || entry.target.frameId !== lockedFrameId) continue;
       take(requestId);
+      entry.onPreview?.(false);
       if (interiorPatchPendingRef.current !== requestId) continue;
       interiorPatchPendingRef.current = null;
       setInteriorPatchPending(null);
@@ -845,6 +869,7 @@ export function useInteriorSession({
         readonly tracking?: WriteTracking;
         readonly history?: HistoryPlan;
         readonly edit?: InteriorEditMeta;
+        readonly onPreview?: (ok: boolean) => void;
       } = {},
     ) => {
       const frameId = target?.frameId ?? interiorView.current.frameId;
@@ -856,6 +881,8 @@ export function useInteriorSession({
           setInteriorPatchPending(null);
         }
         if (extra.preview === true) {
+          extra.onPreview?.(false);
+          sendQueuedRef.current();
           requestInteriorSnapshot();
           return;
         }
@@ -894,6 +921,9 @@ export function useInteriorSession({
   const sendPatchRef = useRef<
     (target: InteriorEditTarget, ops: readonly InteriorPatchOp[], options?: PatchOptions) => void
   >(() => undefined);
+  const sendBridgeEditRef = useRef<
+    (target: InteriorEditTarget, request: BridgeEditRequest, options?: PatchOptions) => void
+  >(() => undefined);
   const refuseBridge = (tracking: WriteTracking, reason: string, edit: InteriorEditMeta | undefined) => {
     const saved = tracking.saved;
     refusalState({
@@ -910,8 +940,12 @@ export function useInteriorSession({
       attempted: edit?.attempted,
     });
   };
-  sendPatchRef.current = (target, ops, options = {}) => {
+  sendBridgeEditRef.current = (target, request, options = {}) => {
     if (lockedInteriorFrame(target.frameId)) {
+      if (options.preview === true) {
+        options.onPreview?.(false);
+        return;
+      }
       onLockedAttemptRef.current?.();
       return;
     }
@@ -919,20 +953,21 @@ export function useInteriorSession({
     const digest = snapshotFrameRef.current === target.frameId ? (interiorSnapshotRef.current?.digest ?? null) : null;
     const current = freshDigestRef.current ?? digest;
     if (options.preview !== true) setInteriorEditIssue(null);
-    const artboardOps: ArtboardOp[] = [{ kind: "patch", nodeId: target.nodeId, ops }];
-    if (options.tracking !== undefined) options.tracking.ops = artboardOps;
+    const artboardOps: ArtboardOp[] =
+      request.kind === "patch"
+        ? [{ kind: "patch", nodeId: target.nodeId, ops: request.ops }]
+        : [{ kind: "content", nodeId: target.nodeId, html: request.html }];
+    if (request.kind === "patch" && options.tracking !== undefined) options.tracking.ops = artboardOps;
     if (frameIdRef.current !== target.frameId) {
       settlePatches((frameId) => frameId === target.frameId);
-      const request = current === null ? null : interiorPatchRequestOf(target.nodeId, current, ops);
+      if (request.kind === "content" || options.preview === true) {
+        options.onPreview?.(false);
+        return;
+      }
+      const patch = current === null ? null : interiorPatchRequestOf(target.nodeId, current, request.ops);
       interiorSeq.current += 1;
-      if (request !== null) channel?.patch(interiorRequestIdOf("patch", interiorSeq.current), request);
-      const result = emit(
-        artboardOps,
-        null,
-        target.frameId,
-        target.name,
-        options.preview === true ? undefined : { recorded: true },
-      );
+      if (patch !== null) channel?.patch(interiorRequestIdOf("patch", interiorSeq.current), patch);
+      const result = emit(artboardOps, null, target.frameId, target.name, { recorded: true });
       if (options.tracking !== undefined) settleTracking(options.tracking, result);
       if (options.history !== undefined) recordHistoryWrite(target, target.nodeId, options.history, result);
       return;
@@ -940,16 +975,19 @@ export function useInteriorSession({
     if (interiorPatchPendingRef.current !== null) {
       queuedPatchesRef.current.push({
         target,
-        ops,
+        ops: request.kind === "patch" ? request.ops : [],
+        content: request.kind === "content" ? request.html : undefined,
         preview: options.preview,
         tracking: options.tracking,
         history: options.history,
         edit: options.edit,
+        onPreview: options.onPreview,
       });
       return;
     }
     if (channel === null || current === null) {
       if (options.preview === true) {
+        options.onPreview?.(false);
         requestInteriorSnapshot();
         return;
       }
@@ -958,9 +996,18 @@ export function useInteriorSession({
       requestInteriorSnapshot();
       return;
     }
-    const request = interiorPatchRequestOf(target.nodeId, current, ops);
-    if (request === null) {
-      if (options.preview === true) return;
+    if (request.kind === "content") {
+      if (channel.content === undefined || !/^[0-9a-f]{16}$/.test(current)) {
+        options.onPreview?.(false);
+        return;
+      }
+    }
+    const patch = request.kind === "patch" ? interiorPatchRequestOf(target.nodeId, current, request.ops) : null;
+    if (request.kind === "patch" && patch === null) {
+      if (options.preview === true) {
+        options.onPreview?.(false);
+        return;
+      }
       setInteriorEditIssue({ target, reason: "invalid-edit" });
       if (options.tracking !== undefined) refuseBridge(options.tracking, "invalid-edit", options.edit);
       return;
@@ -976,9 +1023,12 @@ export function useInteriorSession({
       tracking: options.tracking,
       history: options.history,
       edit: options.edit,
+      onPreview: options.onPreview,
     });
-    channel.patch(requestId, request);
+    if (request.kind === "patch") channel.patch(requestId, patch as NonNullable<typeof patch>);
+    else channel.content?.(requestId, { nodeId: target.nodeId, digest: current, html: request.html });
   };
+  sendPatchRef.current = (target, ops, options) => sendBridgeEditRef.current(target, { kind: "patch", ops }, options);
   const requestInteriorPatch = useCallback(
     (target: InteriorEditTarget, ops: readonly InteriorPatchOp[], meta?: InteriorEditMeta) => {
       if (lockedInteriorFrame(target.frameId)) {
@@ -1042,13 +1092,17 @@ export function useInteriorSession({
   sendQueuedRef.current = () => {
     const next = queuedPatchesRef.current.shift();
     if (next !== undefined) {
-      const history = next.history === undefined ? undefined : patchHistoryOf(next.target, next.ops);
+      const request: BridgeEditRequest =
+        next.content === undefined ? { kind: "patch", ops: next.ops } : { kind: "content", html: next.content };
+      const history =
+        next.content === undefined && next.history !== undefined ? patchHistoryOf(next.target, next.ops) : undefined;
       if (next.tracking !== undefined) next.tracking.history = history;
-      sendPatchRef.current(next.target, next.ops, {
+      sendBridgeEditRef.current(next.target, request, {
         preview: next.preview,
         tracking: next.tracking,
         history,
         edit: next.edit,
+        onPreview: next.onPreview,
       });
     }
   };
@@ -1334,6 +1388,7 @@ export function useInteriorSession({
             updateOptimistic(patched.frameId, patched.target.nodeId, patched.ops);
         }
         if (patched.preview === true) {
+          patched.onPreview?.(true);
           if (interiorPatchPendingRef.current === reply.requestId) {
             interiorPatchPendingRef.current = null;
             setInteriorPatchPending(null);
@@ -1444,6 +1499,16 @@ export function useInteriorSession({
           pendingSnapshotFrameRef.current.delete(reply.requestId);
           setInteriorReading(false);
           setInteriorReadFailure({ frameId: unread.frameId, reason: reply.reason });
+          return;
+        }
+        if (failed?.preview === true) {
+          failed.onPreview?.(false);
+          if (interiorPatchPendingRef.current === reply.requestId) {
+            interiorPatchPendingRef.current = null;
+            setInteriorPatchPending(null);
+            sendQueuedRef.current();
+          }
+          requestInteriorSnapshot();
           return;
         }
         const pendingText = interiorTextRef.current;
@@ -1568,7 +1633,10 @@ export function useInteriorSession({
       }
       for (const [requestId, entry] of pendingOpRef.current) {
         if (entry.frameId !== frameId) continue;
-        settle(take(requestId));
+        if (entry.preview === true) {
+          take(requestId);
+          entry.onPreview?.(false);
+        } else settle(take(requestId));
         if (interiorPatchPendingRef.current !== requestId) continue;
         interiorPatchPendingRef.current = null;
         setInteriorPatchPending(null);
@@ -1577,6 +1645,11 @@ export function useInteriorSession({
       queuedPatchesRef.current = queued.filter((entry) => entry.target.frameId !== frameId);
       for (const entry of queued) {
         if (entry.target.frameId !== frameId) continue;
+        if (entry.preview === true) {
+          entry.onPreview?.(false);
+          continue;
+        }
+        if (entry.content !== undefined) continue;
         emit(
           [{ kind: "patch", nodeId: entry.target.nodeId, ops: entry.ops }],
           null,
@@ -1606,10 +1679,12 @@ export function useInteriorSession({
     (frameId: string, nodeId: string) => {
       const here = (target: InteriorEditTarget | null) => target?.frameId === frameId && target.nodeId === nodeId;
       propertyEdits.discard();
+      for (const entry of queuedPatchesRef.current) if (here(entry.target)) entry.onPreview?.(false);
       queuedPatchesRef.current = queuedPatchesRef.current.filter((entry) => !here(entry.target));
       for (const [requestId, entry] of pendingOpRef.current) {
         if (!here(entry.target)) continue;
         take(requestId);
+        entry.onPreview?.(false);
         if (interiorPatchPendingRef.current !== requestId) continue;
         interiorPatchPendingRef.current = null;
         setInteriorPatchPending(null);
@@ -1623,6 +1698,30 @@ export function useInteriorSession({
       clearInteriorSelection();
     },
     [clearInteriorSelection, propertyEdits, take],
+  );
+  const previewWrite = useCallback(
+    (input: { readonly frameId: string; readonly ops: readonly ArtboardOp[] }): Promise<boolean> => {
+      const channel = interiorChannel.current;
+      if (channel === null || interiorView.current.frameId !== input.frameId) return Promise.resolve(false);
+      if (channel.loaded !== undefined && !channel.loaded()) return Promise.resolve(false);
+      if (input.ops.length === 0) return Promise.resolve(true);
+      if (!input.ops.every((op) => op.kind === "patch" || op.kind === "content")) return Promise.resolve(false);
+      const run = async (): Promise<boolean> => {
+        for (const op of input.ops) {
+          if (op.kind !== "patch" && op.kind !== "content") return false;
+          const request: BridgeEditRequest =
+            op.kind === "patch" ? { kind: "patch", ops: op.ops } : { kind: "content", html: op.html };
+          const target: InteriorEditTarget = { frameId: input.frameId, nodeId: op.nodeId, name: "" };
+          const ok = await new Promise<boolean>((resolve) => {
+            sendBridgeEditRef.current(target, request, { preview: true, onPreview: resolve });
+          });
+          if (!ok) return false;
+        }
+        return true;
+      };
+      return run();
+    },
+    [],
   );
   const holdsInteriorEdits = useCallback(
     (): boolean =>
@@ -1673,6 +1772,7 @@ export function useInteriorSession({
     useSavedInteriorValue,
     track,
     interiorChannel,
+    previewWrite,
     interiorView,
     interiorSeq,
     interiorStructureRef,

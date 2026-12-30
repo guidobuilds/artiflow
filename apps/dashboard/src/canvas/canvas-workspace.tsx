@@ -111,6 +111,7 @@ export type CanvasWorkspaceEditing = {
   readonly suppressedReload: (frame: SceneFrame) => boolean;
   readonly removedElement: { current: string | null };
   readonly savedVersion: (frameId: string) => string | null;
+  readonly reloadVersion: (frameId: string) => string | null;
 };
 
 export type CanvasWorkspaceProps = {
@@ -1161,6 +1162,7 @@ export function CanvasWorkspace({
               systemSignature={systemSignature}
               suppressedReload={editing?.suppressedReload}
               savedVersion={editing?.savedVersion}
+              reloadVersion={editing?.reloadVersion}
               publishedArtboards={publishedArtboards}
               publishedRevision={publishedRevisionId}
               liveShareable={liveShareable}
