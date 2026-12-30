@@ -126,3 +126,83 @@ test("a scene save with a gap refuses when the local scene removes an artboard w
   );
   assert.equal(saves, 0, "the conflicting scene save is not sent");
 });
+
+test("a scene save with a gap and no own artboard write keeps the server html", async () => {
+  const sent: Scene[] = [];
+  const save = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => 3,
+    savedBase: () => sceneWithNotes({ orders: "old", checkout: "old" }, ["note-1"]),
+    read: async () =>
+      ({
+        ok: true,
+        value: { seq: 5, scene: sceneWithNotes({ orders: "old", checkout: "server" }, ["note-1"]) },
+      }) as never,
+    save: async (next) => {
+      sent.push(next);
+      return saved;
+    },
+  });
+  const result = await save(sceneWithNotes({ orders: "old", checkout: "old" }, []), 5, "one");
+  assert.equal(result.ok, true, "a gap with only artboard html changed still saves");
+  assert.deepEqual(htmlOf(sent[0]!), ["old", "server"], "the save carries the server html");
+  assert.equal(sent[0]?.nodes?.length, 0, "the local note removal is sent");
+});
+
+test("a scene save with a gap refuses when the scene and the server changed the same html", async () => {
+  let saves = 0;
+  const save = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => 3,
+    savedBase: () => sceneOf({ orders: "old", checkout: "old" }),
+    read: async () => ({ ok: true, value: { seq: 5, scene: sceneOf({ orders: "server", checkout: "old" }) } }) as never,
+    save: async () => {
+      saves += 1;
+      return saved;
+    },
+  });
+  const result = await save(sceneOf({ orders: "mine", checkout: "old" }), 5, "one");
+  assert.equal(result.ok, false);
+  assert.equal(result.ok ? "" : result.code, "concurrent_edit", "changing the same html on both sides is a conflict");
+  assert.equal(saves, 0, "the conflicting scene save is not sent");
+});
+
+test("a scene save without a gap does not read the server", async () => {
+  const sent: Scene[] = [];
+  let reads = 0;
+  const save = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => 5,
+    savedBase: () => sceneOf({ orders: "old" }),
+    read: async () => {
+      reads += 1;
+      return { ok: true, value: { seq: 5, scene: sceneOf({ orders: "server" }) } } as never;
+    },
+    save: async (next) => {
+      sent.push(next);
+      return saved;
+    },
+  });
+  const result = await save(sceneOf({ orders: "mine" }), 5, "one");
+  assert.equal(result.ok, true);
+  assert.equal(reads, 0, "without a gap or a written artboard nothing is read");
+  assert.deepEqual(htmlOf(sent[0]!), ["mine"], "the local html is sent");
+});
+
+test("an own artboard write is not taken as a local change of the scene", async () => {
+  const sent: Scene[] = [];
+  const save = createSceneSaver({
+    htmlBehind: () => false,
+    seenSeq: () => 3,
+    ownWritten: () => new Set(["orders"]),
+    savedBase: () => sceneOf({ orders: "old", checkout: "old" }),
+    read: async () => ({ ok: true, value: { seq: 5, scene: sceneOf({ orders: "server", checkout: "old" }) } }) as never,
+    save: async (next) => {
+      sent.push(next);
+      return saved;
+    },
+  });
+  const result = await save(sceneOf({ orders: "mine", checkout: "old" }), 5, "one");
+  assert.equal(result.ok, true);
+  assert.deepEqual(htmlOf(sent[0]!), ["server", "old"], "the server html wins over an own artboard write");
+});

@@ -2532,6 +2532,7 @@ test.describe("canvas editor", () => {
       readonly mode: AnswerMode;
       readonly kind: FirstEditKind;
       readonly releaseAt: ReleaseAt;
+      readonly holdScenes?: boolean;
       readonly scene?: SceneShape;
       readonly firstEdit?: (page: Page) => Promise<void>;
       readonly firstEditLanded?: (page: Page, id: string) => Promise<void>;
@@ -2540,7 +2541,12 @@ test.describe("canvas editor", () => {
     test.slow();
     const id = await openPropertiesScene(page, input.title, input.scene);
     const cut = await holdOrdersAnswer(page, id, input.mode);
+    const scenes = input.holdScenes === true ? await holdSceneReads(page, id) : null;
     try {
+      if (scenes !== null) {
+        scenes.hold();
+        await expect.poll(() => scenes.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+      }
       const firstRead = ordersReceiptRead(page);
       void firstRead.catch(() => {});
       if (input.firstEdit === undefined) await applyFirstEdit(page, input.kind);
@@ -2548,8 +2554,12 @@ test.describe("canvas editor", () => {
       await expect.poll(() => cut.puts()).toBe(1);
       if (input.firstEditLanded === undefined) await waitFirstEditOnServer(page, id, input.kind);
       else await input.firstEditLanded(page, id);
-      await firstRead;
+      if (scenes === null) await firstRead;
       await saveParagraphChange(page, id, await paragraphChangeData(page, id, "Orders text from B"));
+      if (scenes !== null) {
+        scenes.release();
+        await firstRead;
+      }
       if (input.releaseAt === "b-saved") cut.release();
       await waitForBParagraph(page);
       if (input.releaseAt === "b-shown") cut.release();
@@ -2574,6 +2584,10 @@ test.describe("canvas editor", () => {
       await expect.poll(() => artboardHtmlOf(page, id, "orders")).toContain("Orders text after B");
     } finally {
       cut.release();
+      if (scenes !== null) {
+        scenes.release();
+        await scenes.unroute();
+      }
       await cut.unroute();
     }
   };
@@ -2694,6 +2708,24 @@ test.describe("canvas editor", () => {
           await cut.unroute();
         }
       });
+    }
+  }
+
+  for (const mode of ANSWER_MODES) {
+    for (const kind of ["delete", "content"] as const) {
+      for (const releaseAt of RELEASE_AT) {
+        test(`a lost or slow first-element answer released ${RELEASE_LABEL[releaseAt]} while the first scene read waits for B shows B's paragraph without a conflict and a paragraph edit saves, undoes and redoes (${mode}, ${kind})`, async ({
+          page,
+        }) => {
+          await runLostOrSlowAnswer(page, {
+            title: `Held scene ${mode} ${kind} ${releaseAt}`,
+            mode,
+            kind,
+            releaseAt,
+            holdScenes: true,
+          });
+        });
+      }
     }
   }
 
@@ -3507,6 +3539,56 @@ test.describe("canvas editor", () => {
     const stored = await sceneOf(page, id);
     expect(stored.scene.nodes.some((node) => node.id === "note-2")).toBe(true);
     expect(stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+  });
+
+  test("a draft in W left by deleting a note keeps B's paragraph from another artboard", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const id = await openPropertiesScene(page, "Properties gap another artboard");
+    const current = await sceneOf(page, id);
+    await pickElement(page, "orders", "Orders", 45, "h1");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    const width = panel.getByRole("textbox", { name: "W", exact: true });
+    await width.fill("555");
+    await expect(width).toHaveValue("555");
+    const readWithB = async () => {
+      for (;;) {
+        const response = await page.waitForResponse(
+          (answer) => answer.request().method() === "GET" && answer.url().endsWith(`/api/artifacts/${id}/scene`),
+          { timeout: 20_000 },
+        );
+        const body = (await response.json()) as { readonly scene?: SceneShape };
+        if (JSON.stringify(body.scene ?? {}).includes("Orders text from B")) return;
+      }
+    };
+    const bRead = readWithB();
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) =>
+            entry.id === "orders"
+              ? { ...entry, html: String(entry.html).replace("Orders text", "Orders text from B") }
+              : entry,
+          ),
+        },
+        expectedSeq: current.seq,
+        requestId: randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await bRead;
+    await page.waitForTimeout(350);
+    await page.locator("[data-node-id='note-1']").click();
+    await page.locator(".canvas-stage").focus();
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(2000);
+    const stored = await sceneOf(page, id);
+    const conflict = (await conflictTitle(page).count()) > 0;
+    expect(conflict || !stored.scene.nodes.some((node) => node.id === "note-1")).toBe(true);
+    expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
   });
 
   test("a deletion made elsewhere moves a focused field to the canvas, any other change moves it to Properties", async ({

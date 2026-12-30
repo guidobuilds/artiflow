@@ -1287,6 +1287,11 @@ export function useInteriorWrites({
     [channel],
   );
 
+  const holdsEditsNow = useCallback(
+    (): boolean => interiorChannelHoldsEdits(channel) || waiting.current.length > 0,
+    [channel],
+  );
+
   const holdsNow = useCallback(
     (): boolean =>
       interiorChannelHoldsEdits(channel) ||
@@ -1913,6 +1918,7 @@ export function useInteriorWrites({
     written,
     suppressed,
     holdsEdits: interiorChannelHoldsEdits(channel) || waiting.current.length > 0,
+    holdsEditsNow,
     paused: channel.paused,
     enqueue,
     retry,
