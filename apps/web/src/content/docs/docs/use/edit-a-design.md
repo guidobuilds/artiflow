@@ -20,16 +20,20 @@ pages or choose **Add page**.
 ## Change something
 
 1. Click a screen name to select the screen, then click inside it to select an element.
-2. Choose **Properties** at the top right of the canvas, or press I, to see its settings. Change what
-   you need: **Text**, **Size**, **Layout** or **Appearance**.
-3. To retype text where it sits, double-click it. A small bar lets you change weight, color, links,
-   lists and alignment.
-4. Use the bar next to the selection to insert a piece, duplicate it or delete it.
+2. When you select a screen, an element or several items, a bar of actions appears next to the
+   selection. Use it to edit text (Enter), insert a piece, duplicate (Ctrl or Cmd + D), select the
+   parent, delete (Del), lock or move a screen, copy its link, download it as a PNG, or bring items to
+   the front or send them to the back. Choose **More** when an action does not fit on a narrow screen.
+3. Choose **Properties** at the top right of the canvas, or press I, to see the settings of what you
+   selected. Change what you need: **Text**, **Size**, **Layout** or **Appearance**.
+4. To retype text where it sits, double-click it. A bar lets you change style, bold, italic, color,
+   links, alignment, lists and **Done**; on a narrow screen some actions move to **More**.
 
-**Properties** stays open and follows what you select until you close it. It is closed each time you
-open a Design. A value you typed is saved on the element where you typed it, even if you select
-something else before pressing Enter. If someone deletes that element while your change is being saved,
-the change is dropped and a message tells you.
+**Properties** opens only when you ask for it. It never opens by itself when you select something, and
+it starts closed each time you open a Design. Once open, it follows what you select until you close it.
+A value you typed is saved on the element where you typed it, even if you select something else before
+pressing Enter. If someone deletes that element while your change is being saved, the change is
+dropped and a message tells you.
 
 Your changes save and publish on their own. Open the status button in the top bar to check. If it
 reads **Saved and published**, everyone with access sees your version. If it reads **Couldn't save**,

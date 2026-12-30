@@ -1,5 +1,4 @@
 import {
-  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -29,10 +28,11 @@ import { cn } from "@/lib/utils.ts";
 import type { SurfaceArea } from "../canvas-zoom.ts";
 import { INTERIOR_INSERT_ACTIONS } from "../interior-selection.ts";
 import { PROPERTIES_PANEL_ID } from "../properties-target.ts";
-import { SELECTION_LEAVE_ORDER, selectionOverflowOf, type SelectionOverflowAction } from "../selection-overflow.ts";
+import { SELECTION_LEAVE_ORDER } from "../selection-overflow.ts";
 import type { SelectionAction, SelectionActionId, SelectionBarModel } from "../selection-actions.ts";
+import { useActionOverflow } from "../hooks/useActionOverflow.ts";
 import type { ArtboardCommands } from "../hooks/useArtboardCommands.ts";
-import { BAR_MARGIN, useBarPlacement } from "../hooks/useBarPlacement.ts";
+import { useBarPlacement } from "../hooks/useBarPlacement.ts";
 
 const BUTTON_TOUCH = "@max-[681px]:h-11 @max-[681px]:min-w-11";
 
@@ -120,15 +120,6 @@ export function SelectionBar({
   readonly handlers: SelectionBarHandlers;
 }) {
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const moreProbeRef = useRef<HTMLSpanElement | null>(null);
-  const separatorProbeRef = useRef<HTMLSpanElement | null>(null);
-  const [stageWidth, setStageWidth] = useState<number | null>(null);
-  const [layout, setLayout] = useState<{
-    readonly key: string;
-    readonly shown: readonly string[];
-    readonly overflow: readonly string[];
-  } | null>(null);
   const [focusInside, setFocusInside] = useState(false);
   const placementSide = useBarPlacement({
     stage,
@@ -138,85 +129,20 @@ export function SelectionBar({
     hidden,
   });
   useDismissLayer(focusInside, handlers.onFocusStage, DISMISS_LEVEL.selectionBar);
-
-  useLayoutEffect(() => {
-    const stageElement = stage.current;
-    if (stageElement === null) return;
-    const measure = () => {
-      const next = stageElement.clientWidth;
-      setStageWidth((current) => (current === next ? current : next));
-    };
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(stageElement);
-    return () => observer.disconnect();
-  }, [stage]);
-
-  const labels = model.actions.map((action) => `${action.id}:${LABEL[action.id]}`).join("|");
-  const narrow = stageWidth !== null && stageWidth <= 680;
-  const measureKey = `${labels}|${stageWidth ?? "none"}|${narrow ? "narrow" : "wide"}`;
-  const needsMeasure = stageWidth !== null && (layout === null || layout.key !== measureKey);
-  const allIds = model.actions.map((action) => action.id);
-  const shownIds = needsMeasure ? allIds : (layout?.shown ?? allIds);
-  const overflowIds = needsMeasure ? [] : (layout?.overflow ?? []);
-  const shownSet = new Set(shownIds);
+  const overflow = useActionOverflow({
+    stage,
+    attribute: "data-selection-action",
+    actions: model.actions,
+    leaveOrder: SELECTION_LEAVE_ORDER[model.kind],
+    labelKey: model.actions.map((action) => `${action.id}:${LABEL[action.id]}`).join("|"),
+    countSelector: "[data-selection-count]",
+  });
+  const shownSet = new Set(overflow.shown);
   const shownActions = model.actions.filter((action) => shownSet.has(action.id));
-  const overflowActions = overflowIds.flatMap((id) => {
+  const overflowActions = overflow.overflow.flatMap((id) => {
     const action = model.actions.find((entry) => entry.id === id);
     return action === undefined ? [] : [action];
   });
-
-  useLayoutEffect(() => {
-    if (!needsMeasure || stageWidth === null) return;
-    const toolbar = toolbarRef.current;
-    if (toolbar === null) return;
-    const widths: Record<string, number> = {};
-    for (const element of toolbar.querySelectorAll<HTMLElement>("[data-selection-action]")) {
-      const id = element.dataset.selectionAction;
-      if (id !== undefined) widths[id] = element.getBoundingClientRect().width;
-    }
-    const computed = getComputedStyle(toolbar);
-    const gap = parseFloat(computed.columnGap || computed.gap || "0") || 0;
-    const padding =
-      (parseFloat(computed.paddingLeft || "0") || 0) +
-      (parseFloat(computed.paddingRight || "0") || 0) +
-      (parseFloat(computed.borderLeftWidth || "0") || 0) +
-      (parseFloat(computed.borderRightWidth || "0") || 0);
-    const separatorElement = separatorProbeRef.current?.firstElementChild;
-    const separatorOuter =
-      separatorElement instanceof HTMLElement
-        ? separatorElement.getBoundingClientRect().width +
-          (parseFloat(getComputedStyle(separatorElement).marginLeft || "0") || 0) +
-          (parseFloat(getComputedStyle(separatorElement).marginRight || "0") || 0)
-        : 7;
-    const moreButton = moreProbeRef.current?.querySelector<HTMLButtonElement>("button") ?? null;
-    const moreWidth = moreButton === null ? 32 : moreButton.getBoundingClientRect().width;
-    const countElement = toolbar.querySelector<HTMLElement>("[data-selection-count]");
-    const countWidth = countElement === null ? 0 : countElement.getBoundingClientRect().width + gap;
-    const actions: SelectionOverflowAction[] = model.actions.map((action) => ({
-      id: action.id,
-      group: action.group,
-      width: widths[action.id] ?? 0,
-    }));
-    const result = selectionOverflowOf({
-      actions,
-      gap,
-      separatorWidth: separatorOuter + gap,
-      padding: padding + countWidth,
-      moreWidth,
-      availableWidth: Math.max(0, stageWidth - BAR_MARGIN * 2),
-      leaveOrder: SELECTION_LEAVE_ORDER[model.kind],
-    });
-    const same =
-      layout !== null &&
-      layout.key === measureKey &&
-      layout.shown.length === result.shown.length &&
-      layout.shown.every((id, index) => id === result.shown[index]) &&
-      layout.overflow.length === result.overflow.length &&
-      layout.overflow.every((id, index) => id === result.overflow[index]);
-    if (!same) setLayout({ key: measureKey, shown: result.shown, overflow: result.overflow });
-  }, [layout, measureKey, model.actions, model.kind, needsMeasure, stageWidth]);
 
   const several = model.kind === "items" && model.count !== null && model.count >= 2;
   const toolbarLabel = several ? `Actions for ${model.count} selected items` : `Actions for ${model.name}`;
@@ -461,7 +387,7 @@ export function SelectionBar({
     <div {...wrapperProps}>
       {placementSide === "above" ? statusNode : null}
       <Toolbar
-        ref={toolbarRef}
+        ref={overflow.toolbarRef}
         label={toolbarLabel}
         floating
         className="canvas-selection-bar"
@@ -478,17 +404,17 @@ export function SelectionBar({
         {rendered}
       </Toolbar>
       {placementSide !== "above" ? statusNode : null}
-      {needsMeasure ? (
+      {overflow.needsMeasure ? (
         <div
           aria-hidden="true"
           className="pointer-events-none invisible absolute top-0 left-0 flex items-center gap-0.5"
         >
-          <span ref={moreProbeRef} className="inline-flex">
+          <span ref={overflow.moreProbeRef} className="inline-flex">
             <button type="button" tabIndex={-1} className={cn(toolbarButtonClass("sm"), BUTTON_TOUCH)}>
               <Icon name="more" className="size-[18px]" />
             </button>
           </span>
-          <span ref={separatorProbeRef} className="inline-flex">
+          <span ref={overflow.separatorProbeRef} className="inline-flex">
             <span className="mx-[3px] h-5 w-px shrink-0 bg-line-strong" />
           </span>
         </div>

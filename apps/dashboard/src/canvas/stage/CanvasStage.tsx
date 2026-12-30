@@ -20,6 +20,7 @@ import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { artboardPreviewKeyOf } from "../artboard-preview.ts";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
+import { InteriorTextToolbar } from "../interior-text-toolbar.tsx";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
 import { interiorCommentPickingOf, interiorSnapshotMissingOf } from "../interior-comments.ts";
@@ -142,7 +143,6 @@ export function CanvasStage({
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
-    textGeometry = null,
     textOutline = null,
     interiorGeometry = null,
     interiorUnit = 1,
@@ -178,6 +178,16 @@ export function CanvasStage({
   const held = usePointerHold();
   const scenePins = useScenePins();
   const commentSerial = useRef(0);
+  const localStageRef = useRef<HTMLDivElement | null>(null);
+  const stageElementRef = stageRef ?? localStageRef;
+  const textBarSelection =
+    textEditingHere && textOutline !== null && interiorText !== null && controls.textBar
+      ? (() => {
+          const at = placementOf(interiorText.frameId);
+          const box = interiorText.hit.box;
+          return { x: at.x + box.x, y: at.y + box.y, w: box.width, h: box.height };
+        })()
+      : null;
   const [commentRequest, setCommentRequest] = useState<InteriorCommentRequest | null>(null);
   const canCreateComments = scenePins?.permission.create === true;
   const commentPicking = interiorCommentPickingOf({
@@ -295,7 +305,7 @@ export function CanvasStage({
       : { ...agent, reservations: announcementReservations };
   return (
     <div
-      ref={stageRef}
+      ref={stageElementRef}
       className="canvas-stage"
       tabIndex={-1}
       data-tool={tool}
@@ -311,6 +321,15 @@ export function CanvasStage({
       onPointerCancel={onStagePointerCancel}
     >
       {selectionBar}
+      {textBarSelection !== null && interiorText !== null ? (
+        <InteriorTextToolbar
+          edit={interiorText}
+          stage={stageElementRef}
+          selection={textBarSelection}
+          onFormat={applyTextFormat}
+          onStop={stopTextEdit}
+        />
+      ) : null}
       {hasSurface ? (
         <div
           className="canvas-surface"
@@ -432,15 +451,8 @@ export function CanvasStage({
               </div>
             );
           })}
-          {textGeometry === null || textOutline === null || interiorText === null || !controls.textBar ? null : (
-            <TextEditOverlay
-              frameId={artboardFrame?.id}
-              edit={interiorText}
-              geometry={textGeometry}
-              outline={textOutline}
-              onFormat={applyTextFormat}
-              onStop={stopTextEdit}
-            />
+          {textOutline === null || interiorText === null || !controls.textBar ? null : (
+            <TextEditOverlay frameId={artboardFrame?.id} edit={interiorText} outline={textOutline} />
           )}
           {announcementAgent === null ? null : (
             <AgentReservations

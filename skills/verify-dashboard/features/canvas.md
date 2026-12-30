@@ -16,6 +16,9 @@ the top bar.
 - `canvas-undo` reverts the last edit from the Undo button or `Ctrl+Z`, and `Redo` reapplies it.
 - `canvas-properties` opens and closes the floating Properties panel; it starts closed and follows the
   selection while it is open.
+- `canvas-actions` shows the selection bar for an element, several items or an artboard, moves actions
+  that do not fit into `More`, keeps the bar inside the stage and shows the text editing toolbar with
+  its own `More` overflow.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
 - `canvas-system` opens the Design system panel from the utilities toolbar.
 - `canvas-agent-announcement` blinks the frame an agent announced it is about to edit and shows the Agent cursor, with no prose label.
@@ -60,6 +63,18 @@ Preconditions:
   appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
   before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
   goes away and the artboard stays selected.
+- **Contextual actions.** Open `Canvas boards`, then run
+  `node scripts/verify-dashboard.mjs click --role button --name "Select Artboard 1"`. The toolbar
+  `Actions for Artboard 1` shows `Lock artboard`, `Move to page` when the Design has two pages,
+  `Copy link to this artboard`, `Download PNG`, `Properties` and `More` when actions do not fit. Choose
+  `Copy link to this artboard`: a status line reads `Link copied`. Choose `Properties` inside that
+  toolbar: the `Properties` region opens with the bar button pressed; choose it again and the region
+  closes without moving the canvas. Select the seeded note: `Actions for Text` shows `Bring to front`,
+  `Send to back`, `Delete` and `Properties`. Select an element inside a screen: `Actions for <h1>`
+  shows `Edit text`, `Insert`, `Duplicate`, `Select parent` when it has a parent, `Delete` and
+  `Properties`. With the stage focused, press `Enter` to open the `Text editing` toolbar: `Text style`,
+  `Bold`, `Italic`, `Underline`, `Text colour`, `Add link` or `Edit link`, `Alignment`, `Lists` and
+  `Done`; at 390 px some actions move under `More` while `Text style`, `Bold` and `Done` stay.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.

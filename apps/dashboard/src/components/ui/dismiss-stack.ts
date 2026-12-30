@@ -14,6 +14,7 @@ export const DISMISS_LEVEL = {
   confirmation: 75,
   commentPick: 80,
   textEdit: 85,
+  textEditPopover: 86,
   commentField: 90,
   commentConfirm: 92,
   commentMenu: 95,

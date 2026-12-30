@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
@@ -95,11 +96,15 @@ test("the bar locates itself inside the stage and hides when placement is missin
   assert.match(source, /if \(selection === null \|\| barRect|if \(hiddenRef\.current \|\| current === null/);
 });
 
-test("the stage mounts the selection bar before the scaled surface and leaves the interior overlay alone", () => {
+test("the stage mounts the selection bar and text toolbar before the scaled surface and leaves the overlay alone", () => {
   const stage = source.slice(source.indexOf("export function CanvasStage("));
   assert.match(stage, /selectionBar = null/);
   const root = between(stage, 'className="canvas-stage"', "{hasSurface ? (");
-  assert.match(root, /\{selectionBar\}\s*\{hasSurface \? \(/);
+  const selectionAt = root.indexOf("{selectionBar}");
+  const textAt = root.indexOf("<InteriorTextToolbar");
+  assert.notEqual(selectionAt, -1, "the selection bar is a direct stage child");
+  assert.notEqual(textAt, -1, "the text toolbar is a direct stage child");
+  assert.ok(selectionAt < textAt, "the selection bar comes first");
   assert.match(source, /className="canvas-surface"/);
   assert.equal(
     source.includes("<ElementBar\n                  controls={controls}"),
@@ -107,6 +112,32 @@ test("the stage mounts the selection bar before the scaled surface and leaves th
     "the element bar is no longer inside the scaled surface",
   );
   assert.match(source, /showHandles=\{interiorSelectedBox !== null && !textEditingHere\}/);
+});
+
+test("the text toolbar keeps style, bold and done fixed and moves the rest through More", () => {
+  const toolbar = readFileSync(
+    new URL("../apps/dashboard/src/canvas/interior-text-toolbar.tsx", import.meta.url),
+    "utf8",
+  );
+  const hook = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useActionOverflow.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(toolbar, /useBarPlacement\(\{ stage, element: shellRef, selection \}\)/);
+  assert.match(toolbar, /useActionOverflow\(\{/);
+  assert.match(toolbar, /leaveOrder: SELECTION_LEAVE_ORDER\.text/);
+  assert.match(hook, /selectionOverflowOf\(\{/);
+  assert.match(hook, /ResizeObserver/);
+  assert.match(hook, /stageWidth/);
+  assert.match(hook, /narrow/);
+  assert.match(toolbar, /const TEXT_ACTIONS/);
+  assert.match(toolbar, /DropdownMenuCheckboxItem/);
+  assert.match(toolbar, /DropdownMenuSub/);
+  assert.match(toolbar, /label="Done"/);
+  assert.match(toolbar, /showLabel=\{!narrow\}/);
+  assert.match(toolbar, /returnFocus: colorReturnRef/);
+  assert.match(toolbar, /returnFocus: linkReturnRef/);
+  assert.match(toolbar, /BUTTON_TOUCH/);
 });
 
 test("the gestures publish one dragging boolean while a drag or resize is under way", () => {

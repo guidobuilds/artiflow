@@ -2200,6 +2200,7 @@ type HarnessLocator = {
   readonly waitFor: (options?: { state?: string; timeout?: number }) => Promise<void>;
   readonly fill: (value: string) => Promise<void>;
   readonly click: () => Promise<void>;
+  readonly hover: () => Promise<void>;
   readonly inputValue: () => Promise<string>;
   readonly getAttribute: (name: string) => Promise<string | null>;
   readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
@@ -2294,6 +2295,53 @@ function App() {
     ),
     createElement("div", { id: "deck-pin-host", className: "deck-slide", style: { position: "absolute", left: "300px", top: "500px", width: "100px", height: "100px" } },
       createElement("button", { type: "button", className: "scene-comment-pin", "aria-label": "Deck pin", style: { left: "20px", top: "20px" } }, "1"),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(App));
+`;
+
+const MENU_HARNESS_SOURCE = String.raw`
+import { createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { DropdownMenu, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from "/src/components/ui/dropdown-menu.tsx";
+function App() {
+  const [picked, setPicked] = useState("");
+  globalThis.__menuApi = { state: () => ({ picked }) };
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      DropdownMenu,
+      {
+        label: "Actions",
+        trigger: createElement("button", { type: "button", id: "menu-trigger" }, "Open actions"),
+      },
+      createElement(DropdownMenuItem, { onSelect: () => setPicked("first") }, "First action"),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu one"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu one" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("one") }, "One"),
+        ),
+      ),
+      createElement(
+        DropdownMenuSub,
+        null,
+        createElement(DropdownMenuSubTrigger, null, "Submenu two"),
+        createElement(
+          DropdownMenuSubContent,
+          { label: "Submenu two" },
+          createElement(DropdownMenuItem, { onSelect: () => setPicked("two") }, "Two"),
+        ),
+      ),
     ),
   );
 }
@@ -2541,6 +2589,7 @@ const harnessOf = () => {
         if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
         if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
         if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "/__menu_harness__.ts") return "\0menu-harness.ts";
         if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
         return null;
       },
@@ -2550,6 +2599,7 @@ const harnessOf = () => {
         if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
         if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
         if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0menu-harness.ts") return MENU_HARNESS_SOURCE;
         if (id === "\0react-router-stub.ts") return "export const useNavigate = () => () => Promise.resolve();";
         return null;
       },
@@ -2583,7 +2633,8 @@ const harnessOf = () => {
             pathname !== "/__canvas_card_harness__" &&
             pathname !== "/__canvas_reading_harness__" &&
             pathname !== "/__canvas_stage_harness__" &&
-            pathname !== "/__canvas_style_harness__"
+            pathname !== "/__canvas_style_harness__" &&
+            pathname !== "/__menu_harness__"
           )
             return next();
           res.setHeader("content-type", "text/html");
@@ -2591,13 +2642,16 @@ const harnessOf = () => {
           const reading = pathname === "/__canvas_reading_harness__";
           const stageHarness = pathname === "/__canvas_stage_harness__";
           const styleHarness = pathname === "/__canvas_style_harness__";
+          const menuHarness = pathname === "/__menu_harness__";
           const style = reading
             ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
             : stageHarness
               ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
               : styleHarness
                 ? "html,body{margin:0;padding:0}"
-                : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
+                : menuHarness
+                  ? "html,body{margin:0;padding:0}"
+                  : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
           const script = card
             ? "/__canvas_card_harness__.ts"
             : reading
@@ -2606,7 +2660,9 @@ const harnessOf = () => {
                 ? "/__canvas_stage_harness__.ts"
                 : styleHarness
                   ? "/__canvas_style_harness__.ts"
-                  : "/__canvas_harness__.ts";
+                  : menuHarness
+                    ? "/__menu_harness__.ts"
+                    : "/__canvas_harness__.ts";
           const html =
             "<!doctype html><html><head><style>" +
             style +
@@ -2825,6 +2881,25 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, mes
     last = await read();
   }
   return last;
+};
+
+const openMenuHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__menu_harness__`);
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __menuApi?: unknown }).__menuApi === "object"),
+      (ready) => ready,
+      "the menu harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
 };
 
 const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: NO_BROWSER_REASON }, run);
@@ -5048,5 +5123,58 @@ testBrowser("a non-Design card keeps its previous iframe while uncached replacem
       { mounted: true, same: true },
       "the shared card never tears down its iframe for uncached content",
     );
+  });
+});
+
+testBrowser("two submenus in one menu open one at a time", async () => {
+  await openMenuHarness(async (page) => {
+    const state = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }>;
+            };
+          }
+        ).document;
+        return {
+          menus: Array.from(doc.querySelectorAll('[role="menu"]')).map((node) => ({
+            label: node.getAttribute("aria-label"),
+            state: node.getAttribute("data-state"),
+          })),
+        };
+      });
+    await page.getByRole("button", { name: "Open actions" }).click();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Actions" && menu.state === "open"),
+      (ready) => ready,
+      "the menu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu one" }).hover();
+    await until(
+      async () => (await state()).menus.some((menu) => menu.label === "Submenu one" && menu.state === "open"),
+      (ready) => ready,
+      "the first submenu opens",
+    );
+    await page.getByRole("menuitem", { name: "Submenu two" }).hover();
+    await until(
+      async () => {
+        const open = (await state()).menus.filter((menu) => menu.state === "open" && menu.label?.startsWith("Submenu"));
+        return open.length === 1 && open[0]?.label === "Submenu two";
+      },
+      (ready) => ready,
+      "the second submenu opens and the first closes",
+    );
+    const open = await state();
+    assert.deepEqual(
+      open.menus.filter((menu) => menu.state === "open").map((menu) => menu.label),
+      ["Actions", "Submenu two"],
+      "only one submenu is open in the menu",
+    );
+    await page.getByRole("menuitem", { name: "Two", exact: true }).click();
+    const picked = await page.evaluate(
+      () => (globalThis as unknown as { __menuApi: { state: () => { picked: string } } }).__menuApi.state().picked,
+    );
+    assert.equal(picked, "two");
   });
 });
