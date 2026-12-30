@@ -38,7 +38,9 @@ const { chromium } = require("@playwright/test") as {
 const NO_BROWSER_REASON = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
-const HARNESS_CACHE_DIR = fileURLToPath(new URL(`../node_modules/.vite-harness-${process.pid}`, import.meta.url));
+const HARNESS_CACHE_DIR = fileURLToPath(
+  new URL(`../node_modules/.vite-inspector-harness-${process.pid}`, import.meta.url),
+);
 
 const server = await createServer({
   configFile,

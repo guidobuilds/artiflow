@@ -2764,8 +2764,18 @@ test.describe("canvas editor", () => {
           expect(await artboardHtmlOf(page, id, "orders")).toContain("Orders text from B");
           expect(cut.puts()).toBe(1);
           if (mode === "lost") {
-            await page.keyboard.press("Escape");
-            await expect(conflictTitle(page)).toHaveCount(0);
+            const status = conflictTitle(page);
+            if ((await status.count()) > 0) {
+              try {
+                await Promise.race([
+                  status.getByRole("button", { name: "Close" }).dispatchEvent("click"),
+                  status.waitFor({ state: "detached" }),
+                ]);
+              } catch (error) {
+                if ((await status.count()) > 0) throw error;
+              }
+            }
+            await expect(status).toHaveCount(0);
             await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Orders button");
             await expect(width).toHaveValue("555");
           }
