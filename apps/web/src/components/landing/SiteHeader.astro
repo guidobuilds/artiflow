@@ -1,0 +1,277 @@
+---
+import Wordmark from "../Wordmark.astro";
+
+const REPO = "https://github.com/guidobuilds/artiflow";
+const menus = [
+  {
+    name: "Product",
+    items: [
+      { name: "Pages", body: "Reports and tools in the browser", href: "/#pages" },
+      { name: "Docs", body: "Written by people and agents", href: "/#docs" },
+      { name: "Designs", body: "Screens on a canvas", href: "/#designs" },
+      { name: "Decks", body: "Slides you present", href: "/#decks" },
+    ],
+  },
+  {
+    name: "Use cases",
+    items: [
+      { name: "Weekly report", body: "A Page your team opens every week", href: "/#weekly-report" },
+      { name: "Proposal review", body: "A Doc with suggestions to decide on", href: "/#proposal-review" },
+      { name: "Quarterly review", body: "A Deck you present from the browser", href: "/#quarterly-review" },
+      { name: "Screen options", body: "A Design your client can compare", href: "/#screen-options" },
+    ],
+  },
+  {
+    name: "Solutions",
+    items: [
+      { name: "For teams", body: "One library for what your agents make", href: "/#how" },
+      { name: "For agencies", body: "Show work to clients without an account", href: "/#share" },
+      { name: "For IT and security", body: "Your server, your sign-in, your rules", href: "/#company" },
+    ],
+  },
+  {
+    name: "Resources",
+    items: [
+      { name: "Documentation", body: "Use it, run it and build on it", href: "/docs/" },
+      { name: "Connect your agent", body: "Claude Code, OpenCode and MCP", href: "/docs/use/connect-your-agent/" },
+      { name: "MCP quickstart", body: "Work with your library from any agent", href: "/docs/developers/mcp-quickstart/" },
+      { name: "HTTP API", body: "Publish from your own code", href: "/docs/developers/http-api/" },
+    ],
+  },
+];
+---
+
+<header class="mast">
+  <div class="container">
+    <a href="/" class="home" aria-label="artiflow home"><Wordmark label="artiflow" /></a>
+    <nav class="menus" aria-label="Site">
+      {
+        menus.map((menu) => (
+          <details name="site-menu" data-menu>
+            <summary>
+              {menu.name}
+              <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+                <path d="M2 3.5l3 3 3-3" />
+              </svg>
+            </summary>
+            <ul>
+              {menu.items.map((item) => (
+                <li>
+                  <a href={item.href}>
+                    <b>{item.name}</b>
+                    <span>{item.body}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))
+      }
+    </nav>
+    <div class="actions">
+      <button type="button" class="theme" data-theme-toggle aria-label="Switch to light theme">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" class="only-dark"
+          ><circle cx="12" cy="12" r="4"></circle><path
+            d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg
+        >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" class="only-light"
+          ><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg
+        >
+      </button>
+      <a href={REPO} class="github">GitHub</a>
+      <a href="/docs/admin/install/" class="btn btn--sm">Install</a>
+      <details class="mobile" data-menu>
+        <summary aria-label="Menu">
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M2 6h14M2 12h14"></path></svg>
+        </summary>
+        <nav aria-label="Site menu">
+          {
+            menus.map((menu) => (
+              <div>
+                <p>{menu.name}</p>
+                <ul>
+                  {menu.items.map((item) => (
+                    <li>
+                      <a href={item.href}>{item.name}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+          <a href={REPO}>GitHub</a>
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>
+
+<style>
+  .mast {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky-nav);
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .container {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 68px;
+  }
+  .home {
+    flex: none;
+    width: 128px;
+    padding-block: 8px;
+    color: var(--fg);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  a {
+    text-decoration: none;
+  }
+  summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .menus {
+    display: flex;
+    gap: 4px;
+  }
+  .menus details {
+    position: relative;
+  }
+  .menus summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 15px;
+    transition: background-color var(--dur-short) var(--ease-out);
+  }
+  .menus summary:hover,
+  .menus details[open] summary {
+    background: var(--surface);
+  }
+  .menus ul {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    width: 340px;
+    padding: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-soft);
+  }
+  .menus li a {
+    display: block;
+    padding: 12px;
+    border-radius: 8px;
+    transition: background-color var(--dur-short) var(--ease-out);
+  }
+  .menus li a:hover {
+    background: var(--surface);
+  }
+  .menus b {
+    display: block;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .menus span {
+    font-size: 14px;
+    color: var(--fg-muted);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: auto;
+  }
+  .theme {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+    transition:
+      color var(--dur-short) var(--ease-out),
+      background-color var(--dur-short) var(--ease-out);
+  }
+  .theme:hover {
+    color: var(--fg);
+    background: var(--surface);
+  }
+  .github {
+    padding: 12px 8px;
+    font-size: 15px;
+  }
+  .github:hover {
+    color: var(--accent-text);
+  }
+  .mobile {
+    display: none;
+  }
+  .mobile summary {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+  }
+  .mobile nav {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - 68px);
+    overflow-y: auto;
+    padding: 8px var(--gutter) 32px;
+    border-bottom: 1px solid var(--line-strong);
+    background: var(--bg);
+  }
+  .mobile p {
+    margin-top: 20px;
+    font-size: 14px;
+    color: var(--fg-muted);
+  }
+  .mobile nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 18px;
+  }
+  .mobile nav > a {
+    margin-top: 20px;
+  }
+  @media (max-width: 1000px) {
+    .menus,
+    .github {
+      display: none;
+    }
+    .mobile {
+      display: block;
+    }
+  }
+</style>

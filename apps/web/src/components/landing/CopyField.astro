@@ -1,0 +1,81 @@
+---
+interface Props {
+  text: string;
+  label: string;
+  code?: boolean;
+}
+const { text, label, code = true } = Astro.props;
+---
+
+<div class:list={["field", { code }]}>
+  <p>{code ? text : `“${text}”`}</p>
+  <button type="button" data-copy={text} aria-label={label} title={label}>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <g class="idle"><rect x="8" y="8" width="13" height="13" rx="2.5"></rect><path d="M4.5 16A1.5 1.5 0 0 1 3 14.5v-10A1.5 1.5 0 0 1 4.5 3h10A1.5 1.5 0 0 1 16 4.5"></path></g>
+      <path class="done" d="M5 12.5l4.5 4.5L19 7.5"></path>
+    </svg>
+  </button>
+</div>
+
+<style>
+  .field {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+  }
+  p {
+    min-width: 0;
+    padding-block: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .code {
+    padding: 8px 8px 8px 20px;
+    border: 1px solid var(--feat-line);
+    border-radius: 12px;
+    background: var(--feat-bg);
+    color: var(--feat-fg);
+  }
+  .code p {
+    font: 0.9375rem / 1.6 var(--font-mono);
+  }
+  button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-short) var(--ease-out),
+      background-color var(--dur-short) var(--ease-out);
+  }
+  button:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .done,
+  .is-copied .idle {
+    display: none;
+  }
+  .is-copied {
+    opacity: 1;
+  }
+  .is-copied .done {
+    display: inline;
+  }
+</style>

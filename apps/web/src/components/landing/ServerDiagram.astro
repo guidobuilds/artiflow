@@ -1,0 +1,140 @@
+---
+const outputs = ["Your team", "A client", "A public link"];
+---
+
+<div class="flow" data-reveal>
+  <div class="box source">
+    <span>Outside, your choice</span>
+    <b>Agent and model</b>
+    <span class="mono publish">&gt; publish</span>
+  </div>
+  <svg class="arrow" viewBox="0 0 44 16" aria-hidden="true"><path d="M1 8h40" stroke-dasharray="3 5"></path><path d="M35 2l7 6-7 6"></path></svg>
+  <div class="zone">
+    <b class="tag">Your server</b>
+    <div class="box core">
+      <b>Artiflow</b>
+      <span>Your domain, your sign-in and your upgrades</span>
+    </div>
+    <svg class="arrow" viewBox="0 0 44 16" aria-hidden="true"><path d="M1 8h40" stroke-dasharray="3 5"></path><path d="M35 2l7 6-7 6"></path></svg>
+    <div class="column">
+      <div class="box">
+        <b>PostgreSQL</b>
+        <span>Accounts, versions, permissions and comments</span>
+      </div>
+      <div class="box">
+        <b>Storage</b>
+        <span>Every published version, on disk or in your bucket</span>
+      </div>
+    </div>
+  </div>
+  <svg class="arrow" viewBox="0 0 44 16" aria-hidden="true"><path d="M1 8h40" stroke-dasharray="3 5"></path><path d="M35 2l7 6-7 6"></path></svg>
+  <ul class="column outputs">
+    {outputs.map((output) => <li class="box">{output}</li>)}
+  </ul>
+</div>
+
+<style>
+  .flow {
+    --edge: color-mix(in srgb, var(--feat-fg) 92%, transparent);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 72px;
+    padding-right: 5px;
+  }
+  .box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px;
+    border: 1.5px solid var(--edge);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--feat-fg) 4%, var(--feat-bg));
+    box-shadow:
+      5px 5px 0 -1px var(--feat-bg),
+      5px 5px 0 0.5px var(--edge);
+  }
+  b {
+    font-size: 18px;
+    font-weight: 500;
+  }
+  .box span {
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--feat-muted);
+  }
+  .box .publish {
+    color: var(--feat-accent-text);
+  }
+  .source {
+    flex: 0 1 250px;
+  }
+  .core {
+    border-color: var(--feat-accent-text);
+  }
+  .core b {
+    font-size: 22px;
+  }
+  .arrow {
+    flex: none;
+    width: 44px;
+    fill: none;
+    stroke: var(--feat-muted);
+    stroke-width: 1.5;
+  }
+  .zone {
+    position: relative;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1.2fr 44px 1fr;
+    gap: 16px;
+    align-items: center;
+    padding: 56px 32px 32px;
+    border: 1.5px dashed var(--edge);
+    border-radius: 20px;
+    background: repeating-linear-gradient(135deg, transparent 0 11px, var(--feat-line) 11px 12px);
+    background-blend-mode: normal;
+  }
+  .tag {
+    position: absolute;
+    top: -20px;
+    left: 28px;
+    padding: 6px 16px;
+    border: 1.5px solid var(--edge);
+    border-radius: 10px;
+    background: var(--feat-bg);
+    font-size: 16px;
+  }
+  .column {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .outputs {
+    flex: 0 1 210px;
+    gap: 20px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .outputs .box {
+    padding: 14px 18px;
+  }
+  @media (max-width: 1100px) {
+    .flow {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .flow > * {
+      flex: none;
+    }
+    .zone {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .arrow {
+      align-self: center;
+      justify-self: center;
+      transform: rotate(90deg);
+    }
+  }
+</style>

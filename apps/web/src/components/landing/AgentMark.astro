@@ -1,0 +1,16 @@
+---
+import { agents } from "../agents";
+
+interface Props {
+  name: string;
+  size?: number;
+}
+const { name, size = 20 } = Astro.props;
+const agent = agents.find((candidate) => candidate.name === name);
+if (!agent) throw new Error(`There is no logo for ${name}`);
+---
+
+<svg viewBox={agent.viewBox} width={size} height={size} aria-hidden="true">
+  {agent.parts?.map((part) => <path d={part.d} fill={part.fill} />)}
+  {agent.d && <path d={agent.d} fill={agent.color ?? "currentColor"} fill-rule="evenodd" />}
+</svg>
