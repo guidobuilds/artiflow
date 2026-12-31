@@ -1,15 +1,20 @@
+import { createArti } from "./arti";
+import { createTour } from "./tour";
+
 const root = document.documentElement;
 const all = <T extends HTMLElement>(selector: string, scope: ParentNode = document) => [
   ...scope.querySelectorAll<T>(selector),
 ];
 const one = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let guide = () => {};
 
 function show(target: string) {
   const group = `${target.split(":")[0]}:`;
   for (const view of all(`[data-view^="${group}"]`)) view.classList.toggle("is-on", view.dataset.view === target);
   for (const button of all(`[data-pick^="${group}"]`))
     button.setAttribute("aria-pressed", String(button.dataset.pick === target));
+  guide();
 }
 
 function setUpTheme() {
@@ -53,7 +58,8 @@ function setUpMenus() {
 
 function setUpHero() {
   const hero = one("[data-hero]");
-  if (!hero) return;
+  if (!hero) return () => {};
+  let touched = false;
   let timers: number[] = [];
   const later = (run: () => void, delay: number) => timers.push(window.setTimeout(run, delay));
 
@@ -64,7 +70,13 @@ function setUpHero() {
     const typed = hero.querySelector<HTMLElement>(`.ask[data-view="hero:${id}"] [data-typed]`);
     const shots = all(`.run[data-view="hero:${id}"] .shot`, hero);
     const prompt = typed?.previousElementSibling?.textContent ?? "";
-    const stage = (last: number) => shots.forEach((shot, i) => shot.classList.toggle("is-on", i <= last));
+    const stage = (last: number) => {
+      shots.forEach((shot, i) => shot.classList.toggle("is-on", i <= last));
+      hero.dataset.stage = String(last);
+      guide();
+    };
+    hero.dataset.run = id;
+    delete hero.dataset.next;
     if (!typed) return;
     if (still) {
       typed.textContent = prompt;
@@ -75,29 +87,74 @@ function setUpHero() {
     stage(0);
     hero.dataset.typing = "";
     for (let length = 1; length <= prompt.length; length++)
-      later(() => (typed.textContent = prompt.slice(0, length)), 300 + length * 24);
+      later(
+        () => {
+          typed.textContent = prompt.slice(0, length);
+          guide();
+        },
+        300 + length * 24,
+      );
     const written = 300 + prompt.length * 24;
-    for (let i = 1; i < shots.length; i++) later(() => stage(i), written + i * 1000);
-    later(() => delete hero.dataset.typing, written + (shots.length - 1) * 1000);
+    for (let i = 1; i < shots.length; i++) later(() => stage(i), written + i * 1300);
+    const finished = written + (shots.length - 1) * 1300;
+    later(() => delete hero.dataset.typing, finished);
+    if (id === "design" && !touched)
+      later(() => {
+        if (hero.getBoundingClientRect().bottom < innerHeight * 0.4) return;
+        hero.dataset.next = "";
+        guide();
+      }, finished + 5500);
   };
 
   for (const button of all('[data-pick^="hero:"]'))
-    button.addEventListener("click", () => play(button.dataset.pick?.split(":")[1] ?? "design"));
+    button.addEventListener("click", () => {
+      touched = true;
+      play(button.dataset.pick?.split(":")[1] ?? "design");
+    });
   play("design");
   hero.dataset.ready = "";
+  return () => play("doc");
 }
 
-function setUpScroll() {
+function setUpScroll(nextRun: () => void) {
   const steps = all("[data-step]");
   const flow = one("[data-flow]");
-  const own = one("[data-own]");
-  const dot = one("[data-dot]");
+  const layer = one("[data-arti]");
+  const stack = one("[data-scene] .stack");
   const accept = one("[data-accept]");
   const hotspot = one("[data-hotspot]");
   const acceptLabel = accept?.textContent ?? "";
   let step = -1;
   let accepted = false;
   let compared = still;
+
+  const compare = () => {
+    compared = true;
+    show("own:own");
+  };
+  const arti =
+    layer && !still
+      ? createArti(layer, createTour({ accepted: () => accepted, compared: () => compared, compare, nextRun }))
+      : null;
+
+  const wipe = (before: HTMLElement | null, back: boolean) => {
+    const after = stack?.querySelector<HTMLElement>(".shot.is-on");
+    if (!stack || !before || !after || before === after) return;
+    const timing = { duration: 720, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
+    before.animate(
+      [
+        { opacity: 1, visibility: "visible" },
+        { opacity: 1, visibility: "visible" },
+      ],
+      timing,
+    );
+    after.animate([{ opacity: 1 }, { opacity: 1 }], timing);
+    const animation = after.animate(
+      [{ clipPath: back ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }],
+      timing,
+    );
+    arti?.ride(stack, animation, back);
+  };
 
   const paintScene = () => {
     steps.forEach((element, i) => element.classList.toggle("is-on", i === step));
@@ -122,22 +179,21 @@ function setUpScroll() {
       steps.findLastIndex((element) => element.getBoundingClientRect().top < height * 0.42),
     );
     if (next !== step) {
+      const back = next < step;
+      const before = step < 0 || still ? null : (stack?.querySelector<HTMLElement>(".shot.is-on") ?? null);
       step = next;
       paintScene();
+      wipe(before, back);
     }
     if (flow && !still) {
       const box = flow.getBoundingClientRect();
       const center = (box.top + box.height / 2) / height;
-      flow.dataset.step = center > 0.82 ? "1" : center > 0.66 ? "2" : "3";
-    }
-    if (own && !compared && own.getBoundingClientRect().top < height * 0.45) {
-      compared = true;
-      show("own:own");
+      flow.dataset.step = center > 0.7 ? "1" : center > 0.5 ? "2" : "3";
     }
     const progress = Math.min(1, scrollY / Math.max(1, root.scrollHeight - height));
     const landed = progress > 0.985;
     root.classList.toggle("landed", landed || still);
-    if (dot?.parentElement) dot.style.transform = `translateY(${progress * dot.parentElement.clientHeight}px)`;
+    arti?.refresh();
   };
 
   let frame = 0;
@@ -149,6 +205,8 @@ function setUpScroll() {
   };
   addEventListener("scroll", schedule, { passive: true });
   addEventListener("resize", schedule);
+  new ResizeObserver(schedule).observe(document.body);
+  guide = schedule;
   measure();
 }
 
@@ -210,8 +268,7 @@ for (const button of all('[data-pick]:not([data-pick^="hero:"])'))
   button.addEventListener("click", () => show(button.dataset.pick ?? ""));
 setUpTheme();
 setUpMenus();
-setUpHero();
-setUpScroll();
+setUpScroll(setUpHero());
 setUpReveal();
 setUpCopy();
 setUpMarquee();

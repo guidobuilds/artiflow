@@ -37,6 +37,8 @@ locally.
 | `src/components/`             | Shared pieces: wordmark, symbol, agent marks and the docs overrides.                   |
 | `src/components/landing/`     | Landing sections: header, hero, kinds, diagrams and `Shot.astro` for captures.         |
 | `src/scripts/landing.ts`      | Landing behavior: menus, theme, scroll scenes, selectors and copy buttons.             |
+| `src/scripts/arti.ts`         | Moves the guide cursor: travel, bubble, clicks and reveals.                            |
+| `src/scripts/tour.ts`         | Where the guide cursor stops, and what it says at each stop.                           |
 | `src/assets/landing/`         | Captures of the real product, one file per theme with the same name in both.           |
 | `src/styles/site.css`         | Fonts plus the palette tokens imported from `apps/dashboard/src/styles/tokens.css`.    |
 | `scripts/check-built.mjs`     | Built-output verifier: links, assets and fragments.                                    |
