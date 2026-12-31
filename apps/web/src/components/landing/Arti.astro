@@ -1,0 +1,138 @@
+<div class="arti" data-arti aria-hidden="true">
+  <i class="ring" data-ring></i>
+  <svg viewBox="0 0 16 18" width="26" height="29" data-pointer>
+    <path d="M1.5 1.5 14 8.2 8.2 9.9 5.4 15.6Z"></path>
+  </svg>
+  <div class="box" data-box>
+    <b>Arti</b>
+    <p data-line></p>
+  </div>
+</div>
+
+<style>
+  .arti,
+  .arti[data-ground="light"] {
+    --box: #0f1d16;
+    --text: #ffffff;
+    --chip: #ff8a55;
+    --chip-text: #170b05;
+  }
+  :global(:root[data-theme="dark"]) .arti:not([data-ground="light"]),
+  .arti[data-ground="dark"] {
+    --box: #ffffff;
+    --text: #0f1d16;
+    --chip: #ffd9c7;
+    --chip-text: #0f1d16;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme="light"])) .arti:not([data-ground="light"]) {
+    --box: #ffffff;
+    --text: #0f1d16;
+    --chip: #ffd9c7;
+    --chip-text: #0f1d16;
+    }
+  }
+  .arti {
+    position: fixed;
+    z-index: calc(var(--z-sticky) - 1);
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-short) var(--ease-out);
+  }
+  :global(html:not(.motion)) .arti {
+    display: none;
+  }
+  .arti.is-here {
+    opacity: 1;
+  }
+  :global(.landed) .arti.is-here {
+    opacity: 0;
+  }
+  svg {
+    position: absolute;
+    top: -2px;
+    left: -2px;
+    fill: var(--accent);
+    stroke: #fffdf9;
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 2px rgb(9 20 14 / 0.3));
+    transform-origin: 2px 2px;
+  }
+  .ring {
+    position: absolute;
+    top: -20px;
+    left: -20px;
+    width: 40px;
+    height: 40px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    opacity: 0;
+  }
+  .box {
+    position: absolute;
+    top: 24px;
+    left: 0;
+    width: max-content;
+    max-width: 248px;
+    padding: 4px 8px;
+    border-radius: 4px 10px 10px 10px;
+    background: var(--box);
+    color: var(--text);
+    transform-origin: 0 0;
+  }
+  b {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  p {
+    display: none;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+  .is-talking .box {
+    padding: 8px 12px;
+    border-radius: 4px 14px 14px 14px;
+    box-shadow: var(--shadow-soft);
+  }
+  .is-talking b {
+    display: none;
+  }
+  .is-talking p {
+    display: block;
+  }
+  p :global(span:not([hidden])) {
+    display: inline-block;
+    white-space: pre;
+  }
+  p :global(i) {
+    font-style: normal;
+  }
+  p :global(s) {
+    text-decoration: none;
+    opacity: 0;
+  }
+  .is-typing p :global(.is-current i) {
+    box-shadow: 2px 0 0 currentColor;
+  }
+  p :global(.chip) {
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--chip);
+    color: var(--chip-text);
+  }
+  @media (max-width: 760px) {
+    .box {
+      max-width: 208px;
+    }
+    p {
+      font-size: 0.9375rem;
+    }
+  }
+</style>

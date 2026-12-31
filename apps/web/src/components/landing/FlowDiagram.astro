@@ -1,6 +1,6 @@
 ---
-import { agents } from "./agents";
-import Mark from "./Mark.astro";
+import { agents } from "../agents";
+import Mark from "../Mark.astro";
 
 interface Props {
   steps: { n: string; title: string; body: string }[];
@@ -51,12 +51,12 @@ const people = [
 ].map((p) => ({ ...p, ...box(p.u, p.v, 46, 46, 24) }));
 
 const artifacts = [
-  { label: "Deck", u: -116, v: -83, hue: "var(--sample-kind-deck)", glyph: "M4 4h32v20H4zM8 9h12M9 20v-4M14 20v-7M19 20v-5" },
-  { label: "Doc", u: -50, v: -83, hue: "var(--sample-kind-doc)", glyph: "M10 4h20M10 9h20M10 14h14M10 19h18M6 4h.01M6 9h.01M6 14h.01M6 19h.01" },
-  { label: "Dashboard", u: 16, v: -83, hue: "var(--sample-kind-dashboard)", glyph: "M4 4h14v8H4zM22 4h14v8H22zM6 24v-6M11 24v-9M16 24v-4M21 24v-10M26 24v-7M31 24v-12" },
-  { label: "Mockup", u: -116, v: -17, hue: "var(--sample-kind-mockup)", glyph: "M4 4h32v20H4zM4 9h32M9 9v15M13 13h10M13 17h18M13 21h14" },
-  { label: "Flow", u: -50, v: -17, hue: "var(--sample-kind-flow)", glyph: "M5 8h8v6H5zM27 4h8v6h-8zM27 18h8v6h-8zM13 11c7 0 7-4 14-4M13 11c7 0 7 10 14 10" },
-  { label: "Sheet", u: 16, v: -17, hue: "var(--sample-kind-sheet)", glyph: "M4 4h32v20H4zM4 10h32M4 17h32M15 4v20M26 4v20" },
+  { label: "Deck", u: -116, v: -83, hue: "var(--kind-deck)", glyph: "M4 4h32v20H4zM8 9h12M9 20v-4M14 20v-7M19 20v-5" },
+  { label: "Doc", u: -50, v: -83, hue: "var(--kind-doc)", glyph: "M10 4h20M10 9h20M10 14h14M10 19h18M6 4h.01M6 9h.01M6 14h.01M6 19h.01" },
+  { label: "Page", u: 16, v: -83, hue: "var(--kind-page)", glyph: "M4 4h14v8H4zM22 4h14v8H22zM6 24v-6M11 24v-9M16 24v-4M21 24v-10M26 24v-7M31 24v-12" },
+  { label: "Design", u: -116, v: -17, hue: "var(--kind-design)", glyph: "M4 4h32v20H4zM4 9h32M9 9v15M13 13h10M13 17h18M13 21h14" },
+  { label: "Design", u: -50, v: -17, hue: "var(--kind-design)", glyph: "M6 4h12v20H6zM22 4h12v20H22zM9 9h6M25 9h6M9 20h6M25 20h6" },
+  { label: "Page", u: 16, v: -17, hue: "var(--kind-page)", glyph: "M4 4h32v20H4zM8 19l6-6 6 3 12-8" },
 ]
   .map((a) => ({ ...a, ...box(a.u, a.v, 52, 52, 10) }))
   .sort((a, b) => a.u + a.v - (b.u + b.v));
@@ -77,7 +77,7 @@ const callouts = [
 const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${round((y / H) * 100)}%`;
 ---
 
-<div class="flow">
+<div class="flow" data-flow>
   <div class="art">
     <svg
       viewBox={`0 0 ${W} ${H}`}
@@ -116,6 +116,7 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
           ))
         }
 
+        <g class="lit" data-lit="1">
         <polygon class="face-left" points={agentPlatform.left}></polygon>
         <polygon class="face-right" points={agentPlatform.right}></polygon>
         <rect class="face-top" x={agentPlatform.top.x} y={agentPlatform.top.y} width={agentPlatform.top.w} height={agentPlatform.top.h}></rect>
@@ -130,6 +131,8 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
           ))
         }
 
+        </g>
+        <g class="lit" data-lit="2">
         <polygon class="face-left" points={library.left}></polygon>
         <polygon class="face-right" points={library.right}></polygon>
         <rect class="face-top" x={library.top.x} y={library.top.y} width={library.top.w} height={library.top.h}></rect>
@@ -145,6 +148,8 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
           ))
         }
 
+        </g>
+        <g class="lit" data-lit="3">
         <polygon class="face-left" points={peoplePlatform.left}></polygon>
         <polygon class="face-right" points={peoplePlatform.right}></polygon>
         <rect class="face-top" x={peoplePlatform.top.x} y={peoplePlatform.top.y} width={peoplePlatform.top.w} height={peoplePlatform.top.h}></rect>
@@ -158,6 +163,7 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
             </>
           ))
         }
+        </g>
       </g>
 
       {
@@ -171,11 +177,11 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
       <g class="leaders" aria-hidden="true">
         <path d="M640 160 V184"></path>
         {
-          callouts.map((c) => (
-            <>
+          callouts.map((c, i) => (
+            <g class="note" data-lit={i + 1}>
               <path d={c.leader} />
               <circle cx={c.end[0]} cy={c.end[1]} r="3" />
-            </>
+            </g>
           ))
         }
       </g>
@@ -187,7 +193,7 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
   <ol class="steps">
     {
       steps.map((s, i) => (
-        <li style={pct(callouts[i]?.x ?? 0, callouts[i]?.y ?? 0)}>
+        <li class="note" data-lit={i + 1} style={pct(callouts[i]?.x ?? 0, callouts[i]?.y ?? 0)}>
           <span class="step-n">{s.n}</span>
           <span class="step-text">
             <b>{s.title}</b>
@@ -201,6 +207,10 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
 
 <style>
   .flow {
+    --kind-deck: #7d9ff0;
+    --kind-doc: #6bb58a;
+    --kind-page: oklch(74% 0.1 215);
+    --kind-design: #ff8a55;
     --iso-stroke: color-mix(in srgb, var(--fg) 34%, var(--bg));
     --iso-top: var(--surface-3);
     --iso-left: var(--surface);
@@ -210,6 +220,10 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
   }
   @media (prefers-color-scheme: light) {
     :global(:root:not([data-theme="dark"])) .flow {
+      --kind-deck: #3b6fe0;
+      --kind-doc: #2f7a4d;
+      --kind-page: oklch(52% 0.12 215);
+      --kind-design: #d4480f;
       --iso-stroke: var(--fg);
       --iso-top: var(--bg-raised);
       --iso-left: var(--surface);
@@ -217,6 +231,10 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     }
   }
   :global(:root[data-theme="light"]) .flow {
+    --kind-deck: #3b6fe0;
+    --kind-doc: #2f7a4d;
+    --kind-page: oklch(52% 0.12 215);
+    --kind-design: #d4480f;
     --iso-stroke: var(--fg);
     --iso-top: var(--bg-raised);
     --iso-left: var(--surface);
@@ -234,6 +252,19 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     width: 100%;
     height: 100%;
     overflow: visible;
+  }
+
+  .lit,
+  .note {
+    transition: opacity var(--dur-long) var(--ease-out);
+  }
+  .flow[data-step="1"] .lit:not([data-lit="1"]),
+  .flow[data-step="2"] .lit[data-lit="3"] {
+    opacity: 0.22;
+  }
+  .flow[data-step="1"] .note:not([data-lit="1"]),
+  .flow[data-step="2"] .note[data-lit="3"] {
+    opacity: 0;
   }
 
   .grid-dot {
@@ -439,13 +470,12 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     .steps {
       margin-top: 32px;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 16px;
     }
     .steps li {
       position: static;
       width: auto;
-      flex-direction: column;
       padding: 18px;
       border-radius: 12px;
       border-color: var(--line);
@@ -454,14 +484,14 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
   }
   @media (max-width: 860px) {
     .steps {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .flow {
       overflow-x: clip;
     }
     .art {
-      width: 180%;
-      margin-left: -40%;
+      width: 124%;
+      margin-left: -12%;
     }
     .face-label {
       display: none;
@@ -469,11 +499,6 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     .core {
       border-radius: 8px;
       box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
-    }
-  }
-  @media (max-width: 37.5rem) {
-    .steps {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

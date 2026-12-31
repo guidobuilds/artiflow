@@ -1,0 +1,143 @@
+---
+const panels = [
+  { id: "sign-in", name: "Sign-in", title: "Your company account opens it", points: ["OpenID Connect single sign-on", "Only the domains you list"] },
+  { id: "people", name: "People", title: "Work stays when someone leaves", points: ["Administrator and member roles", "Close sessions and accounts from the browser"] },
+  { id: "agents", name: "Agents", title: "Each person approves their own", points: ["They reach only what that person owns", "No agent can share or delete"] },
+  { id: "operations", name: "Operations", title: "You run it and you can check it", points: ["Administrator actions in the server log", "Signed images with a list of their contents"] },
+];
+---
+
+<div class="panels">
+  {
+    panels.map((panel) => (
+      <article class={`panel ${panel.id}`} data-reveal>
+        <p>{panel.name}</p>
+        <h3>{panel.title}</h3>
+        <svg viewBox="0 0 240 200" aria-hidden="true">
+          {panel.id === "sign-in" && (
+            <>
+              <path d="M70 24h100a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H70a10 10 0 0 1-10-10V34a10 10 0 0 1 10-10zM70 80h100a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H70a10 10 0 0 1-10-10V90a10 10 0 0 1 10-10zM120 64v16M120 120v16M110 54a10 7 0 0 1 20 0M108 100h24" />
+              <circle cx="120" cy="40" r="5" />
+              <rect class="hot" x="60" y="136" width="120" height="40" rx="10" />
+              <path class="hot" d="M112 156l6 6 12-13" />
+            </>
+          )}
+          {panel.id === "people" && (
+            <>
+              <rect x="84" y="64" width="72" height="88" rx="8" />
+              <path d="M98 84h44M98 100h44M98 116h26M20 128a20 18 0 0 1 40 0" />
+              <circle cx="40" cy="92" r="11" />
+              <g stroke-dasharray="4 5">
+                <circle cx="200" cy="92" r="11" />
+                <path d="M180 128a20 18 0 0 1 40 0" />
+              </g>
+              <path class="hot" d="M66 108h12" />
+            </>
+          )}
+          {panel.id === "agents" && (
+            <>
+              <path d="M44 64v36h50M196 64v24h-50M196 136v-24h-50" stroke-dasharray="3 5" />
+              <rect class="solid" x="94" y="74" width="52" height="52" rx="14" />
+              <path class="logo" d="M108 112v-12a9 9 0 0 1 18 0v12M130 93h7M126 102h8" />
+              <rect x="24" y="24" width="40" height="40" rx="10" />
+              <rect x="176" y="24" width="40" height="40" rx="10" />
+              <rect x="176" y="136" width="40" height="40" rx="10" />
+            </>
+          )}
+          {panel.id === "operations" && (
+            <>
+              {[36, 82, 128].map((y, i) => (
+                <>
+                  <rect x="48" y={y} width="144" height="36" rx="8" />
+                  <circle cx="66" cy={y + 18} r="4" />
+                  <path d={`M84 ${y + 18}h${[64, 88, 44][i]}`} />
+                </>
+              ))}
+            </>
+          )}
+        </svg>
+        <ul>
+          {panel.points.map((point) => (
+            <li>{point}</li>
+          ))}
+        </ul>
+      </article>
+    ))
+  }
+</div>
+
+<style>
+  .panels {
+    --panel-ink: #0f1d16;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 56px;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 520px;
+    padding: 28px;
+    border-radius: 20px;
+    color: var(--panel-ink);
+  }
+  .sign-in {
+    background: #efefed;
+  }
+  .people {
+    background: #dfe6e0;
+  }
+  .agents {
+    background: #ffd9c7;
+  }
+  .operations {
+    background: #ff8a55;
+  }
+  .panel p {
+    font-weight: 500;
+  }
+  svg {
+    flex: 1;
+    width: 100%;
+    min-height: 200px;
+    fill: none;
+    stroke: var(--panel-ink);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .hot {
+    stroke: #fa5a1e;
+  }
+  .solid {
+    fill: var(--panel-ink);
+  }
+  .logo {
+    stroke: #ffffff;
+    stroke-width: 3;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    line-height: 1.4;
+  }
+  li {
+    padding-top: 8px;
+  }
+  @media (max-width: 1100px) {
+    .panels {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 760px) {
+    .panels {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .panel {
+      min-height: 420px;
+    }
+  }
+</style>

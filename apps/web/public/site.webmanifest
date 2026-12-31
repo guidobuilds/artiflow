@@ -1,7 +1,7 @@
 {
   "name": "Artiflow",
   "short_name": "Artiflow",
-  "description": "Build with any agent, any model. Keep everything portable, open, and yours.",
+  "description": "An open source library for the work AI agents create. It runs on your server, and you decide who uses each piece.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

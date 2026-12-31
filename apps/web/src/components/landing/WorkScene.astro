@@ -1,0 +1,104 @@
+---
+import Shot from "./Shot.astro";
+
+const kinds = [
+  { id: "pages", name: "Pages", body: "Reports, dashboards and tools that run in the browser. Anyone you allow can comment on any spot." },
+  { id: "docs", name: "Docs", body: "People and agents write in the same document. Your agent suggests, and you decide." },
+  { id: "designs", name: "Designs", body: "Screens side by side on a canvas. Move them, edit the text and colors, or ask for another option." },
+  { id: "decks", name: "Decks", body: "Slides you present from the browser. Comment on one and your agent edits it." },
+];
+const sizes = "(min-width: 1100px) 860px, 100vw";
+---
+
+<div class="scene" data-scene>
+  <div class="steps">
+    {
+      kinds.map((kind, i) => (
+        <div class:list={["step", { "is-on": i === 0 }]} id={kind.id} data-step>
+          <h3>{kind.name}</h3>
+          <p>{kind.body}</p>
+          {kind.id === "docs" && (
+            <button type="button" class="btn btn--quiet" data-accept data-undo="Show the suggestion again">
+              Accept the suggestion
+            </button>
+          )}
+        </div>
+      ))
+    }
+  </div>
+  <div class="stick">
+    <div class="stack">
+      <Shot name="page" view="scene:0" alt="A checkout report open as a Page, with three figures and a chart by week" sizes={sizes} />
+      <Shot name="doc-suggest" view="scene:1" on={false} alt="A Doc with a suggestion from an agent, ready to accept or reject" sizes={sizes} />
+      <Shot name="doc-accepted" view="scene:accepted" on={false} alt="The same Doc after the suggestion was accepted" sizes={sizes} />
+      <Shot name="gen-design-3" view="scene:2" on={false} alt="Three screens side by side on the canvas" sizes={sizes} />
+      <Shot name="deck" view="scene:3" on={false} alt="The first slide of a quarterly review" sizes={sizes} />
+      <button type="button" class="hotspot" data-hotspot tabindex="-1" aria-hidden="true"></button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .scene {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) 2.3fr;
+    gap: 64px;
+    align-items: start;
+  }
+  .step {
+    min-height: 560px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 16px;
+    transition: opacity var(--dur-long) var(--ease-out);
+  }
+  :global(.js) .step:not(.is-on) {
+    opacity: 0.45;
+  }
+  .step p {
+    color: var(--fg-muted);
+    font-size: 17px;
+  }
+  .stick {
+    position: sticky;
+    top: 112px;
+  }
+  .hotspot {
+    position: absolute;
+    z-index: 2;
+    left: 73.4%;
+    top: 44.4%;
+    width: 4.8%;
+    height: 4.2%;
+    padding: 0;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    visibility: hidden;
+  }
+  .hotspot.is-on {
+    visibility: visible;
+  }
+  @media (max-width: 1100px) {
+    .scene {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+    .stick {
+      order: -1;
+      top: 68px;
+      z-index: var(--z-base);
+      padding-block: 12px;
+      background: var(--bg);
+    }
+    .step {
+      min-height: 300px;
+    }
+    .hotspot {
+      display: none;
+    }
+  }
+</style>

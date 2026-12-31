@@ -1,0 +1,120 @@
+---
+import { agents } from "../agents";
+import AgentMark from "./AgentMark.astro";
+---
+
+<div class="carousel" data-marquee>
+  <div class="top">
+    <p>Any client that supports MCP over HTTP with OAuth can connect</p>
+    <button type="button" data-marquee-toggle aria-pressed="false" aria-label="Pause the logos" title="Pause the logos">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path class="pause" d="M5.5 3.5v9M10.5 3.5v9"></path>
+        <path class="play" d="M5 3.5l7 4.5-7 4.5z"></path>
+      </svg>
+    </button>
+  </div>
+  <div class="window">
+    {
+      [false, true].map((copy) => (
+        <ul aria-hidden={copy ? "true" : undefined} class:list={{ copy }}>
+          {agents.map((agent) => (
+            <li>
+              <AgentMark name={agent.name} size={28} />
+              {agent.name}
+            </li>
+          ))}
+        </ul>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .carousel {
+    margin-top: 56px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    color: var(--fg-muted);
+  }
+  button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+    transition: background-color var(--dur-short) var(--ease-out);
+  }
+  button:hover {
+    background: var(--surface);
+  }
+  button svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .play,
+  [aria-pressed="true"] .pause {
+    display: none;
+  }
+  [aria-pressed="true"] .play {
+    display: inline;
+  }
+  .window {
+    display: flex;
+    overflow: hidden;
+    margin-top: 12px;
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+  ul {
+    flex: none;
+    display: flex;
+    margin: 0;
+    padding: 20px 0;
+    list-style: none;
+    animation: slide 60s linear infinite;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-right: 56px;
+    font-size: 1.25rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+  }
+  .window:hover ul,
+  .carousel[data-paused] ul {
+    animation-play-state: paused;
+  }
+  @keyframes slide {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button,
+    .copy {
+      display: none;
+    }
+    .window {
+      mask-image: none;
+    }
+    ul {
+      flex: 1;
+      flex-wrap: wrap;
+      gap: 20px 0;
+    }
+  }
+</style>

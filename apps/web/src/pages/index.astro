@@ -3,14 +3,22 @@ import "../styles/site.css";
 import "../styles/landing.css";
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import { sharedHead } from "../head-tags";
-import AgentLogos from "../components/AgentLogos.astro";
-import FlowDiagram from "../components/FlowDiagram.astro";
-import ProductTabs from "../components/ProductTabs.astro";
+import AgentCarousel from "../components/landing/AgentCarousel.astro";
+import AgentMark from "../components/landing/AgentMark.astro";
+import Arti from "../components/landing/Arti.astro";
+import CompanyPanels from "../components/landing/CompanyPanels.astro";
+import CopyField from "../components/landing/CopyField.astro";
+import FlowDiagram from "../components/landing/FlowDiagram.astro";
+import HeroStage from "../components/landing/HeroStage.astro";
+import ServerDiagram from "../components/landing/ServerDiagram.astro";
+import Shot from "../components/landing/Shot.astro";
+import SiteHeader from "../components/landing/SiteHeader.astro";
+import WorkScene from "../components/landing/WorkScene.astro";
 import Wordmark from "../components/Wordmark.astro";
 
 const REPO = "https://github.com/guidobuilds/artiflow";
-const title = "Artiflow, artifacts for an open world";
-const description = "Build with any agent, any model. Keep everything portable, open, and yours.";
+const title = "Artiflow, own what your AI agents make";
+const description = "An open source library for the work AI agents create. It runs on your server, and you decide who uses each piece.";
 const url = "https://artiflow.dev/";
 const structuredData = {
   "@context": "https://schema.org",
@@ -29,65 +37,120 @@ const structuredData = {
   ],
 };
 
-const agentPrompt =
-  "Connect artiflow for me. Add the MCP server at https://artifacts.example.com/mcp (replace the host with my artiflow server), open the sign-in page when it asks, then publish a short page called “Hello from my agent”.";
-
-const tiles = [
-  { title: "Full version history", body: "Each published edit creates a new version. Browse a Markdown document’s history and restore an earlier version.", wide: true },
-  { title: "Multi-agent handoffs", body: "Have one agent draft a spec, another build the UI, and review both in the same place.", wide: true },
-  { title: "Portable by design", body: "Keep your work in standard Markdown or self-contained HTML that you can reuse outside Artiflow." },
-  { title: "Live URLs", body: "Every artifact gets its own address on the web. Revoke or replace the link whenever you need to." },
-  { title: "Granular collaboration", body: "Bring teammates, clients, or partners into a single artifact without exposing your entire workspace." },
-];
-
-const versions = [
-  { v: "v5", note: "Usage limits by plan", state: "Current" },
-  { v: "v4", note: "Rollout dates added", state: "Restore" },
-  { v: "v3", note: "First draft", state: "Restore" },
-];
-
 const steps = [
-  { n: "01", title: "Generate with any agent", body: "Ask your agent to create a document, component, or interactive view." },
-  { n: "02", title: "Review and publish", body: "Approve your agent in the browser, then publish to your library with version history." },
-  { n: "03", title: "Preview and share", body: "Open it in your browser or share a live link that works without an account." },
+  { n: "1", title: "Generate with your agent", body: "Ask for a Page, a Doc, a Design or a Deck." },
+  { n: "2", title: "Review it in your library", body: "Comment, edit and go back to any version." },
+  { n: "3", title: "Share it", body: "Invite people, or send a link that works without an account." },
 ];
-const teamUses = [
-  { title: "Beyond developers", body: "Product managers, designers, and clients can review and test in the browser. Signed-in collaborators with permission can comment on documents.", via: "Browser" },
-  { title: "Public showcases", body: "Publish interactive guides and examples with their own links. Readers can open them without signing up.", via: "Public links" },
-  { title: "Reusable workflows", body: "Share the Markdown or HTML source so others can inspect the work and adapt it with their own models.", via: "Open formats" },
+
+const comparison = [
+  { q: "Where is it stored?", app: "On the provider’s servers", own: "On the server, database and storage you choose" },
+  { q: "Who can open it?", app: "The people your plan and seats allow", own: "The people you invite, or anyone with your link" },
+  { q: "What if you change provider?", app: "You take what they let you export", own: "The library stays. You connect another agent" },
+  { q: "What if someone leaves?", app: "It depends on how they had shared it", own: "Their access ends and their work stays" },
+  { q: "What if the product changes?", app: "You adapt to their decision", own: "You decide when to upgrade" },
 ];
+
+const checked = "Checked from start to finish";
+const unchecked = "Compatible, not checked from start to finish yet";
+const connections = [
+  {
+    id: "opencode",
+    name: "OpenCode",
+    shot: "consent-opencode",
+    status: checked,
+    blocks: [
+      { where: "In your terminal", command: "opencode plugin add artiflow-opencode-plugin" },
+      { where: "Inside OpenCode", command: "/artiflow-setup https://artifacts.example.com" },
+    ],
+  },
+  {
+    id: "pi",
+    name: "Pi",
+    shot: "consent-pi",
+    status: unchecked,
+    blocks: [
+      { where: "In your terminal", command: "pi mcp add artiflow --url https://artifacts.example.com/mcp" },
+      { where: "Then sign in", command: "pi mcp login artiflow" },
+    ],
+  },
+  {
+    id: "fx",
+    name: "fx",
+    shot: "consent-fx",
+    status: unchecked,
+    blocks: [{ where: "In your terminal", command: "fx mcp add artiflow https://artifacts.example.com/mcp" }],
+  },
+  {
+    id: "claude",
+    name: "Claude Code",
+    shot: "consent",
+    status: checked,
+    blocks: [
+      { where: "In your terminal", command: "claude mcp add --transport http artiflow https://artifacts.example.com/mcp" },
+      { where: "Inside Claude Code", command: "/mcp" },
+    ],
+  },
+];
+
+const audiences = [
+  {
+    id: "me",
+    name: "Only me",
+    sees: "What anyone else sees",
+    dialog: { shot: "pop-private", alt: "The Share window: only you can open this" },
+    result: { shot: "stranger", alt: "A screen that asks the visitor to sign in" },
+  },
+  {
+    id: "colleague",
+    name: "A colleague",
+    sees: "What your colleague sees",
+    dialog: { shot: "pop-invited", alt: "The Share window: you and 1 person can open this" },
+    result: { shot: "colleague", alt: "The Doc in read-only mode" },
+  },
+  {
+    id: "link",
+    name: "Anyone with the link",
+    sees: "What anyone with the link sees",
+    dialog: { shot: "pop-anyone", alt: "The Share window: anyone with the link can view" },
+    result: { shot: "recipient", alt: "The public page of the Doc, open without an account" },
+  },
+];
+const startAudience = "link";
+
+const uses = [
+  { id: "weekly-report", name: "The weekly report", prompt: "Make a Page with our checkout conversion by week.", shot: "page", wide: true },
+  { id: "proposal-review", name: "A proposal to review", prompt: "Start a Doc that explains the new usage limits by plan.", shot: "gen-doc-3", wide: false },
+  { id: "quarterly-review", name: "The quarterly review", prompt: "Make a Deck about our quarterly results.", shot: "deck", wide: false },
+  { id: "screen-options", name: "Screen options for a client", prompt: "Make a Design with the home on mobile and desktop, and the details screen.", shot: "gen-design-3", wide: true },
+];
+
 const faq = [
-  { q: "Do I have to switch agents or models?", a: "No. Keep the agent and the model you already use. Any agent that connects over MCP can publish, and changing later doesn’t touch your library." },
-  { q: "Can I share with people outside my company?", a: "Yes. Invite them to a single artifact, or send a link that opens without an account. You can turn it off at any time." },
-  { q: "Do readers need an agent?", a: "No. People you invite sign in to read, and a link you share opens in any browser until you turn it off." },
-  { q: "Is it safe to open what an agent made?", a: "Yes. Each artifact opens in isolation, so it can’t reach your account, your session or other artifacts." },
-  { q: "Where do my artifacts live?", a: "In your own artiflow, wherever you run it. Not inside an AI vendor’s product, and not tied to one subscription." },
-  { q: "Who can create an account?", a: "Only people you invite. Each invitation link works once and expires after 24 hours." },
+  { q: "Does our data stop going to the AI vendor?", a: "No. The agent still sends its prompts to the model you use. Artiflow changes where the result is kept and who controls it." },
+  { q: "Is it ready for production?", a: "Not yet. It is in alpha, so releases may break things or lose data. Keep backups and start with work you can afford to redo." },
+  { q: "Can we get everything out?", a: "Yes, from the server: the database and storage are yours. From the browser, only Docs export to Word, PDF, Markdown, HTML and text." },
+  { q: "Can a page made by an agent reach our accounts?", a: "Each Page runs in a sandbox with no network access, and cannot read your session or your other artifacts." },
+  { q: "What if the project stops?", a: "The version you run keeps running. The MIT license lets you maintain it or fork it." },
 ];
-const footer = [
+
+const starts = [
   {
-    label: "Product",
-    links: [
-      ["Quickstart", "/docs/use/get-started/"],
-      ["Connect an agent", "/docs/use/connect-your-agent/"],
-      ["Sharing", "/docs/use/share-with-someone/"],
-    ],
+    name: "We do not have Artiflow yet",
+    body: "Ask an agent on your server if it is ready. It only looks, and changes nothing.",
+    prompt:
+      "Check whether this server is ready for Artiflow at <artifacts.example.com>. Only look; change and install nothing. Requirements: https://artiflow.dev/docs/admin/requirements/. Never print a password or key. End with a table: item, ready or not, what I must do.",
+    copy: "Copy the server check",
+    guide: { label: "Install guide", href: "/docs/admin/install/" },
+    main: true,
   },
   {
-    label: "Docs",
-    links: [
-      ["Self-hosting", "/docs/admin/install/"],
-      ["MCP tools", "/docs/developers/mcp-tools-artifacts/"],
-      ["Artifacts and revisions", "/docs/use/share-with-someone/"],
-    ],
-  },
-  {
-    label: "Project",
-    links: [
-      ["GitHub", REPO],
-      ["License", `${REPO}/blob/main/LICENSE`],
-      ["Security", `${REPO}/blob/main/SECURITY.md`],
-    ],
+    name: "Our company already runs it",
+    body: "Give this to your agent, with your company’s Artiflow address.",
+    prompt:
+      'Connect yourself to Artiflow. My Artiflow address is <your-artiflow-address>. Set up the connection for the app you are running in, keeping my other settings. Do not ask me to paste any password or key into this chat. When it works, publish a short page called "Hello from my agent" and give me the link.',
+    copy: "Copy the connection prompt",
+    guide: { label: "Connection guide", href: "/docs/use/connect-your-agent/" },
+    main: false,
   },
 ];
 ---
@@ -124,238 +187,278 @@ const footer = [
         const stored = localStorage.getItem("starlight-theme");
         if (stored === "light" || stored === "dark") document.documentElement.dataset.theme = stored;
       } catch {}
+      document.documentElement.classList.add("js");
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("motion");
     </script>
   </head>
   <body>
-    <header class="mast">
-      <div class="container">
-        <nav class="mast-links hide-sm" aria-label="Site">
-          <a href="#why">Why artiflow</a>
-          <a href="#make">Agent workflows</a>
-          <a href="/docs/">Docs</a>
-        </nav>
-        <a href="/" class="mast-home" aria-label="artiflow home"><Wordmark label="artiflow" /></a>
-        <div class="mast-actions">
-          <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to light theme">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" class="sun"
-              ><circle cx="12" cy="12" r="4"></circle><path
-                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-              ></path></svg
-            >
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" class="moon"
-              ><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg
-            >
-          </button>
-          <a href={REPO} class="mast-github hide-sm">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
-              ><path
-                d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.9.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"
-              ></path></svg
-            >GitHub</a
-          >
-          <a href="/docs/admin/install/" class="btn btn--quiet btn--sm">Get started</a>
-        </div>
-      </div>
-    </header>
+    <Arti />
+    <SiteHeader />
 
     <main>
-      <section class="hero">
-        <div class="container">
-          <h1>Artifacts for an open world.</h1>
+      <section class="hero container">
+        <div class="split">
+          <h1>Your company should own what its agents make</h1>
           <div class="hero-side">
-            <p class="lead">{description}</p>
+            <p class="lead">Artiflow is an open source library for the work AI agents create. It runs on your server, and you decide who opens each piece.</p>
             <div class="actions">
-              <a href="/docs/admin/install/" class="btn">Start building free</a>
-              <button type="button" class="btn btn--quiet" data-copy={agentPrompt}>Copy the agent prompt</button>
+              <a href="/docs/admin/install/" class="btn">Install Artiflow</a>
+              <a href="#agents" class="btn btn--quiet">Connect your agent</a>
             </div>
           </div>
         </div>
+        <HeroStage />
       </section>
 
-      <section class="showcase" id="make">
+      <section class="sec container" id="work">
+        <h2 data-reveal>Ask for it, then work on it together</h2>
+        <WorkScene />
+      </section>
+
+      <section class="sec ruled" id="how">
         <div class="container">
-          <div class="hero-product">
-            <h2 class="visually-hidden">What your agents publish</h2>
-            <ProductTabs />
+          <div class="split" data-reveal>
+            <h2>From agent output to a link you control</h2>
+            <p class="intro">Connect your agent once. What it makes lands in your library, and you choose who opens it.</p>
           </div>
-        </div>
-      </section>
-
-      <section class="sec" id="why">
-        <div class="container head">
-          <h2>Artifacts belong everywhere</h2>
-          <p class="lead">Artiflow turns your best agent work into open, standalone artifacts you can host, version, and move freely.</p>
-        </div>
-        <div class="container">
-          <div class="bento">
-            <article class="tile tile--lead">
-              <div>
-                <h3>Human-in-the-loop by design</h3>
-                <p>Approve your MCP agent in the browser before it can write to your library. You decide what to share.</p>
-              </div>
-              <div data-slot="consent" data-kind="product" role="img" aria-label="Example consent screen: OpenCode asks to publish to your library">
-                <div class="consent" aria-hidden="true">
-                  <b>OpenCode wants to publish to your library</b>
-                  <div class="consent-scope"><span>Create artifacts and versions</span><code>artifacts:write</code></div>
-                  <div class="consent-actions"><span class="c-deny">Deny</span><span class="c-allow">Allow</span></div>
-                </div>
-              </div>
-            </article>
-            {
-              tiles.map((t, i) => (
-                <article class:list={["tile", { "tile--wide": t.wide }]}>
-                  <div>
-                    <h3>{t.title}</h3>
-                    <p>{t.body}</p>
-                  </div>
-                  {i === 0 && (
-                    <div data-slot="versions" data-kind="product" class="versions-slot">
-                      <ol class="versions" role="img" aria-label="Example version list for a document called Usage limits by plan">
-                        {versions.map((v) => (
-                          <li aria-hidden="true">
-                            <span class="v">{v.v}</span>
-                            <span>{v.note}</span>
-                            <span class:list={["state", { current: v.state === "Current" }]}>{v.state}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  )}
-                </article>
-              ))
-            }
-          </div>
-        </div>
-      </section>
-
-      <section class="sec sec--tall sec--ruled">
-        <div class="container head">
-          <h2>From agent output to live link</h2>
-          <p class="lead">Once your agent is connected, turn an idea into a live link without copying its output or asking viewers to install anything.</p>
-        </div>
-        <div class="container">
           <FlowDiagram steps={steps} />
         </div>
       </section>
 
-      <section class="sec sec--ruled">
-        <div class="container head">
-          <h2>Who opens what you publish</h2>
-          <p class="lead">Turn prompts and agent runs into shared tools anyone can open.</p>
-        </div>
-        <div class="container">
-          <table class="uses">
-            <thead>
-              <tr><th scope="col">Use case</th><th scope="col">What they can do</th><th scope="col">Through</th></tr>
-            </thead>
-            <tbody>
-              {
-                teamUses.map((r) => (
-                  <tr>
-                    <th scope="row">{r.title}</th>
-                    <td>{r.body}</td>
-                    <td class="via">{r.via}</td>
-                  </tr>
-                ))
-              }
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="sec">
-        <div class="container faq">
-          <h2>Frequently asked questions</h2>
-          <dl>
+      <section class="sec tint" id="own">
+        <div class="container" data-own>
+          <div class="head" data-reveal>
+            <h2>Who decides about your AI work?</h2>
+            <div class="seg" role="group" aria-label="Compare">
+              <button type="button" data-pick="own:app" aria-pressed="false">In the AI app</button>
+              <button type="button" data-pick="own:own" aria-pressed="true">In your Artiflow</button>
+            </div>
+          </div>
+          <dl class="rows">
             {
-              faq.map((q) => (
+              comparison.map((row) => (
                 <div>
-                  <dt>{q.q}</dt>
-                  <dd>{q.a}</dd>
+                  <dt>{row.q}</dt>
+                  <dd>
+                    <span data-view="own:app">{row.app}</span>
+                    <span class="is-on" data-view="own:own">
+                      {row.own}
+                    </span>
+                  </dd>
                 </div>
               ))
             }
           </dl>
+          <p class="small">AI apps differ by product and plan, so check yours.</p>
         </div>
       </section>
 
-      <section class="band" id="own">
+      <section class="sec band" id="infrastructure">
         <div class="container">
-          <div class="band-copy">
-            <h2>Give your next artifact a home on the web.</h2>
-            <p>Start publishing artifacts from your terminal or editor. Artiflow is free and open source, and you can run it wherever you host your work.</p>
-            <div class="actions">
-              <a href="/docs/admin/install/" class="btn">Start building free</a>
-              <a href={REPO} class="btn btn--quiet">View on GitHub</a>
+          <div class="split" data-reveal>
+            <h2>Everything after “publish” happens on your side</h2>
+            <p class="intro">Your agent still sends its prompts to the model you chose. What it publishes is stored and served from your own infrastructure.</p>
+          </div>
+          <ServerDiagram />
+        </div>
+      </section>
+
+      <section class="sec container" id="agents">
+        <div class="split" data-reveal>
+          <h2>Connect the agent you already use</h2>
+          <p class="intro">
+            Run the command, then approve it in the browser. An agent can create and edit. Only people can share or delete. Read the{" "}
+            <a href="/docs/use/connect-your-agent/" class="link">connection guide</a>.
+          </p>
+        </div>
+        <div class="connect">
+          <div class="connect-how">
+            <div class="seg" role="group" aria-label="Agent">
+              {
+                connections.map((connection, i) => (
+                  <button type="button" data-pick={`agent:${connection.id}`} aria-pressed={i === 0 ? "true" : "false"}>
+                    <AgentMark name={connection.name} />
+                    {connection.name}
+                  </button>
+                ))
+              }
             </div>
-            <div class="band-links">
-              <a href="/docs/use/connect-your-agent/" class="link">Connect via MCP</a>
-              <a href="#examples" class="link">Explore artifact examples</a>
+            <div class="commands">
+              {
+                connections.map((connection, i) => (
+                  <div class:list={["command", { "is-on": i === 0 }]} data-view={`agent:${connection.id}`}>
+                    {connection.blocks.map((block) => (
+                      <div>
+                        <p class="caption">{block.where}</p>
+                        <CopyField text={block.command} label="Copy the command" />
+                      </div>
+                    ))}
+                    <p class="small">{connection.status}</p>
+                  </div>
+                ))
+              }
             </div>
           </div>
-          <div class="prompt">
-            <div>
-              <b>Already use an agent?</b>
-              <p class="prompt-intro">Copy a prompt to connect your Artiflow instance via MCP.</p>
+          <div class="connect-approve">
+            <div class="stack">
+              {
+                connections.map((connection, i) => (
+                  <Shot
+                    name={connection.shot}
+                    view={`agent:${connection.id}`}
+                    on={i === 0}
+                    alt={`Artiflow asks you to approve ${connection.name} and lists what it will be able to do`}
+                    widths={[440, 880]}
+                    sizes="340px"
+                  />
+                ))
+              }
             </div>
-            <p class="prompt-text">{agentPrompt}</p>
-            <div class="prompt-row">
-              <AgentLogos />
-              <button type="button" class="btn btn--quiet btn--sm" data-copy={agentPrompt}>Copy prompt</button>
-              <span class="prompt-note">OpenCode, Pi, Claude Code, Codex or any MCP client</span>
+          </div>
+        </div>
+        <AgentCarousel />
+      </section>
+
+      <section class="sec container sec--follow" id="share">
+        <div class="head" data-reveal>
+          <h2>Who needs to see this one?</h2>
+          <div class="seg" role="group" aria-label="Who can open it">
+            {
+              audiences.map((audience) => (
+                <button type="button" data-pick={`share:${audience.id}`} aria-pressed={audience.id === startAudience ? "true" : "false"}>
+                  {audience.name}
+                </button>
+              ))
+            }
+          </div>
+        </div>
+        <div class="share">
+          <div>
+            <p class="caption">What you set</p>
+            <div class="stack dialogs">
+              {
+                audiences.map((audience) => (
+                  <Shot
+                    name={audience.dialog.shot}
+                    alt={audience.dialog.alt}
+                    view={`share:${audience.id}`}
+                    on={audience.id === startAudience}
+                    widths={[400, 800]}
+                    sizes="(min-width: 760px) 420px, 100vw"
+                  />
+                ))
+              }
             </div>
+          </div>
+          <div>
+            <p class="caption" aria-live="polite">
+              {
+                audiences.map((audience) => (
+                  <span class:list={["swap", { "is-on": audience.id === startAudience }]} data-view={`share:${audience.id}`}>
+                    {audience.sees}
+                  </span>
+                ))
+              }
+            </p>
+            <div class="stack">
+              {
+                audiences.map((audience) => (
+                  <Shot
+                    name={audience.result.shot}
+                    alt={audience.result.alt}
+                    view={`share:${audience.id}`}
+                    on={audience.id === startAudience}
+                    sizes="(min-width: 760px) 820px, 100vw"
+                  />
+                ))
+              }
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec container sec--follow" id="company">
+        <div class="split" data-reveal>
+          <h2>Controls for the whole company</h2>
+          <p class="intro">
+            People use their company account, and administrators manage everyone from one place. Read the{" "}
+            <a href="/docs/admin/single-sign-on/" class="link">single sign-on guide</a>.
+          </p>
+        </div>
+        <CompanyPanels />
+      </section>
+
+      <section class="sec container sec--follow" id="uses">
+        <h2 data-reveal>Start with something you do every week</h2>
+        <div class="uses">
+          {
+            uses.map((use) => (
+              <article class:list={["use", { wide: use.wide }]} id={use.id} data-reveal>
+                <div class="use-shot">
+                  <Shot name={use.shot} alt="" sizes="(min-width: 760px) 720px, 100vw" />
+                </div>
+                <div class="use-text">
+                  <h3>{use.name}</h3>
+                  <CopyField text={use.prompt} label="Copy the request" code={false} />
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="sec container sec--follow" id="questions">
+        <div class="faq">
+          <h2>Before you install it</h2>
+          <div>
+            {
+              faq.map((item, i) => (
+                <details open={i < 2}>
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="sec band" id="start">
+        <div class="container">
+          <h2 data-reveal>Give your next artifact a home you own</h2>
+          <div class="starts">
+            {
+              starts.map((start) => (
+                <div class="start">
+                  <h3>{start.name}</h3>
+                  <p class="muted">{start.body}</p>
+                  <CopyField text={start.prompt} label={start.copy} />
+                  <a href={start.guide.href} class:list={["btn", start.main ? "btn--inverse" : "btn--quiet"]}>
+                    {start.guide.label}
+                  </a>
+                </div>
+              ))
+            }
           </div>
         </div>
       </section>
     </main>
 
-    <footer class="foot">
-      <div class="container">
-        <span class="foot-mark"><Wordmark label="artiflow" /></span>
-        <p class="foot-line">The open, cross-agent artifact library.</p>
-        {
-          footer.map((col) => (
-            <nav class="foot-col" aria-label={col.label.toLowerCase()}>
-              <span class="foot-label">{col.label}</span>
-              {col.links.map(([label, href]) => (
-                <a href={href}>{label}</a>
-              ))}
-            </nav>
-          ))
-        }
+    <footer class="foot container">
+      <Wordmark label="artiflow" />
+      <div>
+        <span>The open library for work made by agents</span>
+        <nav aria-label="Footer">
+          <a href="/docs/">Documentation</a>
+          <a href={REPO}>GitHub</a>
+          <a href={`${REPO}/blob/main/LICENSE`}>MIT License</a>
+          <a href={`${REPO}/blob/main/SECURITY.md`}>Security</a>
+        </nav>
       </div>
     </footer>
 
     <script>
-      const toggle = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
-      const current = () =>
-        document.documentElement.dataset.theme === "light" ||
-        (document.documentElement.dataset.theme !== "dark" && matchMedia("(prefers-color-scheme: light)").matches)
-          ? "light"
-          : "dark";
-      const label = () => toggle?.setAttribute("aria-label", `Switch to ${current() === "dark" ? "light" : "dark"} theme`);
-      label();
-      toggle?.addEventListener("click", () => {
-        const next = current() === "dark" ? "light" : "dark";
-        document.documentElement.dataset.theme = next;
-        try {
-          localStorage.setItem("starlight-theme", next);
-        } catch {}
-        label();
-      });
-
-      for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
-        const label = button.textContent;
-        button.addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText(button.dataset.copy ?? "");
-            button.textContent = "Copied";
-          } catch {
-            button.textContent = "Copy failed";
-          }
-          setTimeout(() => (button.textContent = label), 1600);
-        });
-      }
+      import "../scripts/landing";
     </script>
   </body>
 </html>

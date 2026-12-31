@@ -1,0 +1,127 @@
+---
+import Shot from "./Shot.astro";
+
+const runs = [
+  {
+    id: "design",
+    name: "Design",
+    prompt: "Make a Design for our stays site: home on mobile and desktop, and the stay details",
+    alt: "Three screens of a stays site side by side on the Artiflow canvas",
+  },
+  {
+    id: "doc",
+    name: "Doc",
+    prompt: "Start a Doc that explains the new usage limits by plan",
+    alt: "A finished Doc about usage limits, with a table of limits for each plan",
+  },
+];
+const stages = [0, 1, 2, 3];
+---
+
+<div class="stage" data-hero>
+  <div class="bar">
+    <p class="mono">
+      <span class="prompt" aria-hidden="true">&gt;</span>
+      {
+        runs.map((run, i) => (
+          <span class:list={["ask", { "is-on": i === 0 }]} data-view={`hero:${run.id}`}>
+            <span class="visually-hidden">{run.prompt}</span>
+            <span aria-hidden="true" data-typed>
+              {run.prompt}
+            </span>
+          </span>
+        ))
+      }
+    </p>
+    <div class="seg" role="group" aria-label="What to ask for">
+      {
+        runs.map((run, i) => (
+          <button type="button" data-pick={`hero:${run.id}`} aria-pressed={i === 0 ? "true" : "false"}>
+            {run.name}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <div class="stack">
+    {
+      runs.map((run, i) => (
+        <div class:list={["run", { "is-on": i === 0 }]} data-view={`hero:${run.id}`}>
+          <div class="stack">
+            {stages.map((stage) => (
+              <Shot name={`gen-${run.id}-${stage}`} alt={stage === 3 ? run.alt : ""} />
+            ))}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .stage {
+    margin-top: 44px;
+    padding: clamp(16px, 2.6vw, 36px) clamp(12px, 4vw, 64px) 0;
+    overflow: hidden;
+    border-radius: 24px;
+    background: var(--feat-bg);
+    color: var(--feat-fg);
+  }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    padding-bottom: 28px;
+  }
+  p {
+    flex: 1 1 420px;
+    display: flex;
+    gap: 10px;
+    min-height: 52px;
+    align-items: center;
+    line-height: 1.6;
+  }
+  .prompt {
+    color: var(--feat-accent-text);
+  }
+  .ask:not(.is-on) {
+    display: none;
+  }
+  .stage[data-typing] [data-typed]::after {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 18px;
+    margin-left: 2px;
+    vertical-align: -3px;
+    background: var(--feat-accent-text);
+  }
+  :global(.motion) .stage:not([data-ready]) [data-typed] {
+    visibility: hidden;
+  }
+  :global(.motion) .stage:not([data-ready]) .run :global(.shot + .shot) {
+    opacity: 0;
+  }
+  .stack {
+    border-radius: 14px 14px 0 0;
+    border: 0;
+  }
+  .run {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    visibility: hidden;
+  }
+  .run.is-on {
+    opacity: 1;
+    visibility: visible;
+  }
+  @media (max-width: 760px) {
+    p {
+      min-height: 80px;
+      align-items: flex-start;
+    }
+  }
+</style>
