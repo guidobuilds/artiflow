@@ -382,7 +382,7 @@ test("the exchange page runs only inside OpenCode and never sends a code without
   const html = await response.text();
   assert.equal(html.includes("window.opencode"), true);
   assert.equal(html.includes("This page only works inside OpenCode."), true);
-  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+  const script = html.split("<script>")[1]?.split("</script>")[0] ?? "";
   assert.ok(script.length > 0);
   const outside = runExchangePage(script, { embedded: false });
   assert.equal(outside.fetchCalls.length, 0);
