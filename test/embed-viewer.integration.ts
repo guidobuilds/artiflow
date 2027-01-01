@@ -566,3 +566,18 @@ test("changing the password ends the embed session", async () => {
   assert.equal(changed.status, 200);
   assert.equal((await embedView(own, cookie)).status, 401);
 });
+
+test("the built-in administrator endpoint ends the target's embed session, and only when it succeeds", async () => {
+  const administrator = await identity();
+  await database.pool.query(`UPDATE "user" SET "role" = 'administrator' WHERE "id" = $1`, [administrator.id]);
+  const target = await identity();
+  const own = (await seed(target.id)).artifactId;
+  const cookie = await embedSession(target.cookie);
+  const revoke = (actor: string) => post("/api/auth/admin/revoke-user-sessions", { userId: target.id }, actor);
+  const password = { userId: target.id, newPassword: `Admin-password-${randomUUID()}` };
+  assert.equal((await post("/api/auth/admin/set-user-password", password, administrator.cookie)).status, 403);
+  assert.equal((await revoke(stranger.cookie)).status, 403);
+  assert.equal((await embedView(own, cookie)).status, 200);
+  assert.equal((await revoke(administrator.cookie)).status, 200);
+  assert.equal((await embedView(own, cookie)).status, 401);
+});

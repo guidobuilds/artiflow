@@ -13,6 +13,8 @@ const ROUTES_COMPOSITION = "apps/api/src/app.ts";
 const API_DIR = "apps/api/src";
 const API_MANIFEST = "apps/api/package.json";
 const MCP_DIR = "apps/api/src/mcp";
+const PANEL_DIR = "plugins/opencode/src/panel/";
+const PANEL_HOST_MODULES = new Set(["@opencode/ui"]);
 const TABLES_DIR = "apps/api/src/adapters/postgres/db";
 const CONSTANTS_ONLY =
   /^import\s*\{\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?(?:\s*,\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?)*\s*,?\s*\}/;
@@ -174,6 +176,7 @@ function undeclaredPackage(specifier, file, root) {
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
   if (name === "bun" || builtinModules.includes(name)) return null;
+  if (file.startsWith(PANEL_DIR) && PANEL_HOST_MODULES.has(name)) return null;
   const owner = manifestFor(file, root);
   if (owner === null || owner.manifest.name === name) return null;
   const { dependencies, devDependencies, peerDependencies } = owner.manifest;

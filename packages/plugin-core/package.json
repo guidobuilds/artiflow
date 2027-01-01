@@ -8,10 +8,12 @@
     "node": ">=24.0.0"
   },
   "exports": {
+    "./association-list": "./src/association-list.ts",
     "./associations": "./src/associations.ts",
     "./auth": "./src/auth.ts",
     "./conformance": "./src/conformance.ts",
     "./core": "./src/core.ts",
+    "./instance-url": "./src/instance-url.ts",
     "./howto": "./src/howto.ts",
     "./tools": "./src/tools.ts",
     "./write-kind": "./src/write-kind.ts"

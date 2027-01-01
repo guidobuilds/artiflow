@@ -237,7 +237,7 @@ test("an accepted GUI claim is not revoked by a later emission rejection", async
   assert.deepEqual(opened, []);
 });
 
-test("a claimed slow or failed GUI is bounded without also opening the browser", async () => {
+test("a claimed slow or failed GUI is bounded and falls back to the browser", async () => {
   const slow = harness({ attached: ["gui-1"] });
   const pending = slow.opener(event(), "generation_start");
   const requestId = requestIdOf(slow.emitted[0]!);
@@ -248,8 +248,10 @@ test("a claimed slow or failed GUI is bounded without also opening the browser",
   slow.timer.advance(90);
   assert.deepEqual(slow.opened, []);
   slow.timer.advance(110);
-  assert.equal(await pending, "none");
-  assert.deepEqual(slow.opened, []);
+  assert.equal(await pending, "browser");
+  assert.deepEqual(slow.opened, ["https://artifacts.example/artifact/artifact-1"]);
+  slow.timer.advance(1_000);
+  assert.equal(slow.opened.length, 1);
   assert.deepEqual(
     slow.opener.confirm({
       requestId,
@@ -282,11 +284,11 @@ test("a claimed slow or failed GUI is bounded without also opening the browser",
     }),
     { accepted: true },
   );
-  assert.equal(await failedPending, "none");
-  assert.deepEqual(failed.opened, []);
+  assert.equal(await failedPending, "browser");
+  assert.deepEqual(failed.opened, ["https://artifacts.example/artifact/artifact-1"]);
 });
 
-test("detach falls back only for unclaimed requests and never revokes a claimed GUI", async () => {
+test("detach falls back to the browser for both unclaimed and claimed requests", async () => {
   const h = harness({ attached: ["gui-a", "gui-b"] });
   const pending = h.opener(event(), "generation_start");
   const requestId = requestIdOf(h.emitted[0]!);
@@ -297,16 +299,101 @@ test("detach falls back only for unclaimed requests and never revokes a claimed 
     { accepted: true },
   );
   assert.deepEqual(h.opener.attached({ attached: false, clientId: "gui-b" }), { attached: false });
-  assert.deepEqual(h.opened, []);
+  assert.equal(await pending, "browser");
+  assert.equal(h.opened.length, 1);
   h.timer.advance(200);
-  assert.equal(await pending, "none");
-  assert.equal(h.opened.length, 0);
+  assert.equal(h.opened.length, 1);
 
   const unclaimed = harness({ attached: ["gui-a"] });
   const pendingUnclaimed = unclaimed.opener(event(), "generation_start");
   assert.deepEqual(unclaimed.opener.attached({ attached: false, clientId: "gui-a" }), { attached: false });
   assert.equal(await pendingUnclaimed, "browser");
   assert.equal(unclaimed.opened.length, 1);
+});
+
+test("failed confirmation after a claim opens the browser once", async () => {
+  const h = harness({ attached: ["gui-1"] });
+  const pending = h.opener(event(), "generation_start");
+  const requestId = requestIdOf(h.emitted[0]!);
+  const base = { requestId, clientId: "gui-1", sessionID: "s", artifactId: "artifact-1" };
+  assert.deepEqual(h.opener.confirm({ ...base, phase: "opening" }), { accepted: true });
+  assert.deepEqual(h.opener.confirm({ ...base, phase: "failed" }), { accepted: true });
+  assert.equal(await pending, "browser");
+  assert.deepEqual(h.opened, ["https://artifacts.example/artifact/artifact-1"]);
+  assert.deepEqual(h.opener.confirm({ ...base, phase: "failed" }), { accepted: false });
+  h.timer.advance(1_000);
+  assert.equal(h.opened.length, 1);
+});
+
+test("claim timeout opens the browser once", async () => {
+  const h = harness({ attached: ["gui-1"] });
+  const pending = h.opener(event(), "generation_start");
+  const requestId = requestIdOf(h.emitted[0]!);
+  const base = { requestId, clientId: "gui-1", sessionID: "s", artifactId: "artifact-1" };
+  assert.deepEqual(h.opener.confirm({ ...base, phase: "opening" }), { accepted: true });
+  h.timer.advance(199);
+  assert.deepEqual(h.opened, []);
+  h.timer.advance(1);
+  assert.equal(await pending, "browser");
+  assert.deepEqual(h.opened, ["https://artifacts.example/artifact/artifact-1"]);
+  h.timer.advance(1_000);
+  assert.equal(h.opened.length, 1);
+});
+
+test("detach after a claim opens the browser once", async () => {
+  const h = harness({ attached: ["gui-1"] });
+  const pending = h.opener(event(), "generation_start");
+  const requestId = requestIdOf(h.emitted[0]!);
+  assert.deepEqual(
+    h.opener.confirm({ requestId, clientId: "gui-1", sessionID: "s", artifactId: "artifact-1", phase: "opening" }),
+    { accepted: true },
+  );
+  assert.deepEqual(h.opener.attached({ attached: false, clientId: "gui-1" }), { attached: false });
+  assert.equal(await pending, "browser");
+  assert.deepEqual(h.opened, ["https://artifacts.example/artifact/artifact-1"]);
+  h.timer.advance(1_000);
+  assert.equal(h.opened.length, 1);
+});
+
+test("emit rejection after a claim is ignored and the panel can still confirm", async () => {
+  const timer = scheduler();
+  const opened: string[] = [];
+  let requestId: string | undefined;
+  let rejectEmit!: (error: Error) => void;
+  const opener = createAssociationOpener({
+    emitEvent: (_value, id) => {
+      requestId = id;
+      return new Promise<void>((_resolve, reject) => {
+        rejectEmit = reject;
+      });
+    },
+    openExternal: async (url) => {
+      opened.push(url);
+    },
+    viewerUrl: (artifactId) => `https://artifacts.example/artifact/${encodeURIComponent(artifactId)}`,
+    now: timer.now,
+    schedule: timer.schedule,
+    confirmationTimeoutMs: 100,
+    panelTimeoutMs: 200,
+    presenceTtlMs: 300,
+  });
+  opener.attached({ attached: true, clientId: "gui-1" });
+  const pending = opener(event(), "generation_start");
+  assert.ok(requestId);
+  const base = { requestId, sessionID: "s", artifactId: "artifact-1" };
+  assert.deepEqual(opener.confirm({ ...base, clientId: "gui-1", phase: "opening" }), { accepted: true });
+  rejectEmit(new Error("emit failed after claim"));
+  await Promise.resolve();
+  await Promise.resolve();
+  timer.advance(5);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(opener.confirm({ ...base, clientId: "gui-1", phase: "panel", panel: "visible" }), {
+    accepted: true,
+  });
+  assert.equal(await pending, "gui");
+  assert.deepEqual(opened, []);
+  timer.advance(1_000);
+  assert.deepEqual(opened, []);
 });
 
 test("expired presence is treated as absent instead of waiting for confirmation", async () => {

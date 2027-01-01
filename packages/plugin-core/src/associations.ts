@@ -1,23 +1,11 @@
 import { titleSourceFor } from "@artiflow/domain/kinds";
 import { readScene } from "@artiflow/domain/scene";
 
+import { reduceAssociations, type Association, type AssociationEvent } from "./association-list.ts";
 import { fileKind } from "./write-kind.ts";
 
-export interface Association {
-  artifactId: string;
-  title?: string;
-  kind?: string;
-  revision?: string;
-  at: string;
-  action: "created" | "updated";
-}
-export interface AssociationEvent {
-  sessionID: string;
-  artifactId: string;
-  title?: string;
-  kind?: string;
-  action: Association["action"];
-}
+export { reduceAssociations, type Association, type AssociationEvent } from "./association-list.ts";
+
 const object = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
@@ -107,12 +95,6 @@ export function associationFromWrite(input: unknown, result: unknown, at: string
           ? "updated"
           : "created",
   };
-}
-
-export function reduceAssociations(previous: readonly Association[], entry: Association): Association[] {
-  const existing = previous.find((item) => item.artifactId === entry.artifactId);
-  const next = { ...existing, ...entry };
-  return [next, ...previous.filter((item) => item.artifactId !== entry.artifactId)].slice(0, 20);
 }
 
 export function associationEvent(sessionID: string, entry: Association): AssociationEvent {

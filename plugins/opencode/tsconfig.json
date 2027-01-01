@@ -8,10 +8,8 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "types": ["node"],
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js"
+    "types": ["node"]
   },
-  "files": ["src/gui.tsx"],
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/panel"]
 }

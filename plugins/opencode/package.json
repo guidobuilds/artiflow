@@ -1,6 +1,6 @@
 {
   "name": "artiflow-opencode-plugin",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Artiflow for OpenCode: native tools, viewer links and skills for a self-hosted artifact library over the Artiflow HTTP API.",
   "license": "MIT",
   "author": "Guido Caffa",
@@ -28,45 +28,34 @@
   "exports": {
     "./server": "./dist/server.mjs",
     "./server-standalone": "./dist/server.mjs",
-    "./gui": "./dist/gui.cjs",
-    "./gui-experimental": "./dist/gui.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
     "skills",
     "dist",
+    "gui",
     "README.md"
   ],
   "scripts": {
-    "build": "vite build",
+    "build": "node scripts/build-gui.mjs",
     "build:server": "node scripts/build-server.mjs",
     "prepack": "node scripts/pack-plugin.mjs verify",
     "prepublishOnly": "npm run build && npm run build:server",
-    "typecheck": "bun check -p ."
+    "typecheck": "bun check -p . && bun check -p src/panel"
   },
   "peerDependencies": {
-    "@opencode/plugin": "^2.2.7",
-    "effect": "^4.1.0",
-    "electron": ">=44.9.1 <46.0.0",
-    "solid-js": "^1.9.17"
-  },
-  "peerDependenciesMeta": {
-    "electron": {
-      "optional": true
-    }
+    "@opencode/plugin": "^2.6.6",
+    "effect": "^4.1.0"
   },
   "devDependencies": {
     "@artiflow/domain": "*",
     "@artiflow/plugin-core": "*",
     "@artiflow/sdk": "*",
-    "@opencode/plugin": "2.5.1",
+    "@opencode/plugin": "2.6.6",
     "effect": "4.1.0",
     "esbuild": "^0.28.0",
-    "vite": "^8.4.4",
-    "vite-plugin-solid": "^2.11.17",
-    "solid-js": "^1.9.19",
-    "electron": "^45.8.2",
     "@types/node": "^24.19.5",
     "@artiflow/contracts": "*",
-    "@opencode/schema": "2.4.5"
+    "@opencode/schema": "2.6.6"
   }
 }

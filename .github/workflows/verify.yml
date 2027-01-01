@@ -168,7 +168,8 @@ jobs:
           cmp "$PACK_CHECK/package/skills/opencode-large-artifacts/SKILL.md" \
             plugins/opencode/skills/opencode-large-artifacts/SKILL.md
           test -f "$PACK_CHECK/package/dist/server.mjs"
-          test -f "$PACK_CHECK/package/dist/gui.cjs"
+          test -f "$PACK_CHECK/package/gui/plugin.toml"
+          test -f "$PACK_CHECK/package/gui/init.js"
           test ! -d "$PACK_CHECK/package/src"
           node -e '
             const { existsSync } = require("node:fs");
@@ -178,12 +179,15 @@ jobs:
             const expected = {
               "./server": "./dist/server.mjs",
               "./server-standalone": "./dist/server.mjs",
-              "./gui": "./dist/gui.cjs",
-              "./gui-experimental": "./dist/gui.cjs",
+              "./gui-experimental": "./gui/plugin.toml",
             };
             for (const [name, target] of Object.entries(targets)) {
-              if (!/^\.\/dist\/.+\.(c|m)js$/.test(target) || !existsSync(join(dirname(manifestPath), target))) {
-                console.error("export " + name + " does not resolve to a built bundle");
+              const allowed =
+                name === "./gui-experimental"
+                  ? target === "./gui/plugin.toml"
+                  : /^\.\/dist\/.+\.(c|m)js$/.test(target);
+              if (!allowed || !existsSync(join(dirname(manifestPath), target))) {
+                console.error("export " + name + " does not resolve to a built bundle or the GUI manifest");
                 process.exit(1);
               }
             }

@@ -4,7 +4,6 @@ import { guiConfig, libraryUrl, guiViewUrl, relativeTime, matchingSession } from
 import { viewerUrl } from "@artiflow/plugin-core/core";
 import { DisplayedArtifacts } from "../plugins/opencode/src/gui-display.ts";
 import type { Association } from "@artiflow/plugin-core/associations";
-import { readFileSync } from "node:fs";
 import { artifactIcon, recentWrite } from "../plugins/opencode/src/gui-tab-model.ts";
 
 const entry = (artifactId: string, title?: string): Association => ({
@@ -13,7 +12,6 @@ const entry = (artifactId: string, title?: string): Association => ({
   at: "2026-11-08T12:00:00Z",
   action: "created",
 });
-const source = (name: string) => readFileSync(new URL(`../plugins/opencode/src/${name}`, import.meta.url), "utf8");
 
 test("kind icons and recent activity retain old association fallbacks", () => {
   assert.equal(artifactIcon("html"), "globe");
@@ -35,26 +33,16 @@ test("native tab cache always lists pinned index and reconstructs open tabs, inc
   );
   await displayed.refresh("s", "id");
   const tabs = displayed.tabs("s", ["artifact:a", "artifact:missing", "unrelated"]);
-  assert.deepEqual(
-    tabs.map(({ id, title, pinned, closable, group, missing }) => ({ id, title, pinned, closable, group, missing })),
-    [
-      { id: "index", title: "Artifacts", pinned: true, closable: false, group: "artifacts", missing: undefined },
-      { id: "artifact:a", title: "First", pinned: undefined, closable: "hover", group: "artifacts", missing: false },
-      {
-        id: "artifact:missing",
-        title: "missing",
-        pinned: undefined,
-        closable: "hover",
-        group: "artifacts",
-        missing: true,
-      },
-    ],
-  );
+  assert.deepEqual(tabs, [
+    { instance: "index", title: "Artifacts", pinned: true, draggable: false, fallback: true },
+    { instance: "artifact:a", title: "First", icon: "stop", missing: false },
+    { instance: "artifact:missing", title: "missing", icon: "stop", missing: true },
+  ]);
   assert.equal(displayed.tabs("s", ["artifact:a"])[1], tabs[1]);
   await displayed.refresh("s", "id");
   assert.equal(displayed.tabs("s", ["artifact:a"])[1], tabs[1]);
   assert.deepEqual(
-    displayed.tabs("other", []).map((tab) => tab.id),
+    displayed.tabs("other", []).map((tab) => tab.instance),
     ["index"],
   );
   assert.equal(displayed.isOpen("s", "a"), true);
@@ -118,43 +106,6 @@ test("refresh failures preserve associations and empty snapshots do not close ho
   assert.equal(displayed.tabs("s", ["artifact:a"])[1]?.missing, true);
 });
 
-test("native wiring uses host select/dedupe, restores closed tabs, and gates artifact-only embeds", () => {
-  const gui = source("gui.tsx");
-  assert.match(gui, /displayed.tabs\(input.session.key, input.open\)/);
-  assert.match(gui, /tab: "select",\s*background: true/);
-  assert.match(gui, /if \(alreadyOpen\)/);
-  assert.match(gui, /openViewer\(session.key, artifactTabId\(event\.artifactId\), true\)/);
-  assert.match(gui, /viewer\.opened/);
-  assert.match(gui, /ctx\.layout\.state/);
-  assert.match(gui, /clientId/);
-  assert.match(gui, /PANEL_WAIT_MS/);
-  assert.match(gui, /closed\(input\)/);
-  assert.match(gui, /bridge\.dispose\(/);
-  assert.match(gui, /restore\(input\)/);
-  assert.match(gui, /ctx.layout.open\(`\$\{ctx.id\}:\$\{input.id\}`, input.session, \{ tab: "select" \}\)/);
-  assert.match(gui, /props.tab.id/);
-  assert.match(gui, /frame.visible\(\) && \(viewState\(\)\?\.ready \?\? false\)/);
-  assert.match(gui, /<ArtifactIndex/);
-  assert.match(gui, /<ctx.ui.Icon name=\{artifactIcon/);
-  assert.doesNotMatch(gui, /<ArtifactTabs|displayed.current|displayed.select|click to view|click to reopen/);
-  const index = source("gui-tabs.tsx");
-  assert.match(index, /No artifacts yet in this session/);
-  assert.match(index, /grid-template-columns:repeat\(auto-fill,minmax\(160px,1fr\)\)/);
-  assert.match(index, /-webkit-line-clamp:2/);
-  assert.match(index, /relativeTime/);
-  assert.match(index, /recentWrite/);
-  assert.doesNotMatch(index, /role="tablist"|⌄ \+/);
-  assert.match(gui, /storage.store\("index-layout",/);
-  assert.match(gui, /layout.set\(\{ mode \}\)/);
-  const main = source("gui-main.ts");
-  assert.match(main, /entry.key === input.key/);
-  assert.match(main, /existing.load\(input.token\)/);
-  assert.match(main, /entry.embed.dispose\(\)/);
-  assert.match(main, /will-navigate/);
-  assert.match(main, /current.origin !== base/);
-  assert.match(main, /guiConfigReader\(/);
-});
-
 test("GUI uses normalized options before environment for library and artifact URLs", () => {
   const config = guiConfig({ url: "https://a.example///" }, "https://b.example");
   assert.deepEqual(config, { base: "https://a.example", error: null });
@@ -163,8 +114,8 @@ test("GUI uses normalized options before environment for library and artifact UR
   assert.equal(guiViewUrl(config.base!, "id/?#"), viewerUrl(config.base!, "id/?#"));
 });
 test("association events match only live sessions on the plugin's server", () => {
-  const remote = { id: "s", server: { builtin: false } };
-  const local = { id: "s", server: { builtin: true } };
+  const remote = { id: "s", serverId: "remote" };
+  const local = { id: "s", serverId: "local" };
   assert.equal(matchingSession([remote, local], "s"), local);
   assert.equal(matchingSession([remote, local], "other"), undefined);
   assert.equal(matchingSession([remote], "s"), undefined);

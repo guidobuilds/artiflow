@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ConsentFlow, viewerHeaders, ViewerAuth, type ConsentSnapshot } from "../plugins/opencode/src/gui-auth.ts";
 
@@ -164,35 +163,6 @@ test("user navigation away from the artifact is respected; viewing reports it", 
   assert.equal(snapshot.viewing, false);
   assert.equal(snapshot.authRequired, false);
   assert.equal(snapshot.ready, true);
-});
-
-test("typed IPC carries per-embed authRequired state and a signIn command; renderer gates native visibility", () => {
-  const source = (name: string) => readFileSync(new URL(`../plugins/opencode/src/${name}`, import.meta.url), "utf8");
-  assert.match(source("gui-ipc.ts"), /authRequired: Schema.Boolean/);
-  assert.match(source("gui-ipc.ts"), /notFound: Schema.Boolean/);
-  assert.match(source("gui-ipc.ts"), /viewing: Schema.Boolean/);
-  assert.match(source("gui-ipc.ts"), /tokenUnavailable: Schema.Boolean/);
-  assert.match(source("gui-ipc.ts"), /signIn: \{ input: Schema.Struct\(\{ id: Schema.String \}\) \}/);
-  assert.match(source("gui-main.ts"), /partition: "persist:artiflow"/);
-  assert.match(source("gui-main.ts"), /on\("did-navigate"/);
-  assert.match(source("gui-main.ts"), /provider.changed\(entry.window\)/);
-  assert.match(source("gui.tsx"), /frame.visible\(\) && \(viewState\(\)\?\.ready \?\? false\)/);
-  assert.match(source("gui-main.ts"), /on\("did-start-navigation"/);
-  assert.match(source("gui-main.ts"), /extraHeaders: viewerHeaders\(token\)/);
-});
-
-test("the panel has one auth path: consent with a visible wait and no dashboard button", () => {
-  const gui = readFileSync(new URL("../plugins/opencode/src/gui.tsx", import.meta.url), "utf8");
-  const banner = readFileSync(new URL("../plugins/opencode/src/gui-banner.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(gui, /dashboard sign-in|dashboardSignIn/i);
-  assert.doesNotMatch(gui, /views\.signIn\(/);
-  assert.doesNotMatch(gui, /Signing in…/);
-  assert.match(gui, /\["viewer\.consent"\]\(\{\}, options\)/);
-  assert.match(gui, /consentFlow\.cancel\(\)/);
-  assert.match(gui, /bannerFor\(/);
-  assert.match(banner, /"Sign in to Artiflow"/);
-  assert.match(banner, /"Reload artifact"/);
-  assert.match(banner, /Waiting for consent in your browser…/);
 });
 
 test("sign-in publishes a consent-waiting state that Cancel aborts and clears", async () => {

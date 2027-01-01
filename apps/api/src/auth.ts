@@ -115,6 +115,8 @@ const SOCIAL_SIGN_IN_PATHS = new Set(["/sign-in/social", "/callback/:id"]);
 
 const SESSION_REVOCATION_PATHS = new Set(["/change-password", "/revoke-sessions", "/revoke-other-sessions"]);
 
+const ADMIN_REVOCATION_PATH = "/admin/revoke-user-sessions";
+
 const PASSWORD_SIGN_IN_PATH = "/api/auth/sign-in/email";
 const REGISTRATION_COMPLETE_PATH = "/api/auth/registration/complete";
 
@@ -160,6 +162,14 @@ function embedRevocationPlugin(database: Database): BetterAuthPlugin {
           handler: createAuthMiddleware(async (ctx) => {
             const userId = ctx.context.session?.user.id;
             if (userId !== undefined) await revokeEmbedSessions(database.db, userId);
+          }),
+        },
+        {
+          matcher: (context) => context.path === ADMIN_REVOCATION_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const target: unknown = ctx.body?.userId;
+            if (ctx.context.returned instanceof Error || typeof target !== "string") return;
+            await revokeEmbedSessions(database.db, target);
           }),
         },
       ],

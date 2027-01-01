@@ -26,8 +26,8 @@ interface PackageManifest {
 
 const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8")) as PackageManifest;
 
-const bundleSpecifiers = (name: "server.mjs" | "gui.cjs") => {
-  const source = readFileSync(join(packageDirectory, "dist", name), "utf8");
+const bundleSpecifiers = (target: "dist/server.mjs" | "gui/init.js") => {
+  const source = readFileSync(join(packageDirectory, target), "utf8");
   return [
     ...new Set([
       ...[...source.matchAll(/^import\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1] as string),
@@ -43,10 +43,10 @@ const packageOf = (specifier: string) => {
   return specifier.startsWith("@") ? `${scope}/${name}` : (scope as string);
 };
 
-const bundleExternals = (name: "server.mjs" | "gui.cjs") =>
+const bundleExternals = (target: "dist/server.mjs" | "gui/init.js") =>
   [
     ...new Set(
-      bundleSpecifiers(name)
+      bundleSpecifiers(target)
         .filter((specifier) => !isBuiltin(specifier) && !specifier.startsWith(".") && !specifier.startsWith("/"))
         .map(packageOf),
     ),
@@ -107,12 +107,11 @@ test("a packed install resolves every public export and ships no source", async 
       },
       "./server-source must not resolve from an isolated install",
     );
-    for (const name of ["./gui", "./gui-experimental"])
-      assert.equal(
-        siteRequire.resolve(`artiflow-opencode-plugin/${name.slice(2)}`),
-        join(installed, "dist/gui.cjs"),
-        `export ${name} must resolve to the desktop panel bundle`,
-      );
+    assert.equal(
+      siteRequire.resolve("artiflow-opencode-plugin/gui-experimental"),
+      join(installed, "gui/plugin.toml"),
+      "export ./gui-experimental must resolve to the GUI manifest",
+    );
     for (const name of SKILLS) {
       const path = skillFilePath(join(installed, "dist/server.mjs"), name);
       assert.equal(path, join(installed, "skills", name, "SKILL.md"));
@@ -157,18 +156,25 @@ test("a packed install loads the server entry from outside the monorepo with hos
   }
 });
 
-test("the package exports the desktop panel as ./gui and keeps ./gui-experimental as an alias", () => {
-  assert.equal(manifest.exports["./gui"], "./dist/gui.cjs");
-  assert.equal(
-    manifest.exports["./gui-experimental"],
-    "./dist/gui.cjs",
-    "the deprecated alias must resolve to the same bundle instead of shipping a second one",
-  );
-  assert.deepEqual(
-    Object.entries(manifest.exports).filter(([, target]) => target.includes("gui-experimental")),
-    [],
-    "no export may point at the removed gui-experimental bundle",
-  );
+test("the package exports the desktop panel through the Psychoscript manifest", () => {
+  assert.deepEqual(manifest.exports, {
+    "./server": "./dist/server.mjs",
+    "./server-standalone": "./dist/server.mjs",
+    "./gui-experimental": "./gui/plugin.toml",
+  });
+  assert.deepEqual(manifest.files, ["skills", "dist", "gui", "README.md"]);
+});
+
+test("a packed install resolves ./gui-experimental to gui/plugin.toml and ships gui/init.js", async () => {
+  const root = await realpath(await packLayout());
+  try {
+    const installed = await installLayout(root);
+    const siteRequire = createRequire(join(root, "site", "index.js"));
+    assert.equal(siteRequire.resolve("artiflow-opencode-plugin/gui-experimental"), join(installed, "gui/plugin.toml"));
+    assert.ok(existsSync(join(installed, "gui/init.js")), "the packed install must ship the built GUI entry");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 const acceptsGuard = async (root: string) => {
@@ -220,6 +226,59 @@ test("the prepack guard refuses a manifest that omits dist from the packaged fil
   }
 });
 
+test("the prepack guard refuses a manifest that omits gui from the packaged files", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.files = staged.files.filter((entry) => entry !== "gui");
+    });
+    await refusedByGuard(root, /the packaged files omit gui/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a GUI manifest whose entry is missing", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteGuiManifest(root, (source) => source.replace(/^entry = ".*"$/m, 'entry = "missing.js"'));
+    await refusedByGuard(root, /GUI entry is missing: gui\/missing\.js/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a GUI manifest that declares no entry", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteGuiManifest(root, (source) => source.replace(/^entry = ".*"\n/m, ""));
+    await refusedByGuard(root, /GUI manifest declares no entry/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a GUI manifest whose version differs from package.json", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteGuiManifest(root, (source) => source.replace(/^version = ".*"$/m, 'version = "0.0.1"'));
+    await refusedByGuard(root, /GUI manifest version 0\.0\.1 does not match package\.json version 0\.7\.0/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a GUI bundle that requires an npm package", async () => {
+  const root = await packLayout();
+  try {
+    const target = join(root, "plugins/opencode/gui/init.js");
+    await appendFile(target, '\nrequire("left-pad");\n');
+    await refusedByGuard(root, /GUI bundle requires modules the host does not provide: left-pad/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the prepack guard accepts the plugin-scoped skills", async () => {
   const root = await packLayout();
   try {
@@ -263,30 +322,36 @@ const refusedByGuard = (root: string, pattern: RegExp) =>
     },
   );
 
+async function rewriteGuiManifest(root: string, mutate: (source: string) => string) {
+  const path = join(root, "plugins/opencode/gui/plugin.toml");
+  await writeFile(path, mutate(readFileSync(path, "utf8")));
+}
+
 const serverExternal = () => {
-  const [external] = bundleExternals("server.mjs");
+  const [external] = bundleExternals("dist/server.mjs");
   assert.ok(external, "the server bundle declares no external package");
   return external;
 };
 
 test("the manifest declares every built bundle external as a peer with a version range", () => {
   const peers = manifest.peerDependencies ?? {};
+  assert.deepEqual(peers, { "@opencode/plugin": "^2.6.6", effect: "^4.1.0" });
   assert.deepEqual(
-    [...bundleExternals("server.mjs"), ...bundleExternals("gui.cjs")].filter((name) => !(name in peers)),
+    bundleExternals("dist/server.mjs").filter((name) => !(name in peers)),
     [],
-    "every external the bundles leave to the host must be declared as a peer",
+    "every external the server bundle leaves to the host must be declared as a peer",
   );
   for (const [name, range] of Object.entries(peers)) {
     assert.match(range, /\d/, `peer ${name} must declare a version range, not "${range}"`);
     assert.ok(manifest.devDependencies[name], `peer ${name} must stay in devDependencies`);
   }
-  for (const name of bundleExternals("server.mjs"))
+  for (const name of bundleExternals("dist/server.mjs"))
     assert.notEqual(
       manifest.peerDependenciesMeta?.[name]?.optional,
       true,
       `the server bundle requires ${name}, so it must not be optional`,
     );
-  assert.equal(manifest.peerDependenciesMeta?.electron?.optional, true, "electron comes from OpenCode Desktop");
+  assert.equal(manifest.peerDependenciesMeta, undefined, "the manifest declares no optional peers");
 });
 
 test("the prepack guard refuses a wildcard peer range", async () => {
@@ -356,7 +421,7 @@ test("the prepack guard refuses a peer range that drops the version development 
   }
 });
 
-const TESTED_HOST_VERSIONS = ["2.2.7", "2.3.0", "2.4.2"];
+const TESTED_HOST_VERSIONS = ["2.6.6", "2.6.7", "2.7.0"];
 
 test("the declared host range covers every tested host version", async () => {
   for (const version of TESTED_HOST_VERSIONS) {
@@ -375,9 +440,9 @@ test("the declared host range covers every tested host version", async () => {
 test("the prepack guard interprets every supported range form", async () => {
   const root = await packLayout();
   const supported: [peer: string, range: string][] = [
-    ["@opencode/plugin", "^2.2.7"],
-    ["@opencode/plugin", ">=2.2.7"],
-    ["@opencode/plugin", ">=2.2.7 <3.0.0"],
+    ["@opencode/plugin", "^2.6.6"],
+    ["@opencode/plugin", ">=2.6.6"],
+    ["@opencode/plugin", ">=2.6.6 <3.0.0"],
     ["effect", "~4.1.0"],
     ["effect", "4.1.0"],
     ["effect", "=4.1.0"],
@@ -398,7 +463,7 @@ test("the prepack guard refuses a peer range it cannot interpret", async () => {
   const root = await packLayout();
   try {
     const peer = serverExternal();
-    for (const range of [">2.4.2", "2.x", "<3", "2.2.7 - 2.4.1", ">=44.9.1 <45", ">=2.4.2 || ^5.0.0"]) {
+    for (const range of [">2.6.6", "2.x", "<3", "2.6.6 - 2.7.0", ">=44.9.1 <45", ">=2.6.6 || ^5.0.0"]) {
       await rewriteManifest(root, (staged) => {
         staged.peerDependencies = { ...staged.peerDependencies, [peer]: range };
       });
@@ -444,11 +509,11 @@ test("the prepack guard refuses a peer range that drops a tested host version", 
   const root = await packLayout();
   try {
     await rewriteManifest(root, (staged) => {
-      staged.peerDependencies = { ...staged.peerDependencies, "@opencode/plugin": "^2.3.0" };
+      staged.peerDependencies = { ...staged.peerDependencies, "@opencode/plugin": "~2.6.6" };
     });
     await refusedByGuard(
       root,
-      new RegExp("peer @opencode/plugin declares .*, which does not cover the tested version 2\\.2\\.7"),
+      new RegExp("peer @opencode/plugin declares .*, which does not cover the tested version 2\\.7\\.0"),
     );
   } finally {
     await rm(root, { recursive: true, force: true });
