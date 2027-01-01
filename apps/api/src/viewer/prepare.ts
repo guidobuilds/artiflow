@@ -63,6 +63,7 @@ export type ViewerPreparation = {
   readonly artifact: ViewerArtifactRow;
   readonly request: ViewerRequest;
   readonly embed: boolean;
+  readonly currentRevision?: boolean | undefined;
   readonly source: string | null;
   readonly publishedScene?: () => Promise<Scene | SceneV2 | null>;
   readonly pinned?: boolean;
@@ -286,6 +287,7 @@ const modelOf = (
       number: artifact.revisionNumber,
       sha256: artifact.sha256,
     },
+    currentRevision: input.currentRevision !== false,
     audience: audienceOf(request, access),
     chrome,
     embed: input.embed,

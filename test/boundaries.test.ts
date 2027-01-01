@@ -266,6 +266,18 @@ test("check-boundaries rejects an import its own package does not declare", asyn
   assert.match(output, /5 forbidden import\(s\)/);
 });
 
+test("check-boundaries lets only the OpenCode panel import the ui module its host provides", async () => {
+  const { status, output } = await checkFixture({
+    "package.json": JSON.stringify({ name: "root" }),
+    "plugins/opencode/package.json": JSON.stringify({ name: "artiflow-opencode-plugin" }),
+    "plugins/opencode/src/panel/main.ts": 'import ui from "@opencode/ui";\n',
+    "plugins/opencode/src/index.ts": 'import ui from "@opencode/ui";\n',
+  });
+  assert.equal(status, 1, output);
+  assert.match(output, /plugins\/opencode\/src\/index\.ts:1: import "@opencode\/ui"/);
+  assert.match(output, /1 forbidden import\(s\)/);
+});
+
 test("check-boundaries rejects SQL in a route and allows the schema constants", async () => {
   const { status, output } = await checkFixture({
     "apps/api/src/adapters/postgres/db/artifact-schema.ts":

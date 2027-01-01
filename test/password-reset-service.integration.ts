@@ -22,6 +22,7 @@ import {
 } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { revokeEmbedSessions } from "../apps/api/src/adapters/postgres/embed-sessions.ts";
 import { registrationAuthSchema } from "../apps/api/src/adapters/postgres/db/auth-schema.ts";
 import { account, user } from "../apps/api/src/adapters/postgres/db/schema.ts";
 import { oauthPlugins } from "../apps/api/src/oauth.ts";
@@ -63,7 +64,7 @@ function resetAuth(target: Database) {
     emailAndPassword: emailPasswordOptions(baseConfig),
     socialProviders: socialProviderOptions(baseConfig.authProviders),
     session: { cookieCache: { enabled: false } },
-    plugins: [...oauthPlugins(baseConfig), passwordReset()],
+    plugins: [...oauthPlugins(baseConfig), passwordReset({ revokeSessions })],
     advanced: {
       cookiePrefix: "artiflow",
       useSecureCookies: baseConfig.nodeEnv === "production",
@@ -72,6 +73,11 @@ function resetAuth(target: Database) {
     database: drizzleAdapter(target.db, { provider: "pg", schema: registrationAuthSchema, transaction: true }),
   });
 }
+
+const revokeSessions = (userId: string): Promise<void> => revokeEmbedSessions(db().db, userId);
+
+const consumeReset = (input: { token: string; newPassword: string }) =>
+  consumePasswordReset(authContext(), { ...input, revokeSessions });
 
 function authContext(): NonNullable<typeof context> {
   assert.ok(context, "the auth context is initialized");
@@ -251,9 +257,9 @@ service("a link is consumed once and the second attempt is refused", async () =>
   const ownerId = await seedCredentialUser(email, oldPassword);
   const token = await issue(email);
 
-  const first = await consumePasswordReset(authContext(), { token, newPassword });
+  const first = await consumeReset({ token, newPassword });
   assert.deepEqual(first, { kind: "consumed" });
-  const second = await consumePasswordReset(authContext(), { token, newPassword: `again-${randomUUID()}` });
+  const second = await consumeReset({ token, newPassword: `again-${randomUUID()}` });
   assert.deepEqual(second, { kind: "invalid" }, "the same link never works twice");
   assert.equal(await consumedCount(ownerId), 1, "the link is marked consumed exactly once");
   assert.equal(await verifyPassword({ hash: await storedCredentialHash(ownerId), password: newPassword }), true);
@@ -269,7 +275,7 @@ service("an expired link is refused and changes nothing", async () => {
     [ownerId],
   );
 
-  const refused = await consumePasswordReset(authContext(), { token, newPassword: `new-password-${randomUUID()}` });
+  const refused = await consumeReset({ token, newPassword: `new-password-${randomUUID()}` });
   assert.deepEqual(refused, { kind: "invalid" }, "an expired link reports the same generic refusal");
   assert.equal(await consumedCount(ownerId), 0, "an expired link is never marked consumed");
   assert.equal((await signIn(email, oldPassword)).status, 200, "the old password still works");
@@ -281,26 +287,26 @@ service("an unknown or tampered token is refused", async () => {
   const ownerId = await seedCredentialUser(email, oldPassword);
   const token = await issue(email);
 
-  const tampered = await consumePasswordReset(authContext(), {
+  const tampered = await consumeReset({
     token: `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`,
     newPassword: `tampered-${randomUUID()}`,
   });
   assert.deepEqual(tampered, { kind: "invalid" });
 
-  const unknown = await consumePasswordReset(authContext(), {
+  const unknown = await consumeReset({
     token: Buffer.alloc(32, 7).toString("base64url"),
     newPassword: `unknown-${randomUUID()}`,
   });
   assert.deepEqual(unknown, { kind: "invalid" });
 
-  const empty = await consumePasswordReset(authContext(), { token: "", newPassword: `empty-${randomUUID()}` });
+  const empty = await consumeReset({ token: "", newPassword: `empty-${randomUUID()}` });
   assert.deepEqual(empty, { kind: "invalid" });
 
   assert.equal(await consumedCount(ownerId), 0, "a refused attempt consumes nothing");
   assert.equal((await signIn(email, oldPassword)).status, 200, "the old password still works");
 
   const newPassword = `still-valid-${randomUUID()}`;
-  assert.deepEqual(await consumePasswordReset(authContext(), { token, newPassword }), { kind: "consumed" });
+  assert.deepEqual(await consumeReset({ token, newPassword }), { kind: "consumed" });
 });
 
 service("a credential account gets its password replaced, not a second account row", async () => {
@@ -310,7 +316,7 @@ service("a credential account gets its password replaced, not a second account r
   const ownerId = await seedCredentialUser(email, oldPassword);
   const token = await issue(email);
 
-  assert.deepEqual(await consumePasswordReset(authContext(), { token, newPassword }), { kind: "consumed" });
+  assert.deepEqual(await consumeReset({ token, newPassword }), { kind: "consumed" });
 
   const accounts = await storedAccounts(ownerId);
   assert.deepEqual(
@@ -332,7 +338,7 @@ service("a social-only account gains a local credential password", async () => {
   const ownerId = await seedSocialUser(email);
   const token = await issue(email);
 
-  assert.deepEqual(await consumePasswordReset(authContext(), { token, newPassword }), { kind: "consumed" });
+  assert.deepEqual(await consumeReset({ token, newPassword }), { kind: "consumed" });
 
   const accounts = await storedAccounts(ownerId);
   assert.deepEqual(
@@ -356,7 +362,7 @@ service("every open session of the account is invalidated", async () => {
   assert.equal((await sessionUser(laptop))?.id, ownerId);
 
   const token = await issue(email);
-  assert.deepEqual(await consumePasswordReset(authContext(), { token, newPassword }), { kind: "consumed" });
+  assert.deepEqual(await consumeReset({ token, newPassword }), { kind: "consumed" });
 
   assert.equal(await sessionCount(ownerId), 0, "no session row survives the reset");
   assert.equal(await sessionUser(laptop), null, "the first stolen session is dead");
@@ -383,13 +389,13 @@ service("a newer link invalidates the previous pending one", async () => {
   assert.notEqual(first, second);
 
   assert.deepEqual(
-    await consumePasswordReset(authContext(), { token: first, newPassword: `stale-${randomUUID()}` }),
+    await consumeReset({ token: first, newPassword: `stale-${randomUUID()}` }),
     { kind: "invalid" },
     "the replaced link is dead",
   );
   assert.equal((await signIn(email, `stale-${randomUUID()}`)).status >= 400, true);
   assert.deepEqual(
-    await consumePasswordReset(authContext(), { token: second, newPassword: `fresh-${randomUUID()}` }),
+    await consumeReset({ token: second, newPassword: `fresh-${randomUUID()}` }),
     { kind: "consumed" },
     "the newest link is the only one that works",
   );
@@ -401,7 +407,7 @@ service("the service hashes whatever it is given: policy belongs to the HTTP lay
   const ownerId = await seedCredentialUser(email, `old-password-${randomUUID()}`);
   const token = await issue(email);
 
-  assert.deepEqual(await consumePasswordReset(authContext(), { token, newPassword: "short" }), { kind: "consumed" });
+  assert.deepEqual(await consumeReset({ token, newPassword: "short" }), { kind: "consumed" });
   const hash = await storedCredentialHash(ownerId);
   assert.equal(hash === "short", false, "the password is never stored in plaintext");
   assert.equal(await verifyPassword({ hash, password: "short" }), true);

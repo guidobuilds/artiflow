@@ -7,11 +7,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const pluginRoot = path.join(repoRoot, "plugins", "opencode");
 const distDirectory = path.join(pluginRoot, "dist");
 const lockPath = path.join(distDirectory, ".build.lock");
-const BUNDLES = ["gui.cjs", "server.mjs"];
+const BUNDLES = ["dist/server.mjs", "gui/init.js"];
 const LOCK_POLL_MS = 250;
 const LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
-const bundlesPresent = (): boolean => BUNDLES.every((name) => existsSync(path.join(distDirectory, name)));
+const bundlesPresent = (): boolean => BUNDLES.every((name) => existsSync(path.join(pluginRoot, name)));
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function build(): boolean {

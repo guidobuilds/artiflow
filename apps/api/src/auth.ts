@@ -9,6 +9,7 @@ import { randomAvatar } from "@artiflow/domain/avatars";
 
 import { isLoopbackHostname, type AppConfig } from "./config.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
+import { revokeEmbedSessions } from "./adapters/postgres/embed-sessions.ts";
 import { registrationAuthSchema } from "./adapters/postgres/db/auth-schema.ts";
 import { ssoProvider, user } from "./adapters/postgres/db/schema.ts";
 import { isActiveAccount } from "./identity/account-status.ts";
@@ -112,6 +113,12 @@ const SSO_SELF_SERVICE_PATHS = [
 
 const SOCIAL_SIGN_IN_PATHS = new Set(["/sign-in/social", "/callback/:id"]);
 
+const SESSION_REVOCATION_PATHS = new Set(["/change-password", "/revoke-sessions", "/revoke-other-sessions"]);
+
+const SIGN_OUT_PATH = "/sign-out";
+
+const ADMIN_REVOCATION_PATH = "/admin/revoke-user-sessions";
+
 const PASSWORD_SIGN_IN_PATH = "/api/auth/sign-in/email";
 const REGISTRATION_COMPLETE_PATH = "/api/auth/registration/complete";
 
@@ -140,6 +147,59 @@ function fallbackAuditPlugin(database: Database, enabled: boolean): BetterAuthPl
               subjectId: created.user.id,
               outcome: admitted ? "applied" : "refused",
             });
+          }),
+        },
+      ],
+    },
+  };
+}
+
+function embedRevocationPlugin(database: Database): BetterAuthPlugin {
+  const signOutUsers = new WeakMap<object, string>();
+  const requestKey = (ctx: { headers?: Headers; request?: Request }): object | null =>
+    ctx.headers ?? ctx.request ?? null;
+  return {
+    id: "embed-revocation",
+    hooks: {
+      before: [
+        {
+          matcher: (context) => context.path === SIGN_OUT_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = requestKey(ctx);
+            if (key === null) return;
+            const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+            if (!token) return;
+            const session = await ctx.context.internalAdapter.findSession(token);
+            if (session) signOutUsers.set(key, session.user.id);
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (context) => SESSION_REVOCATION_PATHS.has(context.path ?? ""),
+          handler: createAuthMiddleware(async (ctx) => {
+            const userId = ctx.context.session?.user.id;
+            if (userId !== undefined) await revokeEmbedSessions(database.db, userId);
+          }),
+        },
+        {
+          matcher: (context) => context.path === ADMIN_REVOCATION_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const target: unknown = ctx.body?.userId;
+            if (ctx.context.returned instanceof Error || typeof target !== "string") return;
+            await revokeEmbedSessions(database.db, target);
+          }),
+        },
+        {
+          matcher: (context) => context.path === SIGN_OUT_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = requestKey(ctx);
+            if (key === null) return;
+            const userId = signOutUsers.get(key);
+            if (userId === undefined) return;
+            signOutUsers.delete(key);
+            if (ctx.context.returned instanceof Error) return;
+            await revokeEmbedSessions(database.db, userId);
           }),
         },
       ],
@@ -234,7 +294,8 @@ export function createAuthFromSnapshot(config: AuthConfig, database: Database, s
     plugins: [
       ...oauthPlugins(config),
       registrationInvites({ policy }),
-      passwordReset({ policy }),
+      passwordReset({ policy, revokeSessions: (userId) => revokeEmbedSessions(database.db, userId) }),
+      embedRevocationPlugin(database),
       fallbackAuditPlugin(database, snapshot.sso.enabled),
       alternativeMethodLock({
         db: database.db,

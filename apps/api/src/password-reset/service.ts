@@ -56,7 +56,7 @@ export async function issuePasswordReset(
 
 export async function consumePasswordReset<Options extends BetterAuthOptions>(
   context: PasswordResetContext<Options>,
-  input: { token: string; newPassword: string },
+  input: { token: string; newPassword: string; revokeSessions: (userId: string) => Promise<void> },
 ): Promise<ConsumeResetResult> {
   const tokenHash = hashResetToken(input.token);
   const passwordHash = await context.password.hash(input.newPassword);
@@ -83,6 +83,7 @@ export async function consumePasswordReset<Options extends BetterAuthOptions>(
 
       await setAccountPassword(context, spent.userId, passwordHash);
       await context.internalAdapter.deleteUserSessions(spent.userId);
+      await input.revokeSessions(spent.userId);
     });
   } catch (error) {
     if (error instanceof UnusableResetToken) return { kind: "invalid" };

@@ -677,9 +677,9 @@ test("?frame names the frame to open and the viewer still renders every frame", 
 test("a frame or page present but malformed answers as a missing target, never the whole canvas", async () => {
   const overlong = "f".repeat(SCENE_LINK_FRAME_MAX_LENGTH + 1);
   for (const [query, heading] of [
-    [`?frame=${overlong}`, /404 · Artboard not found/],
-    ["?frame=%01", /404 · Artboard not found/],
-    [`?page=${overlong}`, /404 · Page not found/],
+    [`?frame=${overlong}`, /This artboard isn&#39;t here\./],
+    ["?frame=%01", /This artboard isn&#39;t here\./],
+    [`?page=${overlong}`, /This page isn&#39;t here\./],
   ] as const) {
     const reply = await ownerView({
       bytes: SCENE_BYTES,
@@ -688,6 +688,7 @@ test("a frame or page present but malformed answers as a missing target, never t
       bearer: true,
     });
     assert.equal(reply.status, 404, query.slice(0, 24));
+    assert.ok(reply.body.includes("<title>Artiflow viewer: missing</title>"));
     assert.match(reply.body, heading);
     assert.equal(reply.body.includes("data-frame-id"), false, "no frame is drawn in place of the malformed one");
   }
@@ -708,7 +709,7 @@ test("reopening the same link serves the same version and the same content", asy
 test("a canvas with an unknown ?frame answers that the artboard is gone and shows nothing else", async () => {
   const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=missing", bearer: true });
   assert.equal(reply.status, 404);
-  assert.match(reply.body, /404 · Artboard not found/);
+  assert.ok(reply.body.includes("<title>Artiflow viewer: missing</title>"));
   assert.match(reply.body, /This artboard isn&#39;t here\./);
   assert.match(reply.body, new RegExp(`<a class="cta p" href="/artifact/${ARTIFACT_ID}">Back to the Design</a>`));
   assert.equal(reply.body.includes("data-frame-id"), false, "no frame is rendered in place of the missing one");
@@ -718,7 +719,8 @@ test("a canvas with an unknown ?frame answers that the artboard is gone and show
 test("a canvas with an unknown ?page answers that the page is gone and shows nothing else", async () => {
   const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&page=approved", bearer: true });
   assert.equal(reply.status, 404);
-  assert.match(reply.body, /404 · Page not found/);
+  assert.ok(reply.body.includes("<title>Artiflow viewer: missing</title>"));
+  assert.match(reply.body, /This page isn&#39;t here\./);
   assert.equal(reply.body.includes("data-frame-id"), false);
 });
 

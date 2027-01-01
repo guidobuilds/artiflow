@@ -47,7 +47,12 @@ import {
   revisionRowForTab,
   type PublicLinkRow,
 } from "../adapters/postgres/public-links.ts";
-import { assetIdsInPublicText, decodeSceneBytes, docAssetDigests } from "../application/public-links/assets.ts";
+import {
+  assetIdsInPublicText,
+  decodeSceneBytes,
+  docAssetDigests,
+  rewritePreviewAssetUrls,
+} from "../application/public-links/assets.ts";
 import {
   LINK_TOKEN_RE,
   generateLinkToken,
@@ -631,22 +636,6 @@ const contentDispositionOf = (title: string, format: DocumentExportFormat): stri
       .replace(/-+$/g, "") || "document";
   const encoded = encodeURIComponent(`${title}.${extension}`).replaceAll("'", "%27");
   return `attachment; filename="${stem}.${extension}"; filename*=UTF-8''${encoded}`;
-};
-
-const rewritePreviewAssetUrls = (
-  html: string,
-  artifactId: string,
-  token: string,
-  digests: ReadonlySet<string>,
-): string => {
-  if (token.length === 0 || digests.size === 0) return html;
-  let rewritten = html;
-  const base = `/artifact/${encodeURIComponent(artifactId)}/asset/`;
-  for (const digest of digests) {
-    const path = `${base}${digest}`;
-    rewritten = rewritten.replaceAll(path, `${path}?preview=${encodeURIComponent(token)}`);
-  }
-  return rewritten;
 };
 
 export function createShareViewerApp(options: ShareViewerOptions): Hono {

@@ -185,6 +185,8 @@ const messages: Record<string, string> = {
   unsupported_document_version: "the stored document declares an unknown format version",
   doc_invalid: "the Docs tree failed validation",
   doc_write_transport_required: "Docs writes need an authorized transport and are not enabled on this instance yet",
+  viewer_unsupported:
+    "This Artiflow instance does not support the embedded viewer. Update the instance or open the artifact in the browser.",
 };
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -198,12 +200,12 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     throw new ArtifactRefusal({ error, message: messages[error] ?? error, ...extra });
   };
 
-  const send = async (path: string, init: RequestInit = {}) => {
+  const sendTo = async (url: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${options.token}`);
     headers.set("accept", "application/json");
     if (init.body !== undefined) headers.set("content-type", "application/json");
-    const response = await request(`${base}/api/v1${path}`, {
+    const response = await request(url, {
       ...init,
       method: init.method ?? "GET",
       headers,
@@ -221,6 +223,8 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     return { status: response.status, ok: response.ok, payload };
   };
 
+  const send = (path: string, init: RequestInit = {}) => sendTo(`${base}/api/v1${path}`, init);
+
   const failure = (payload: unknown, status: number): never => {
     const body = object(payload);
     const error = typeof body.error === "string" ? body.error : "http";
@@ -231,6 +235,15 @@ export function createArtifactApi(options: ArtifactApiOptions) {
   const parse = <T>(schema: Schema<T>, payload: unknown, extra: Record<string, unknown>): T => {
     const parsed = schema.safeParse(payload);
     return parsed.success ? parsed.data : refusal("unreadable_response", extra);
+  };
+
+  const viewerCodeSchema: Schema<{ code: string }> = {
+    safeParse: (value) => {
+      const code = object(value).code;
+      return typeof code === "string" && /^[A-Za-z0-9_-]{43}$/.test(code)
+        ? { success: true, data: { code } }
+        : { success: false };
+    },
   };
 
   const read = async <T>(schema: Schema<T>, path: string, extra: Record<string, unknown>): Promise<T> => {
@@ -267,6 +280,13 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       if (!response.ok) failure(response.payload, response.status);
     },
 
+    async viewerCode(): Promise<string> {
+      const response = await sendTo(`${base}/api/viewer/bootstrap`, { method: "POST" });
+      if (response.status === 404 || response.status === 405) return refusal("viewer_unsupported");
+      if (!response.ok) return failure(response.payload, response.status);
+      return parse(viewerCodeSchema, response.payload, {}).code;
+    },
+
     async metadata(input: { artifactId: string }): Promise<ArtifactMetadata> {
       const detail = await read<ArtifactDetail>(
         artifactDetailSchema,
@@ -285,6 +305,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
         kind: detail.kind,
         sha256: revision.sha256,
         sizeBytes: revision.sizeBytes,
+        ...(detail.title === null ? {} : { title: detail.title }),
       };
     },
 

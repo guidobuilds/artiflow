@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
@@ -19,7 +19,7 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const readManifest = () => JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
 
-const TESTED_HOST_VERSIONS = { "@opencode/plugin": ["2.2.7", "2.3.0", "2.4.2"] };
+const TESTED_HOST_VERSIONS = { "@opencode/plugin": ["2.6.6", "2.6.7", "2.7.0"] };
 
 const versionAt = (text) => {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
@@ -91,11 +91,82 @@ const bundleExternals = (target) => {
 const runtimeBundles = (manifest) =>
   [...new Set(Object.values(manifest.exports ?? {}).filter((target) => /^\.\/dist\/.+\.(c|m)js$/.test(target)))].sort();
 
+const GUI_EXPORT = "./gui-experimental";
+const GUI_MANIFEST = "./gui/plugin.toml";
+const GUI_VERSION_CONTRACT = "1.22";
+const GUI_SIZE_LIMIT = 2 * 1024 * 1024;
+
+const tomlString = (source, key) => {
+  const match = new RegExp(`^${key}\\s*=\\s*"([^"]*)"\\s*$`, "m").exec(source);
+  return match ? match[1] : undefined;
+};
+
+const tomlArray = (source, key) => {
+  const match = new RegExp(`^${key}\\s*=\\s*\\[([^\\]]*)\\]\\s*$`, "m").exec(source);
+  if (!match) return undefined;
+  return [...match[1].matchAll(/"([^"]*)"/g)].map((item) => item[1]);
+};
+
+const GUI_CAPABILITIES = ["server-rpc", "embeds"];
+
+const verifyGuiManifest = (manifest) => {
+  const manifestPath = join(packageRoot, "gui/plugin.toml");
+  if (!existsSync(manifestPath)) throw new Error(`Artiflow packaging: GUI manifest not found: ${manifestPath}`);
+  const source = readFileSync(manifestPath, "utf8");
+  const entry = tomlString(source, "entry");
+  if (entry === undefined) throw new Error(`Artiflow packaging: GUI manifest declares no entry: ${manifestPath}`);
+  const guiDirectory = resolve(packageRoot, "gui");
+  const entryPath = resolve(guiDirectory, entry);
+  if (entryPath === guiDirectory || !entryPath.startsWith(`${guiDirectory}${sep}`))
+    throw new Error(`Artiflow packaging: GUI entry ${entry} is not inside gui/`);
+  if (!existsSync(entryPath)) throw new Error(`Artiflow packaging: GUI entry is missing: gui/${entry}`);
+  if (statSync(entryPath).size >= GUI_SIZE_LIMIT)
+    throw new Error(`Artiflow packaging: GUI entry is 2 MiB or larger: gui/${entry}`);
+  const version = tomlString(source, "version");
+  if (version !== manifest.version)
+    throw new Error(
+      `Artiflow packaging: GUI manifest version ${version ?? "missing"} does not match package.json version ${manifest.version}`,
+    );
+  const contract = tomlString(source, "contract");
+  if (contract !== GUI_VERSION_CONTRACT)
+    throw new Error(
+      `Artiflow packaging: GUI manifest contract ${contract ?? "missing"} is not ${GUI_VERSION_CONTRACT}`,
+    );
+  const capabilities = tomlArray(source, "capabilities");
+  if (
+    !capabilities ||
+    capabilities.length !== GUI_CAPABILITIES.length ||
+    !capabilities.every((capability, index) => capability === GUI_CAPABILITIES[index])
+  )
+    throw new Error(`Artiflow packaging: GUI manifest capabilities must be ${GUI_CAPABILITIES.join(", ")}`);
+  const bundle = readFileSync(entryPath, "utf8");
+  const specifiers = [...bundle.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]);
+  const unexpected = [
+    ...new Set(
+      specifiers.filter(
+        (specifier) =>
+          specifier !== "@opencode/plugin" && specifier !== "@opencode/ui" && !specifier.startsWith("@rune/"),
+      ),
+    ),
+  ];
+  if (unexpected.length > 0)
+    throw new Error(
+      `Artiflow packaging: GUI bundle requires modules the host does not provide: ${unexpected.join(", ")}`,
+    );
+};
+
 const verifyExports = (manifest) => {
   const exports = manifest.exports ?? {};
   if (Object.keys(exports).length === 0) throw new Error("Artiflow packaging: the manifest declares no exports");
-  if (!(manifest.files ?? []).includes("dist")) throw new Error("Artiflow packaging: the packaged files omit dist");
+  const files = manifest.files ?? [];
+  if (!files.includes("dist")) throw new Error("Artiflow packaging: the packaged files omit dist");
+  if (!files.includes("gui")) throw new Error("Artiflow packaging: the packaged files omit gui");
   for (const [name, target] of Object.entries(exports)) {
+    if (name === GUI_EXPORT) {
+      if (target !== GUI_MANIFEST)
+        throw new Error(`Artiflow packaging: export ${name} points at ${String(target)}, not ${GUI_MANIFEST}`);
+      continue;
+    }
     if (typeof target !== "string" || !/^\.\/dist\/.+\.(c|m)js$/.test(target))
       throw new Error(
         `Artiflow packaging: export ${name} points at ${String(target)}, which is not a built bundle under dist/`,
@@ -103,6 +174,7 @@ const verifyExports = (manifest) => {
     if (!existsSync(join(packageRoot, target)))
       throw new Error(`Artiflow packaging: export ${name} target is missing: ${target}`);
   }
+  verifyGuiManifest(manifest);
 };
 
 const verifySkills = () => {

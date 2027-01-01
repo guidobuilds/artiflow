@@ -259,6 +259,11 @@ the `howto` tool, maps the artifact tools through `@artiflow/plugin-core/tools`,
 skills. It imports `@artiflow/plugin-core`, `@artiflow/sdk`, `@artiflow/domain` and
 `@artiflow/contracts`; it imports no app internals and no API code.
 
+`plugins/opencode/src/panel/` is the OpenCode Desktop panel. `plugins/opencode/src/panel/main.ts` is the
+only file that touches the host services; the others take what they need as parameters, so they run in
+Node tests. `plugins/opencode/scripts/build-gui.mjs` bundles it into `plugins/opencode/gui/`, next to its
+manifest. Only this folder may import `@opencode/ui`.
+
 `skills/` holds the canonical agent skills, plus three that only serve this repository:
 `skills/developing-artiflow/SKILL.md`, `skills/verify-dashboard/SKILL.md` and
 `skills/writing-product-docs/SKILL.md`. `skills/creating-artifacts/SKILL.md`,

@@ -53,7 +53,7 @@ const preview = createAuthEndpoint(
   },
 );
 
-const completeEndpoint = (policy: PasswordPolicySource) =>
+const completeEndpoint = (policy: PasswordPolicySource, revokeSessions: (userId: string) => Promise<void>) =>
   createAuthEndpoint(
     "/password-reset/complete",
     { method: "POST", body: z.object({ token: z.string(), newPassword: z.string() }) },
@@ -74,6 +74,7 @@ const completeEndpoint = (policy: PasswordPolicySource) =>
         const result = await consumePasswordReset(ctx.context, {
           token: ctx.body.token,
           newPassword: ctx.body.newPassword,
+          revokeSessions,
         });
         if (result.kind === "invalid") throw refused();
       } catch (error) {
@@ -85,7 +86,10 @@ const completeEndpoint = (policy: PasswordPolicySource) =>
     },
   );
 
-export const passwordReset = (input: { policy?: PasswordPolicySource } = {}): BetterAuthPlugin => ({
+export const passwordReset = (input: {
+  policy?: PasswordPolicySource;
+  revokeSessions: (userId: string) => Promise<void>;
+}): BetterAuthPlugin => ({
   id: "password-reset",
   schema: {
     [PASSWORD_RESET_MODEL]: {
@@ -100,5 +104,8 @@ export const passwordReset = (input: { policy?: PasswordPolicySource } = {}): Be
       disableMigration: true,
     },
   },
-  endpoints: { resetPreview: preview, resetComplete: completeEndpoint(input.policy ?? defaultPasswordPolicySource) },
+  endpoints: {
+    resetPreview: preview,
+    resetComplete: completeEndpoint(input.policy ?? defaultPasswordPolicySource, input.revokeSessions),
+  },
 });

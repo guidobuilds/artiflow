@@ -1,13 +1,13 @@
-import { instanceUrl, viewerUrl } from "@artiflow/plugin-core/core";
+import { instanceUrl, viewerUrl } from "@artiflow/plugin-core/instance-url";
 
+export { viewerUrl };
 export const libraryUrl = (base: string): string => `${base}/library`;
-export const guiViewUrl = viewerUrl;
 
-export function matchingSession<T extends { id: string; server: { builtin: boolean } }>(
+export function matchingSession<T extends { id: string; serverId: string }>(
   sessions: readonly T[],
   sessionID: string,
 ): T | undefined {
-  return sessions.find((session) => session.id === sessionID && session.server.builtin);
+  return sessions.find((session) => session.id === sessionID && session.serverId === "local");
 }
 
 export function relativeTime(at: string, now = Date.now()): string {

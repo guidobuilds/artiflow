@@ -114,8 +114,8 @@ and `width` for a scene. A Doc redirect keeps `revision` and drops the rest, bec
 no pages or frames. A deck never redirects to an editor.
 
 `?embed=1` is the only session request that is served a page instead of a redirect. That page has no
-bar, no comments host, no comment bridge and no management menu. A bearer token has no session to hand
-off to, so it always gets the page.
+bar, no comments host, no comment bridge and no management menu. A bearer token and the OpenCode panel's
+embed cookie have no dashboard session to hand off to, so they always get the page.
 
 ## Access
 

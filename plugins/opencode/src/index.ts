@@ -10,6 +10,7 @@ import { howtoAnswer, howtoDescription } from "./howto.ts";
 import { setupCommand, setupRequiredMessage } from "./setup-command.ts";
 import { skillFilePath } from "./skill-files.ts";
 import { toolDefinitions } from "./tool-definitions.ts";
+import { createViewerRpc } from "./viewer-rpc.ts";
 import { executeArtifactTool } from "@artiflow/plugin-core/tools";
 
 export default Plugin.define({
@@ -41,8 +42,9 @@ export default Plugin.define({
         viewerUrl: () => "",
       });
       const bootstrap = await ctx.rpc.register(Associated, {
-        "viewer.token": async () => null,
         "viewer.consent": async () => ({ error: setupRequiredMessage }),
+        "viewer.embedUrl": async () => ({ error: "unavailable" as const, message: setupRequiredMessage }),
+        "viewer.metadata": async () => ({ error: "unavailable" as const }),
         "viewer.attached": async (input) => opener.attached(input),
         "viewer.opened": async (input) => opener.confirm(input),
         "associated.list": async () => [],
@@ -58,6 +60,7 @@ export default Plugin.define({
       get: (key) => ctx.storage.get(key),
       set: (key, value) => ctx.storage.set(key, value),
     });
+    const viewer = createViewerRpc({ base, auth });
     let emitWritten: (event: AssociationEvent, requestId?: string) => Promise<void> = async () => {};
     const opener = createAssociationOpener({
       emitEvent: (event, requestId) => emitWritten(event, requestId),
@@ -79,8 +82,9 @@ export default Plugin.define({
       },
     );
     const registration = await ctx.rpc.register(Associated, {
-      "viewer.token": () => auth.viewerToken(),
       "viewer.consent": () => auth.consent(),
+      "viewer.embedUrl": (input) => viewer.embedUrl(input),
+      "viewer.metadata": (input) => viewer.metadata(input),
       "viewer.attached": async (input) => opener.attached(input),
       "viewer.opened": async (input) => opener.confirm(input),
       "associated.list": ({ sessionID }) => associations.list(sessionID),

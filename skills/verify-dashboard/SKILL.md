@@ -64,7 +64,7 @@ a browser drive:
 | OpenCode plugin                                              | build, skill parity, tests and `scripts/smoke-plugin-parity.mjs` | [features/opencode-plugin.md](./features/opencode-plugin.md) |
 
 The feature map's "Not mapped yet" list names the surfaces that have no recipe: decks, the auth and
-admin screens, the `arti` CLI and the in-OpenCode GUI panel.
+admin screens and the `arti` CLI.
 
 ## Drive
 

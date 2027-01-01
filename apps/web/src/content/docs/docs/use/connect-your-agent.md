@@ -28,7 +28,7 @@ To do it by hand, find your app below. **Connect an agent** in Artiflow shows th
 
 ### OpenCode
 
-**Plugin (recommended).** Install the Artiflow plugin. It adds native tools, skills and the /artiflow panel, with no MCP setup.
+**Plugin (recommended).** Install the Artiflow plugin. It adds native tools, skills and an Artifacts panel in OpenCode Desktop, with no MCP setup. It needs OpenCode 2.6.6 or later. On an older version, add `@0.6.0` to the package name.
 
 **Terminal**
 
@@ -42,7 +42,7 @@ opencode plugin add artiflow-opencode-plugin
 /artiflow-setup https://artifacts.example.com
 ```
 
-Reload the server when OpenCode asks, then open /artiflow. The first Artiflow tool call opens your browser to approve access.
+Reload the server when OpenCode asks. Run /artiflow to open your library. The first Artiflow tool call opens your browser to approve access.
 
 **MCP server (alternative).** Add a remote MCP server with one command instead of the plugin.
 
@@ -62,12 +62,12 @@ The auth command opens your browser to approve access.
 
 ### OpenWork
 
-**Plugin (recommended).** OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin.
+**Plugin (recommended).** OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin. Install version 0.6.0: newer versions do not support OpenWork yet.
 
 **Terminal**
 
 ```sh
-opencode plugin add artiflow-opencode-plugin
+opencode plugin add artiflow-opencode-plugin@0.6.0
 ```
 
 **Inside OpenWork**

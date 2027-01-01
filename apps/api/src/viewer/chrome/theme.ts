@@ -5,6 +5,8 @@ import {
   type AccessReason,
 } from "@artiflow/domain/artifact-access";
 
+import { embedAttributes, embedPageTitle, embedStateOf } from "../embed-bridge.ts";
+
 export const FAVICON_PATH = "/api/favicon.svg";
 
 export const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="${FAVICON_PATH}">`;
@@ -217,6 +219,7 @@ export type AccessPageInput = {
   readonly text?: string;
   readonly actions?: readonly AccessPageAction[];
   readonly documentTitle?: string;
+  readonly embed?: { readonly artifactId?: string | null };
 };
 
 const accessActionHref = (
@@ -246,7 +249,9 @@ export function accessPage(input: AccessPageInput): string {
   const title = input.title ?? screen.title;
   const text = input.text ?? screen.text;
   const showBack = input.reason !== "login" && input.reason !== "link" && input.reason !== "expired";
-  const documentTitle = input.documentTitle ?? `${title} — Artiflow`;
+  const embedState = input.embed === undefined ? null : embedStateOf(input.reason);
+  const documentTitle =
+    embedState === null ? (input.documentTitle ?? `${title} — Artiflow`) : embedPageTitle(embedState);
   const actionsHtml = actions
     .map(
       (action, index) =>
@@ -256,8 +261,10 @@ export function accessPage(input: AccessPageInput): string {
   const backHtml = showBack
     ? `<a class="back" href="/library" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"></path></svg></a>`
     : "";
+  const embedAttrs =
+    input.embed === undefined ? "" : embedAttributes(embedStateOf(input.reason), input.embed.artifactId);
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeAttribute(documentTitle)}</title>
+<html lang="en"${embedAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeAttribute(documentTitle)}</title>
 ${FAVICON_LINK}
 <style>
 ${VIEWER_TOKENS}
@@ -318,7 +325,11 @@ const MISSING_TARGET_COPY: Record<MissingTarget, { label: string; heading: strin
   },
 };
 
-export const missingTargetPage = (target: MissingTarget, backHref: string): string => {
+export const missingTargetPage = (
+  target: MissingTarget,
+  backHref: string,
+  embed?: { readonly artifactId?: string | null },
+): string => {
   const copy = MISSING_TARGET_COPY[target];
   return accessPage({
     reason: "missing",
@@ -326,6 +337,7 @@ export const missingTargetPage = (target: MissingTarget, backHref: string): stri
     text: copy.body,
     actions: [{ label: copy.back, href: backHref }],
     documentTitle: `${copy.label} — Artiflow`,
+    ...(embed === undefined ? {} : { embed }),
   });
 };
 

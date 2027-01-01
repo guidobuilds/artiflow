@@ -149,7 +149,6 @@ export function createAssociationOpener(options: AssociationOpenOptions): Associ
         },
         finish(mode: AssociationOpenMode) {
           if (entry.finished) return;
-          if (mode === "browser" && entry.claimedBy !== undefined) return;
           entry.finished = true;
           entry.timer?.();
           entry.timer = undefined;
@@ -161,7 +160,7 @@ export function createAssociationOpener(options: AssociationOpenOptions): Associ
       pending.set(requestId, entry);
       entry.arm(confirmTimeout, "browser");
       void emit(event, requestId).then((ok) => {
-        if (!ok) entry.finish("browser");
+        if (!ok && entry.claimedBy === undefined) entry.finish("browser");
       });
       return promise;
     })();
@@ -191,7 +190,7 @@ export function createAssociationOpener(options: AssociationOpenOptions): Associ
     if (entry.claimedBy === undefined) {
       if (input.phase !== "opening") return { accepted: false };
       entry.claimedBy = input.clientId;
-      entry.arm(panelTimeout, "none");
+      entry.arm(panelTimeout, "browser");
       return { accepted: true };
     }
     if (entry.claimedBy !== input.clientId) return { accepted: false };
@@ -201,7 +200,7 @@ export function createAssociationOpener(options: AssociationOpenOptions): Associ
       return { accepted: true };
     }
     if (input.phase === "failed") {
-      entry.finish("none");
+      entry.finish("browser");
       return { accepted: true };
     }
     return { accepted: false };

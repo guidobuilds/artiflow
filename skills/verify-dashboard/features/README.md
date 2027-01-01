@@ -97,5 +97,6 @@ verified. `bun run check:feature-map` reads this list, so a new route cannot be 
 - `/admin/users`, `/admin/access`, `/admin/sso`, `/admin/password-policy`, `/admin/invitations` —
   admin screens.
 
-Surfaces without a route stay out of this checker: the `arti` operator CLI (`apps/api/src/cli`) and
-the in-OpenCode GUI panel of the plugin have no recipe yet either.
+Surfaces without a route stay out of this checker: the `arti` operator CLI (`apps/api/src/cli`) has no
+recipe yet. The plugin's panel in OpenCode Desktop has a recipe to follow by hand in
+[OpenCode plugin](./opencode-plugin.md).
