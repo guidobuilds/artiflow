@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { guiConfig, libraryUrl, guiViewUrl, relativeTime, matchingSession } from "../plugins/opencode/src/gui-core.ts";
+import { guiConfig, libraryUrl, relativeTime, matchingSession } from "../plugins/opencode/src/gui-core.ts";
 import { viewerUrl } from "@artiflow/plugin-core/core";
 import { DisplayedArtifacts } from "../plugins/opencode/src/gui-display.ts";
 import type { Association } from "@artiflow/plugin-core/associations";
@@ -110,8 +110,7 @@ test("GUI uses normalized options before environment for library and artifact UR
   const config = guiConfig({ url: "https://a.example///" }, "https://b.example");
   assert.deepEqual(config, { base: "https://a.example", error: null });
   assert.equal(libraryUrl(config.base!), "https://a.example/library");
-  assert.equal(guiViewUrl(config.base!, "id/?#"), "https://a.example/artifact/id%2F%3F%23");
-  assert.equal(guiViewUrl(config.base!, "id/?#"), viewerUrl(config.base!, "id/?#"));
+  assert.equal(viewerUrl(config.base!, "id/?#"), "https://a.example/artifact/id%2F%3F%23");
 });
 test("association events match only live sessions on the plugin's server", () => {
   const remote = { id: "s", serverId: "remote" };

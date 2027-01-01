@@ -12,10 +12,12 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # The OpenCode plugin still targets the GUI entrypoints that @opencode/plugin
-      # exported through 2.5.x; upstream removed them in 2.6.0. That release line
-      # pins effect 4.1.0, and effect 4.2.x breaks the shared schema types.
+      # The plugin pins @opencode/plugin and @opencode/schema to the minimum
+      # OpenCode it supports (2.6.6, GUI contract 1.22), and effect to the
+      # version that release uses. Raising any of them is a deliberate change.
       - dependency-name: "@opencode/plugin"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "@opencode/schema"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "effect"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]

@@ -17,9 +17,6 @@ test-results/
 .npm-cache/
 *.log
 .DS_Store
-# The OpenCode plugin ships its prebuilt GUI bundle (docs ship prebuilt CJS)
-!plugins/opencode/dist/
-!plugins/opencode/dist/**
 
 # Local scratch (SDK tarballs for typechecking, typecheck scratch configs, validation fixtures)
 tmp/

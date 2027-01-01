@@ -2,7 +2,6 @@ import { instanceUrl, viewerUrl } from "@artiflow/plugin-core/instance-url";
 
 export { viewerUrl };
 export const libraryUrl = (base: string): string => `${base}/library`;
-export const guiViewUrl = viewerUrl;
 
 export function matchingSession<T extends { id: string; serverId: string }>(
   sessions: readonly T[],
