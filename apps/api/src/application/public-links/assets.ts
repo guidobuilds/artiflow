@@ -26,3 +26,19 @@ export const decodeSceneBytes = (bytes: Uint8Array): Scene | SceneV2 | null => {
   const parsed = readScene(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes));
   return parsed.ok ? parsed.value : null;
 };
+
+export const rewritePreviewAssetUrls = (
+  html: string,
+  artifactId: string,
+  token: string,
+  digests: ReadonlySet<string>,
+): string => {
+  if (token.length === 0 || digests.size === 0) return html;
+  let rewritten = html;
+  const base = `/artifact/${encodeURIComponent(artifactId)}/asset/`;
+  for (const digest of digests) {
+    const path = `${base}${digest}`;
+    rewritten = rewritten.replaceAll(path, `${path}?preview=${encodeURIComponent(token)}`);
+  }
+  return rewritten;
+};

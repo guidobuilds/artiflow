@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { artifactPublicLinks, artifacts } from "../adapters/postgres/db/artifact-schema.ts";
 import { oauthAccessToken, oauthRefreshToken } from "../adapters/postgres/db/oauth-schema.ts";
 import { session, user } from "../adapters/postgres/db/schema.ts";
+import { revokeEmbedSessions } from "../adapters/postgres/embed-sessions.ts";
 import type { AppDb, AppTx } from "../adapters/postgres/db/client.ts";
 import { ACTIVE_ACCOUNT_STATUS, DEACTIVATED_ACCOUNT_STATUS, type AccountStatus } from "../identity/account-status.ts";
 import type { UserRole } from "../identity/roles.ts";
@@ -61,6 +62,7 @@ export async function deactivateAccount(change: AccountLifecycleChange): Promise
       .returning({ id: user.id, status: user.status });
     if (applied.length === 0) return refusalFor(tx, change.userId);
     await tx.delete(session).where(eq(session.userId, change.userId));
+    await revokeEmbedSessions(tx, change.userId);
     await revokeIssuedTokens(tx, change.userId, at);
     await revokeOwnedPublicLinks(tx, change.userId, at);
     recordAdminEvent({

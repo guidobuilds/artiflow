@@ -330,6 +330,13 @@
       "when": 1797828000000,
       "tag": "0046_docs_architecture_cut",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798837246194,
+      "tag": "0047_low_silvermane",
+      "breakpoints": true
     }
   ]
 }

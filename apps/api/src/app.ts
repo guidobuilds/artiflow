@@ -13,6 +13,8 @@ import { createAccountSessionsApp } from "./routes/sessions.ts";
 import { createEditingApp } from "./routes/editing.ts";
 import { createSceneApp } from "./routes/scene.ts";
 import { createAssetsApp } from "./routes/assets.ts";
+import { createEmbedApp } from "./routes/embed.ts";
+import { createEmbedSessions } from "./application/embed-sessions.ts";
 import { createCommentsApp } from "./routes/comments.ts";
 import { createTabsApp } from "./routes/tabs.ts";
 import { createDocumentExportApp } from "./routes/export.ts";
@@ -168,6 +170,7 @@ export function createApiApp({
     challengeScopes: [...API_RESOURCE_SCOPES],
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
+  const embedSessions = createEmbedSessions(databaseView.db, config.publicOrigin);
 
   const docPersistenceStore = postgresDocStore(databaseView, {
     automaticVersionLimit: config.docHistoryAutomaticLimit,
@@ -268,12 +271,21 @@ export function createApiApp({
   );
   app.route(
     "/",
+    createEmbedApp({
+      sessions: embedSessions,
+      bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      publicOrigin: config.publicOrigin,
+    }),
+  );
+  app.route(
+    "/",
     createAssetsApp({
       database: databaseView,
       auth,
       store,
       publicOrigin: config.publicOrigin,
       previewSecret: config.authSecret,
+      embedSessions,
     }),
   );
   app.route(
@@ -342,6 +354,8 @@ export function createApiApp({
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      embedSessions,
+      previewSecret: config.authSecret,
       ...(onArtifactRenamed === undefined ? {} : { onArtifactRenamed }),
     }),
   );

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ne } from "drizzle-orm";
 import type { AccountSession } from "@artiflow/contracts/account";
 
 import { session } from "../adapters/postgres/db/schema.ts";
+import { revokeEmbedSessions } from "../adapters/postgres/embed-sessions.ts";
 import type { AppDb, AppTx } from "../adapters/postgres/db/client.ts";
 
 type Query = AppDb | AppTx;
@@ -60,6 +61,7 @@ export async function revokeOtherOwnedSessions(input: {
   userId: string;
   keepSessionId: string;
 }): Promise<number> {
+  await revokeEmbedSessions(input.db, input.userId);
   const revoked = await input.db
     .delete(session)
     .where(and(eq(session.userId, input.userId), ne(session.id, input.keepSessionId)))
@@ -68,6 +70,7 @@ export async function revokeOtherOwnedSessions(input: {
 }
 
 export async function revokeAllOwnedSessions(input: { db: Query; userId: string }): Promise<number> {
+  await revokeEmbedSessions(input.db, input.userId);
   const revoked = await input.db.delete(session).where(eq(session.userId, input.userId)).returning({ id: session.id });
   return revoked.length;
 }
