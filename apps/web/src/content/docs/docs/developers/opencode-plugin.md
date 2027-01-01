@@ -15,6 +15,9 @@ viewer panel, with no MCP connection required. Everything runs through the plugi
 opencode plugin add artiflow-opencode-plugin
 ```
 
+Plugin 0.7.0 needs OpenCode 2.6.6 or later. See [Supported versions](#supported-versions) for OpenWork
+and older OpenCode versions.
+
 Then configure your instance once, inside OpenCode:
 
 ```text
@@ -23,22 +26,67 @@ Then configure your instance once, inside OpenCode:
 
 Replace the origin with your own instance. The command validates it and persists it per plugin;
 after a server reload (OpenCode tells you the exact step in the command output) the native
-`artiflow_*` tools, skills and the `/artiflow` panel activate. That is the whole installation,
+`artiflow_*` tools, the skills and the Artifacts panel activate. That is the whole installation,
 with no environment variables. In OpenWork, restart the app so it loads the plugin with your
 instance.
 
 ## What you get
 
-| Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native tools      | `artiflow_get`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link`, `artiflow_howto` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`, the progressive session tools `artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update`, and the Doc tools `artiflow_document_read` and `artiflow_document_apply`. |
-| Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Capability      | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native tools    | `artiflow_get`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link`, `artiflow_howto` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`, the progressive session tools `artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update`, and the Doc tools `artiflow_document_read` and `artiflow_document_apply`. |
+| Skills          | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Artifacts panel | In OpenCode Desktop: the artifacts of the session, each in a tab with the viewer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
-The panel opens the artifact read-only in the Artiflow frame: the 52 px app top bar with the
+## Supported versions
+
+| App                     | Plugin version | Panel                                   |
+| ----------------------- | -------------- | --------------------------------------- |
+| OpenCode 2.6.6 or later | `0.7.0`        | Yes, in OpenCode Desktop                |
+| OpenCode 2.5 or earlier | `0.6.0`        | The earlier panel, where it supports it |
+| OpenWork 0.18.67        | `0.6.0`        | The earlier panel, where it supports it |
+
+On the older apps, install that version and do not update it:
+
+```sh
+opencode plugin add artiflow-opencode-plugin@0.6.0
+```
+
+## The Artifacts panel
+
+The panel lists the artifacts that the current session created or changed, as a grid or a list. Each
+artifact opens in its own tab. When the agent starts a new Doc or Design, its tab opens by itself. If
+the panel cannot show it, the plugin opens the browser instead.
+
+`/artiflow` opens your library in the browser. **Settings > Artiflow** shows the address in use.
+
+A tab opens the artifact read-only in the Artiflow frame: the 52 px app top bar with the
 `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in Artiflow**,
 with no Back to library, Share or editing tools. A Doc opens in its reading view; Designs, Decks and
-Pages render as the viewer shows them.
+Pages render as the viewer shows them. The viewer reloads when a new version is saved. A link in the
+artifact opens in your browser.
+
+### Sign-in
+
+The panel uses the sign-in of the native tools. If there is none, the tab shows **Sign in to Artiflow**,
+which opens the browser once.
+
+- The OAuth token stays in the OpenCode server. The panel never receives it.
+- For each viewer, the server calls `POST /api/viewer/bootstrap` and gets a code that works once and
+  lasts 60 seconds.
+- The viewer exchanges the code for the `artiflow_embed` cookie, which lasts 12 hours, belongs to one
+  user on one instance and only reads artifacts. It is `HttpOnly`, `SameSite=Lax` and, on `https`, `Secure`.
+- The instance checks your access on every read. When the cookie ends or is revoked, the panel gets a
+  new one by itself.
+
+### When the viewer does not open
+
+| What you see                               | What to do                                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Only an **Open in Artiflow** button        | The instance uses `http` on another machine. Use `https`, or open the artifact in the browser. |
+| "does not support the embedded viewer"     | Update the Artiflow instance.                                                                  |
+| "You do not have access to this artifact." | Ask the owner to share it with the account you signed in with.                                 |
+| "The viewer did not answer in time."       | Choose **Reload artifact**. If it happens again, check that the instance is reachable.         |
 
 ## Docs
 
@@ -127,13 +175,15 @@ setenv`.
 
 ## OpenWork Desktop
 
-OpenWork inherits OpenCode plugins. After installing the package and running `/artiflow-setup`,
-restart OpenWork so the engine reloads the plugin with your instance URL.
+OpenWork inherits OpenCode plugins. OpenWork 0.18.67 includes OpenCode 2.2.6, so install plugin
+`0.6.0`, run `/artiflow-setup` and restart OpenWork so the engine reloads the plugin with your instance
+URL.
 
 ## Updating
 
 `opencode plugin update artiflow-opencode-plugin` keeps the installed package current; the URL
-you configured persists across updates.
+you configured persists across updates. Do not run it on OpenCode 2.5 or earlier, or in OpenWork: it
+installs 0.7.0, which those apps do not support.
 
 Comment-writing tools need the `comments:write` scope. A connection created before that scope
 existed keeps working for reads and writes, and the first comment it tries to write opens one

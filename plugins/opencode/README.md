@@ -5,15 +5,23 @@ and OpenWork. No MCP connection needed.
 
 ## Requirements
 
-`@opencode/plugin` `^2.2.7`. Versions 2.2.7, 2.3.0 and 2.4.2 are the ones this release was
-built and tested against. The plugin declares the modules it loads from its host —
-`@opencode/plugin`, `effect`, `solid-js` and `electron` — as peer dependencies, so your OpenCode
-install provides them and this package keeps no copy of its own. `electron` is optional because
-it only comes from OpenCode Desktop. Installing against a host outside those ranges reports a
-peer warning.
+| Your app                                           | Plugin version |
+| -------------------------------------------------- | -------------- |
+| OpenCode 2.6.6 or later (panel: GUI contract 1.22) | `0.7.0`        |
+| OpenCode 2.5 or earlier, and OpenWork 0.18.67      | `0.6.0`        |
+
+Version 0.7.0 is built against OpenCode 2.6.6, and its panel was tested in OpenCode Desktop 2.6.7.
+OpenCode provides `@opencode/plugin` and `effect`, which the plugin declares as peer dependencies. An
+OpenCode version outside their range reports a peer warning.
 
 ```sh
 opencode plugin add artiflow-opencode-plugin
+```
+
+On OpenCode 2.5 or earlier, and in OpenWork, install the older version and do not update it:
+
+```sh
+opencode plugin add artiflow-opencode-plugin@0.6.0
 ```
 
 Then configure your instance once, inside OpenCode:
@@ -81,13 +89,19 @@ are rejected.
   `creating-artifacts`, `designing-artifacts` and `using-artiflow` are generated
   from the canonical `skills/` directory by `bun run skills:build`; edit the
   canonical skill, never the copy under `plugins/opencode/skills/`.
-- **`/artiflow` panel** — in OpenCode Desktop: artifact library and viewer with
-  OAuth sign-in. It is built on OpenCode's experimental GUI plugin SDK, which
-  changes between OpenCode releases, so a Desktop upgrade can require a plugin
-  update.
+- **Artifacts panel** in OpenCode Desktop: the artifacts of the current session, each in its own
+  tab with the Artiflow viewer inside. `/artiflow` opens your library in the browser. The panel uses
+  OpenCode's experimental GUI plugin SDK, which changes between OpenCode releases, so a Desktop
+  upgrade can require a plugin update.
 
-Authentication is per instance: the first write opens one browser consent, then
-the token is stored and refreshed.
+Authentication is per instance: the first write opens one browser consent, then the OpenCode server
+stores and refreshes the token. The panel never receives that token. For each viewer, the server asks
+your instance for a single-use code that lasts 60 seconds, and the viewer exchanges it for a read-only
+session cookie. That cookie works for every artifact you can read, and the instance checks your access
+on each read.
+
+The viewer needs an `https` instance, or `http` on `localhost` or a loopback address. With any other
+address, or an instance that is too old, open the artifact in the browser from the same tab.
 
 ## Updating
 
@@ -114,14 +128,16 @@ publishes with provenance.
 ## Development
 
 From the repository root: `bun install --frozen-lockfile`, then
-`npm run build:plugin`. `prepublishOnly` builds `dist/server.mjs` and the desktop
-panel bundle `dist/gui.cjs`; `dist/` is not tracked. The public entries are
-`./server` (with `./server-standalone` as an alias) to the server bundle and `./gui`
-(with `./gui-experimental` as a deprecated alias that is removed in a future
-release) to the desktop panel; `src/` is not published. `prepack` runs
-`scripts/pack-plugin.mjs verify`, which checks the packaged skills, requires every
-export to be an existing built bundle under `dist/`, and reads the built bundles
-to prove the manifest declares every module they leave to the host as a peer with
-a version range, so a bare `npm pack` needs those bundles built first. Plugin tests live under
-`test/opencode-plugin*` and rebuild the bundles they need, so they pass from a
-clean checkout.
+`npm run build:plugin`. It writes two files that git does not track:
+
+- `dist/server.mjs`, the server half, exported as `./server` and `./server-standalone`.
+- `gui/init.js`, the panel, loaded through `gui/plugin.toml`, which is exported as
+  `./gui-experimental`.
+
+`src/` is not published. `prepack` runs `scripts/pack-plugin.mjs verify`, which checks the packaged
+skills, the exports, the panel manifest (id, version, contract and capabilities) and the modules the
+bundles leave to OpenCode, so build before `npm pack`. Plugin tests live under `test/opencode-plugin*`.
+They build a bundle only when it is missing, so run `npm run build:plugin` after you change `src/`.
+
+To load the panel from a checkout, start OpenCode Desktop with `--plugin-dir <checkout>/plugins/opencode/gui`.
+Add `--plugin-index` to print what it registers to stderr; Desktop keeps running, so stop it yourself.

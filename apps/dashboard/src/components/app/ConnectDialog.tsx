@@ -54,12 +54,12 @@ const PRODUCTS: Product[] = [
         kind: "plugin",
         label: "Plugin",
         recommended: true,
-        lead: "Install the Artiflow plugin. It adds native tools, skills and the /artiflow panel, with no MCP setup.",
+        lead: "Install the Artiflow plugin. It adds native tools, skills and an Artifacts panel in OpenCode Desktop, with no MCP setup. It needs OpenCode 2.6.6 or later.",
         blocks: [
           { where: "Terminal", code: () => "opencode plugin add artiflow-opencode-plugin" },
           { where: "Inside OpenCode", code: (origin) => `/artiflow-setup ${origin}` },
         ],
-        after: { text: "Reload the server when OpenCode asks, then open /artiflow." },
+        after: { text: "Reload the server when OpenCode asks. Run /artiflow to open your library." },
         signIn: "The first Artiflow tool call opens this browser to approve access.",
       },
       {
@@ -85,9 +85,9 @@ const PRODUCTS: Product[] = [
         kind: "plugin",
         label: "Plugin",
         recommended: true,
-        lead: "OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin.",
+        lead: "OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin. Install version 0.6.0: newer versions do not support OpenWork yet.",
         blocks: [
-          { where: "Terminal", code: () => "opencode plugin add artiflow-opencode-plugin" },
+          { where: "Terminal", code: () => "opencode plugin add artiflow-opencode-plugin@0.6.0" },
           { where: "Inside OpenWork", code: (origin) => `/artiflow-setup ${origin}` },
         ],
         after: { text: "Restart OpenWork so it loads the plugin with your instance." },
