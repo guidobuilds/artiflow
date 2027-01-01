@@ -142,11 +142,22 @@ function embedHarness(
   return { embed, host, clock, externals, embedUrls, answers, changes: () => changes };
 }
 
-const marker = (state: string | undefined, artifact: string | undefined, open?: string | null) => ({
+const marker = (
+  state: string | undefined,
+  artifact: string | undefined,
+  open?: string | null,
+  revision?: string | null,
+) => ({
   state,
   artifact,
   open,
+  revision,
 });
+
+const REV_A = "11111111-1111-1111-1111-111111111111";
+const REV_B = "22222222-2222-2222-2222-222222222222";
+const SHA_A = "a".repeat(64);
+const SHA_B = "b".repeat(64);
 
 test("open asks embedUrl once for concurrent calls, creates once and navigates an existing live embed", async () => {
   let resolveUrl!: (result: { url: string }) => void;
@@ -554,9 +565,9 @@ function registryHarness() {
   };
 }
 
-const metadataFor = (artifactId: string, sha256: string, revisionNumber = 1) => ({
+const metadataFor = (artifactId: string, sha256: string, revisionNumber = 1, revisionId = `rev-${revisionNumber}`) => ({
   artifactId,
-  revisionId: `rev-${revisionNumber}`,
+  revisionId,
   revisionNumber,
   kind: "doc",
   sha256,
@@ -657,6 +668,215 @@ test("a ready watcher reloads its viewer and reopenLogin opens login-phase viewe
   assert.equal(login.snapshot().phase, "loading");
   assert.equal(h.host.calls.create.length, 2);
   assert.equal(login.snapshot().embed, "e2");
+});
+
+const readyWithRevision = async (h: ReturnType<typeof registryHarness>, revision?: string) => {
+  const embed = h.embeds.get("s", "artifact:art-1", "https://a.example");
+  await embed.open();
+  const record = h.host.records.get("e1")!;
+  record.url = "https://a.example/artifact/art-1?embed=1";
+  record.status = "ready";
+  record.loading = false;
+  record.evalResult = marker("ready", "art-1", null, revision);
+  await embed.poll();
+  assert.equal(embed.snapshot().phase, "ready");
+  return { embed, record };
+};
+
+test("a revision saved while hidden reloads once on show and further polls do not reload again", async () => {
+  const h = registryHarness();
+  const { embed } = await readyWithRevision(h, `${REV_A} 1 ${SHA_A}`);
+  assert.deepEqual(embed.displayedRevision(), { revisionId: REV_A, revisionNumber: 1, sha256: SHA_A });
+  h.metadataAnswers.push(
+    { metadata: metadataFor("art-1", SHA_A, 1, REV_A) },
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+  );
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, []);
+
+  h.embeds.hide("s", "artifact:art-1");
+  await settle();
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+  assert.deepEqual(h.metadataReads, ["/work/s:art-1", "/work/s:art-1"]);
+
+  h.scheduler.run();
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+});
+
+test("a displayed revision reloads once when the server is already ahead before the first read", async () => {
+  const h = registryHarness();
+  h.metadataAnswers.push({ metadata: metadataFor("art-1", SHA_B, 2, REV_B) });
+  await readyWithRevision(h, `${REV_A} 1 ${SHA_A}`);
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+  assert.deepEqual(h.metadataReads, ["/work/s:art-1"]);
+});
+
+test("hide and show with no new revision never reloads", async () => {
+  const h = registryHarness();
+  await readyWithRevision(h, `${REV_A} 1 ${SHA_A}`);
+  h.metadataAnswers.push(
+    { metadata: metadataFor("art-1", SHA_A, 1, REV_A) },
+    { metadata: metadataFor("art-1", SHA_A, 1, REV_A) },
+  );
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  h.embeds.hide("s", "artifact:art-1");
+  await settle();
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, []);
+  assert.deepEqual(h.metadataReads, ["/work/s:art-1", "/work/s:art-1"]);
+});
+
+test("a reload that still shows the old revision does not loop", async () => {
+  const h = registryHarness();
+  const { embed } = await readyWithRevision(h, `${REV_A} 1 ${SHA_A}`);
+  h.metadataAnswers.push(
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+  );
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+
+  await embed.poll();
+  assert.deepEqual(embed.displayedRevision(), { revisionId: REV_A, revisionNumber: 1, sha256: SHA_A });
+  h.scheduler.run();
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+
+  h.embeds.hide("s", "artifact:art-1");
+  await settle();
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+});
+
+test("a metadata error on resume keeps the reference and the next poll reloads once", async () => {
+  const h = registryHarness();
+  await readyWithRevision(h, `${REV_A} 1 ${SHA_A}`);
+  h.metadataAnswers.push({ error: "login" }, { metadata: metadataFor("art-1", SHA_B, 2, REV_B) });
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.equal(h.errors.length, 1);
+  assert.deepEqual(h.host.calls.reload, []);
+
+  h.scheduler.run();
+  await settle();
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+});
+
+test("without a displayed revision the first baseline survives hide and show and a newer revision reloads once", async () => {
+  const h = registryHarness();
+  const { embed } = await readyWithRevision(h);
+  assert.equal(embed.displayedRevision(), undefined);
+  h.metadataAnswers.push(
+    { metadata: metadataFor("art-1", SHA_A, 1, REV_A) },
+    { metadata: metadataFor("art-1", SHA_B, 2, REV_B) },
+  );
+
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.metadataReads, ["/work/s:art-1"]);
+  assert.deepEqual(h.host.calls.reload, []);
+
+  h.embeds.hide("s", "artifact:art-1");
+  await settle();
+  h.embeds.show("s", "artifact:art-1");
+  await settle();
+  assert.deepEqual(h.metadataReads, ["/work/s:art-1", "/work/s:art-1"]);
+  assert.deepEqual(h.host.calls.reload, ["e1"]);
+});
+
+test("a Changed event brings a hidden embed that left the artifact back and ignores unknown ids", async () => {
+  const h = registryHarness();
+  const { embed, record } = await readyWithRevision(h);
+  record.url = "https://evil.example/artifact/art-1";
+  record.evalResult = marker("pending", undefined);
+  const stateCalls = h.host.calls.state.length;
+  h.embeds.changed("missing");
+  await settle();
+  assert.equal(h.host.calls.state.length, stateCalls);
+
+  h.embeds.changed("e1");
+  await settle();
+  assert.equal(h.host.calls.navigate.length, 1);
+  assert.deepEqual(h.host.calls.navigate[0], {
+    id: "e1",
+    url: "https://a.example/api/viewer/exchange#code=2",
+  });
+  assert.equal(embed.snapshot().phase, "loading");
+});
+
+test("a Changed event during a running poll causes exactly one more poll", async () => {
+  const h = registryHarness();
+  const { record } = await readyWithRevision(h);
+  let releaseEval!: (value: unknown) => void;
+  let evals = 0;
+  record.evalResult = () => {
+    evals += 1;
+    if (evals === 1)
+      return new Promise((resolve) => {
+        releaseEval = resolve;
+      });
+    return marker("ready", "art-1");
+  };
+  const before = h.host.calls.eval.length;
+  h.embeds.changed("e1");
+  await flush();
+  h.embeds.changed("e1");
+  h.embeds.changed("e1");
+  releaseEval(marker("ready", "art-1"));
+  await settle();
+  assert.equal(h.host.calls.eval.length - before, 2);
+});
+
+test("nothing polls after dispose and a Changed event after closeAll does nothing", async () => {
+  const gone = embedHarness();
+  await gone.embed.open();
+  const record = gone.host.records.get("e1")!;
+  let releaseEval!: (value: unknown) => void;
+  let evals = 0;
+  record.evalResult = () => {
+    evals += 1;
+    if (evals === 1)
+      return new Promise((resolve) => {
+        releaseEval = resolve;
+      });
+    return marker("ready", "art-1");
+  };
+  const running = gone.embed.poll();
+  await flush();
+  await gone.embed.poll();
+  gone.embed.dispose();
+  releaseEval(marker("ready", "art-1"));
+  await running;
+  await settle();
+  assert.equal(evals, 1);
+  await gone.embed.poll();
+  await settle();
+  assert.equal(evals, 1);
+
+  const h = registryHarness();
+  await readyWithRevision(h);
+  h.embeds.closeAll();
+  const stateCalls = h.host.calls.state.length;
+  h.embeds.changed("e1");
+  await settle();
+  assert.equal(h.host.calls.state.length, stateCalls);
 });
 
 function presenceHarness() {
@@ -795,4 +1015,212 @@ test("a failed load of another site returns to the artifact instead of ending in
   assert.equal(h.host.calls.navigate.length, 1);
   assert.equal(h.embed.snapshot().phase, "loading");
   assert.deepEqual(h.externals, []);
+});
+
+test("the displayed revision is parsed strictly and cleared when a new page starts to load", async () => {
+  const good = embedHarness();
+  await good.embed.open();
+  const record = good.host.records.get("e1")!;
+  record.url = "https://a.example/artifact/art-1?embed=1";
+  record.loading = false;
+  record.evalResult = marker("ready", "art-1", null, `${REV_A} 12 ${SHA_A}`);
+  await good.embed.poll();
+  assert.deepEqual(good.embed.displayedRevision(), { revisionId: REV_A, revisionNumber: 12, sha256: SHA_A });
+  assert.match(good.host.calls.eval.at(-1)!.js, /data-embed-revision/);
+  await good.embed.reload();
+  assert.equal(good.embed.displayedRevision(), undefined);
+
+  for (const bad of [
+    `${REV_A} 0 ${SHA_A}`,
+    `${REV_A} -1 ${SHA_A}`,
+    `${REV_A} 1.5 ${SHA_A}`,
+    `rev-1 1 ${SHA_A}`,
+    `${REV_A} 01 ${SHA_A}`,
+    `${REV_A} 1 ${"a".repeat(63)}`,
+    `${REV_A} 1 ${"g".repeat(64)}`,
+    `${REV_A} 1 ${SHA_A} extra`,
+    "",
+  ]) {
+    const h = embedHarness();
+    await h.embed.open();
+    const page = h.host.records.get("e1")!;
+    page.url = "https://a.example/artifact/art-1?embed=1";
+    page.loading = false;
+    page.evalResult = marker("ready", "art-1", null, bad);
+    await h.embed.poll();
+    assert.equal(h.embed.snapshot().phase, "ready");
+    assert.equal(h.embed.displayedRevision(), undefined, `${bad} is rejected`);
+  }
+});
+
+test("a failed eval falls back to the page title for ready, login, denied, missing and error", async () => {
+  const ready = embedHarness();
+  await ready.embed.open();
+  const readyRecord = ready.host.records.get("e1")!;
+  readyRecord.url = "https://a.example/artifact/art-1?embed=1";
+  readyRecord.loading = false;
+  readyRecord.title = "Artiflow viewer: ready";
+  readyRecord.evalError = true;
+  await ready.embed.poll();
+  assert.equal(ready.embed.snapshot().phase, "ready");
+  assert.equal(ready.embed.displayedRevision(), undefined);
+  assert.deepEqual(ready.externals, []);
+
+  for (const [title, expected] of [
+    ["missing", "missing"],
+    ["denied", "denied"],
+    ["error", "error"],
+  ] as const) {
+    const h = embedHarness();
+    await h.embed.open();
+    const record = h.host.records.get("e1")!;
+    record.url = "https://a.example/artifact/art-1?embed=1";
+    record.loading = false;
+    record.title = `Artiflow viewer: ${title}`;
+    record.evalError = true;
+    await h.embed.poll();
+    assert.equal(h.embed.snapshot().phase, expected);
+  }
+
+  const login = embedHarness();
+  await login.embed.open();
+  const loginRecord = login.host.records.get("e1")!;
+  loginRecord.url = "https://a.example/artifact/art-1?embed=1";
+  loginRecord.loading = false;
+  loginRecord.title = "Artiflow viewer: login";
+  loginRecord.evalError = true;
+  await login.embed.poll();
+  assert.equal(login.embed.snapshot().phase, "loading");
+  assert.deepEqual(login.host.calls.navigate.at(-1), {
+    id: "e1",
+    url: "https://a.example/api/viewer/exchange#code=2",
+  });
+  loginRecord.url = "https://a.example/artifact/art-1?embed=1";
+  loginRecord.loading = false;
+  await login.embed.poll();
+  assert.equal(login.embed.snapshot().phase, "login");
+  assert.equal(login.host.calls.navigate.length, 1);
+
+  const nonObject = embedHarness();
+  await nonObject.embed.open();
+  const nonObjectRecord = nonObject.host.records.get("e1")!;
+  nonObjectRecord.url = "https://a.example/artifact/art-1?embed=1";
+  nonObjectRecord.loading = false;
+  nonObjectRecord.title = "Artiflow viewer: denied";
+  nonObjectRecord.evalResult = "not-an-object";
+  await nonObject.embed.poll();
+  assert.equal(nonObject.embed.snapshot().phase, "denied");
+});
+
+test("the title fallback waits while loading and rejects unknown titles and the exchange path", async () => {
+  const loading = embedHarness();
+  await loading.embed.open();
+  const loadingRecord = loading.host.records.get("e1")!;
+  loadingRecord.url = "https://a.example/artifact/art-1?embed=1";
+  loadingRecord.loading = true;
+  loadingRecord.title = "Artiflow viewer: ready";
+  loadingRecord.evalError = true;
+  await loading.embed.poll();
+  assert.equal(loading.embed.snapshot().phase, "loading");
+  loadingRecord.loading = false;
+  await loading.embed.poll();
+  assert.equal(loading.embed.snapshot().phase, "ready");
+
+  const unknown = embedHarness();
+  await unknown.embed.open();
+  const unknownRecord = unknown.host.records.get("e1")!;
+  unknownRecord.url = "https://a.example/artifact/art-1?embed=1";
+  unknownRecord.loading = false;
+  unknownRecord.title = "Artiflow viewer: pending";
+  unknownRecord.evalError = true;
+  await unknown.embed.poll();
+  assert.equal(unknown.embed.snapshot().phase, "loading");
+  unknown.clock.advance(20_000);
+  await unknown.embed.poll();
+  assert.deepEqual(unknown.embed.snapshot(), {
+    phase: "error",
+    message: EMBED_TIMEOUT_ERROR,
+    embed: "e1",
+  });
+
+  const exchange = embedHarness();
+  await exchange.embed.open();
+  const exchangeRecord = exchange.host.records.get("e1")!;
+  exchangeRecord.url = "https://a.example/api/viewer/exchange";
+  exchangeRecord.loading = false;
+  exchangeRecord.title = "Artiflow viewer: ready";
+  exchangeRecord.evalError = true;
+  await exchange.embed.poll();
+  assert.equal(exchange.embed.snapshot().phase, "loading");
+});
+
+test("the DOM marker wins over the page title when evaluation works", async () => {
+  const h = embedHarness();
+  await h.embed.open();
+  const record = h.host.records.get("e1")!;
+  record.url = "https://a.example/artifact/art-1?embed=1";
+  record.loading = false;
+  record.title = "Artiflow viewer: ready";
+  record.evalResult = marker("denied", undefined);
+  await h.embed.poll();
+  assert.equal(h.embed.snapshot().phase, "denied");
+
+  record.title = "Artiflow viewer: denied";
+  record.evalResult = marker("ready", "art-1", null, `${REV_A} 1 ${SHA_A}`);
+  await h.embed.poll();
+  assert.equal(h.embed.snapshot().phase, "ready");
+  assert.deepEqual(h.embed.displayedRevision(), { revisionId: REV_A, revisionNumber: 1, sha256: SHA_A });
+});
+
+test("a poll requested while open() runs after it", async () => {
+  let resolveUrl!: (result: { url: string }) => void;
+  const h = embedHarness({
+    goal: () =>
+      new Promise((resolve) => {
+        resolveUrl = resolve;
+      }),
+  });
+  const opening = h.embed.open();
+  await flush();
+  await h.embed.poll();
+  assert.equal(h.host.calls.state.length, 0);
+  resolveUrl({ url: "https://a.example/api/viewer/exchange#code=1" });
+  await opening;
+  await settle();
+  assert.equal(h.host.calls.state.length, 1);
+  assert.equal(h.embed.snapshot().embed, "e1");
+});
+
+test("the old address reported right after returning to the artifact counts as leaving once", async () => {
+  const h = embedHarness();
+  await h.embed.open();
+  const record = h.host.records.get("e1")!;
+  const leave = () => {
+    record.url = "https://evil.example/";
+    record.status = "error";
+    record.loading = false;
+  };
+  leave();
+  await h.embed.poll();
+  assert.equal(h.host.calls.navigate.length, 1);
+  for (let index = 0; index < 6; index += 1) {
+    leave();
+    await h.embed.poll();
+  }
+  assert.equal(h.host.calls.navigate.length, 1);
+  assert.equal(h.embed.snapshot().phase, "loading");
+
+  record.url = "https://a.example/artifact/art-1?embed=1";
+  record.status = "ready";
+  record.evalResult = marker("ready", "art-1");
+  await h.embed.poll();
+  assert.equal(h.embed.snapshot().phase, "ready");
+  leave();
+  await h.embed.poll();
+  assert.equal(h.host.calls.navigate.length, 2, "leaving again after a return is handled again");
+
+  h.clock.advance(20_000);
+  leave();
+  await h.embed.poll();
+  assert.equal(h.embed.snapshot().message, EMBED_TIMEOUT_ERROR, "an address that never changes ends in an error");
 });

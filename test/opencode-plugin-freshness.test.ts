@@ -448,3 +448,121 @@ test("a v1 detail without a current revision is the no_current_revision refusal:
   assert.match(String(errors[0]), /artifact_has_no_current_revision/);
   watcher.stop();
 });
+
+test("a displayed revision makes start check the server at once and reload a newer one once", async () => {
+  const scheduler = fakeScheduler();
+  const displayed = { revisionId: "rev-1", revisionNumber: 1, sha256: "bytes-A" };
+  let current = md(2, "bytes-B");
+  const fake = fakeMetadata(async () => current);
+  const reloads: unknown[] = [];
+  const watcher = createArtifactWatcher({
+    artifactId: "art-1",
+    metadata: fake.metadata,
+    reload: () => reloads.push(reloads.length + 1),
+    displayed: () => displayed,
+    scheduler: scheduler.scheduler,
+  });
+
+  watcher.start();
+  await settle();
+  assert.equal(fake.reads.length, 1);
+  assert.equal(reloads.length, 1);
+
+  current = md(2, "bytes-B");
+  scheduler.run();
+  await settle();
+  assert.equal(reloads.length, 1);
+  assert.equal(fake.reads.length, 2);
+  watcher.stop();
+});
+
+test("the last applied revision stays ahead of a stale displayed page across restarts", async () => {
+  const scheduler = fakeScheduler();
+  const displayed = { revisionId: "rev-1", revisionNumber: 1, sha256: "bytes-A" };
+  let current = md(1, "bytes-A");
+  const fake = fakeMetadata(async () => current);
+  const reloads: unknown[] = [];
+  const watcher = createArtifactWatcher({
+    artifactId: "art-1",
+    metadata: fake.metadata,
+    reload: () => reloads.push(reloads.length + 1),
+    displayed: () => displayed,
+    scheduler: scheduler.scheduler,
+  });
+
+  watcher.start();
+  await settle();
+  assert.equal(reloads.length, 0);
+  watcher.stop();
+
+  current = md(2, "bytes-B");
+  watcher.start();
+  await settle();
+  assert.equal(reloads.length, 1);
+  watcher.stop();
+
+  watcher.start();
+  await settle();
+  assert.equal(reloads.length, 1);
+  watcher.stop();
+});
+
+test("a first baseline reference survives stop and start so a newer revision reloads", async () => {
+  const scheduler = fakeScheduler();
+  let current = md(1, "bytes-A");
+  const fake = fakeMetadata(async () => current);
+  const reloads: unknown[] = [];
+  const watcher = createArtifactWatcher({
+    artifactId: "art-1",
+    metadata: fake.metadata,
+    reload: () => reloads.push(reloads.length + 1),
+    scheduler: scheduler.scheduler,
+  });
+
+  watcher.start();
+  await settle();
+  assert.equal(fake.reads.length, 1);
+  assert.equal(reloads.length, 0);
+  watcher.stop();
+
+  current = md(2, "bytes-B");
+  watcher.start();
+  await settle();
+  assert.equal(fake.reads.length, 2);
+  assert.equal(reloads.length, 1);
+  watcher.stop();
+});
+
+test("a metadata error on resume keeps the reference and the next poll reloads", async () => {
+  const scheduler = fakeScheduler();
+  const displayed = { revisionId: "rev-1", revisionNumber: 1, sha256: "bytes-A" };
+  let fail = false;
+  let current = md(2, "bytes-B");
+  const fake = fakeMetadata(async () => {
+    if (fail) throw new Error("network down");
+    return current;
+  });
+  const reloads: unknown[] = [];
+  const errors: unknown[] = [];
+  const watcher = createArtifactWatcher({
+    artifactId: "art-1",
+    metadata: fake.metadata,
+    reload: () => reloads.push(reloads.length + 1),
+    displayed: () => displayed,
+    onError: (error) => errors.push(error),
+    scheduler: scheduler.scheduler,
+  });
+
+  fail = true;
+  watcher.start();
+  await settle();
+  assert.equal(errors.length, 1);
+  assert.equal(reloads.length, 0);
+
+  fail = false;
+  current = md(2, "bytes-B");
+  scheduler.run();
+  await settle();
+  assert.equal(reloads.length, 1);
+  watcher.stop();
+});

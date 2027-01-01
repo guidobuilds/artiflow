@@ -76,6 +76,7 @@ export class ViewerEmbeds {
       reload: () => {
         void entry.embed.reload();
       },
+      displayed: () => entry.embed.displayedRevision(),
       scheduler: this.options.scheduler,
       onError: (error) => this.options.onError?.(error),
     });
@@ -132,6 +133,17 @@ export class ViewerEmbeds {
   reload(sessionId: string, instance: string): void {
     const entry = this.entries.get(embedKey(sessionId, instance));
     if (entry) void entry.embed.reload();
+  }
+
+  changed(id: string): void {
+    for (const entry of this.entries.values()) {
+      if (!entry.active) continue;
+      if (entry.embed.snapshot().embed !== id) continue;
+      try {
+        void entry.embed.poll().catch(() => {});
+      } catch {}
+      return;
+    }
   }
 
   async reopenLogin(): Promise<void> {

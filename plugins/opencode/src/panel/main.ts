@@ -79,6 +79,11 @@ export default plugin.defineWindow((ctx) => {
     changed: () => state.Fire(),
   });
 
+  const embedChanged = embedService.Changed.Connect((id) => {
+    if (task.signal.aborted) return;
+    embeds.changed(id);
+  });
+
   const presence = new Presence({
     attached: (directory, attached) => rpc.attached(directory, { attached, clientId }),
     wait: (seconds) => task.wait(seconds),
@@ -365,6 +370,7 @@ export default plugin.defineWindow((ctx) => {
 
   const cleanup = () => {
     clearInterval(pollTimer);
+    embedChanged.Disconnect();
     embeds.closeAll();
     presence.dispose();
     consent.dispose();

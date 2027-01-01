@@ -2,6 +2,7 @@ import type { ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import * as freshness from "@artiflow/domain/freshness";
 import {
   createArtifactPoller,
+  type PolledMetadata,
   type PollerHandle,
   type PollerScheduler,
   type PollerTransport,
@@ -50,6 +51,7 @@ export type ArtifactWatcherOptions = {
   artifactId: string;
   metadata: ArtifactMetadataRead;
   reload: () => void;
+  displayed?: () => PolledMetadata | undefined;
   visibility?: PollerVisibility;
   scheduler?: PollerScheduler;
   onError?: (error: unknown) => void;
@@ -65,6 +67,7 @@ export function createArtifactWatcher(options: ArtifactWatcherOptions): Artifact
   let generation = 0;
   let abort: AbortController | null = null;
   let poller: PollerHandle<null> | null = null;
+  let reference: PolledMetadata | null = null;
 
   const release = () => {
     poller?.stop();
@@ -73,13 +76,19 @@ export function createArtifactWatcher(options: ArtifactWatcherOptions): Artifact
     abort = null;
   };
 
-  const poll = (signal: AbortSignal, reference: ArtifactMetadata | null): PollerHandle<null> => {
+  const higher = (left: PolledMetadata | null, right: PolledMetadata | null): PolledMetadata | null => {
+    if (left === null) return right;
+    if (right === null) return left;
+    return left.revisionNumber >= right.revisionNumber ? left : right;
+  };
+
+  const poll = (signal: AbortSignal, initial: PolledMetadata | null): PollerHandle<null> => {
     const handle = createArtifactPoller<null>({
       transport: createArtifactTransport({ artifactId: options.artifactId, metadata: options.metadata, signal }),
       target: { artifactId: options.artifactId },
       followLatest: true,
       freshness,
-      initialReference: reference,
+      initialReference: initial,
       visibility: options.visibility,
       scheduler: options.scheduler,
     });
@@ -87,6 +96,11 @@ export function createArtifactWatcher(options: ArtifactWatcherOptions): Artifact
       if (update.kind === "content") {
         options.reload();
         handle.markApplied(update.metadata);
+        reference = update.metadata;
+        return;
+      }
+      if (update.kind === "metadata") {
+        reference = update.metadata;
         return;
       }
       if (update.kind === "error") options.onError?.(update.error);
@@ -98,19 +112,26 @@ export function createArtifactWatcher(options: ArtifactWatcherOptions): Artifact
     release();
     const controller = new AbortController();
     abort = controller;
-    let reference: ArtifactMetadata | null = null;
-    try {
-      reference = await createArtifactTransport({
-        artifactId: options.artifactId,
-        metadata: options.metadata,
-        signal: controller.signal,
-      }).getMetadata({ artifactId: options.artifactId });
-    } catch (error) {
-      if (running && current === generation) options.onError?.(error);
+    let chosen = higher(options.displayed?.() ?? null, reference);
+    const immediate = chosen !== null;
+    if (chosen === null) {
+      try {
+        chosen = await createArtifactTransport({
+          artifactId: options.artifactId,
+          metadata: options.metadata,
+          signal: controller.signal,
+        }).getMetadata({ artifactId: options.artifactId });
+        reference = chosen;
+      } catch (error) {
+        if (running && current === generation) options.onError?.(error);
+      }
+    } else {
+      reference = chosen;
     }
     if (!running || current !== generation) return;
-    poller = poll(controller.signal, reference);
+    poller = poll(controller.signal, chosen);
     poller.start();
+    if (immediate) poller.flush();
   };
 
   return {
