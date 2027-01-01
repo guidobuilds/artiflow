@@ -458,7 +458,7 @@ test("the exchange page runs only inside OpenCode and never sends a code without
   const outside = runExchangePage(script, { embedded: false });
   assert.equal(outside.fetchCalls.length, 0);
   assert.equal(outside.attributes.get("data-embed-state"), "denied");
-  assert.equal(outside.document.title, "Artiflow viewer");
+  assert.equal(outside.document.title, "Artiflow viewer: denied");
   assert.equal(outside.document.body.textContent, "This page only works inside OpenCode.");
   assert.deepEqual(outside.historyCalls, [[null, "", "/api/viewer/exchange"]]);
   const late = runExchangePage(script, { embedded: false, bridgeAfter: 20 });

@@ -5,6 +5,7 @@ import { EMBED_SESSION_TTL_MS, type EmbedSessions } from "../application/embed-s
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { EMBED_SESSION_COOKIE } from "../http/embed-session.ts";
 import { cookieMutationGuard } from "../http/index.ts";
+import { embedPageTitle } from "../viewer/embed-bridge.ts";
 
 export const EMBED_CODE_RE = /^[A-Za-z0-9_-]{43}$/;
 export const EMBED_BODY_LIMIT = 4 * 1024;
@@ -72,11 +73,11 @@ const EXCHANGE_PAGE = `<!doctype html>
 (function () {
   function fail() {
     document.documentElement.setAttribute("data-embed-state", "login");
-    document.title = "Sign in — Artiflow";
+    document.title = ${JSON.stringify(embedPageTitle("login"))};
   }
   function deny() {
     document.documentElement.setAttribute("data-embed-state", "denied");
-    document.title = "Artiflow viewer";
+    document.title = ${JSON.stringify(embedPageTitle("denied"))};
     document.body.textContent = "This page only works inside OpenCode.";
   }
   function whenEmbedded(next, tries) {
