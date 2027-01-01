@@ -115,6 +115,8 @@ const SOCIAL_SIGN_IN_PATHS = new Set(["/sign-in/social", "/callback/:id"]);
 
 const SESSION_REVOCATION_PATHS = new Set(["/change-password", "/revoke-sessions", "/revoke-other-sessions"]);
 
+const SIGN_OUT_PATH = "/sign-out";
+
 const ADMIN_REVOCATION_PATH = "/admin/revoke-user-sessions";
 
 const PASSWORD_SIGN_IN_PATH = "/api/auth/sign-in/email";
@@ -153,9 +155,25 @@ function fallbackAuditPlugin(database: Database, enabled: boolean): BetterAuthPl
 }
 
 function embedRevocationPlugin(database: Database): BetterAuthPlugin {
+  const signOutUsers = new WeakMap<object, string>();
+  const requestKey = (ctx: { headers?: Headers; request?: Request }): object | null =>
+    ctx.headers ?? ctx.request ?? null;
   return {
     id: "embed-revocation",
     hooks: {
+      before: [
+        {
+          matcher: (context) => context.path === SIGN_OUT_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = requestKey(ctx);
+            if (key === null) return;
+            const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+            if (!token) return;
+            const session = await ctx.context.internalAdapter.findSession(token);
+            if (session) signOutUsers.set(key, session.user.id);
+          }),
+        },
+      ],
       after: [
         {
           matcher: (context) => SESSION_REVOCATION_PATHS.has(context.path ?? ""),
@@ -170,6 +188,18 @@ function embedRevocationPlugin(database: Database): BetterAuthPlugin {
             const target: unknown = ctx.body?.userId;
             if (ctx.context.returned instanceof Error || typeof target !== "string") return;
             await revokeEmbedSessions(database.db, target);
+          }),
+        },
+        {
+          matcher: (context) => context.path === SIGN_OUT_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = requestKey(ctx);
+            if (key === null) return;
+            const userId = signOutUsers.get(key);
+            if (userId === undefined) return;
+            signOutUsers.delete(key);
+            if (ctx.context.returned instanceof Error) return;
+            await revokeEmbedSessions(database.db, userId);
           }),
         },
       ],

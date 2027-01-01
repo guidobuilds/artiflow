@@ -663,3 +663,48 @@ test("the built-in administrator endpoint ends the target's embed session, and o
   assert.equal((await revoke(administrator.cookie)).status, 200);
   assert.equal((await embedView(own, cookie)).status, 401);
 });
+
+test("signing out ends the embed cookie and an unused code, and leaves another user's embed session working", async () => {
+  const account = await identity();
+  const otherAccount = await identity();
+  const own = (await seed(account.id)).artifactId;
+  const otherOwn = (await seed(otherAccount.id)).artifactId;
+  const cookie = await embedSession(account.cookie);
+  const otherCookie = await embedSession(otherAccount.cookie);
+  assert.equal((await embedView(own, cookie)).status, 200);
+  assert.equal((await embedView(otherOwn, otherCookie)).status, 200);
+  const token = await earnToken(account.cookie);
+  const pending = await request("/api/viewer/bootstrap", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(pending.status, 200);
+  const { code } = (await pending.json()) as { code: string };
+  const signedOut = await post("/api/auth/sign-out", {}, account.cookie);
+  assert.equal(signedOut.status, 200);
+  assert.equal((await embedView(own, cookie)).status, 401);
+  assert.equal((await post("/api/viewer/exchange", { code })).status, 401);
+  assert.equal((await embedView(otherOwn, otherCookie)).status, 200);
+});
+
+test("signing out without a usable cookie keeps its answer and revokes nothing", async () => {
+  const account = await identity();
+  const own = (await seed(account.id)).artifactId;
+  const cookie = await embedSession(account.cookie);
+  assert.equal((await embedView(own, cookie)).status, 200);
+  const anonymous = await post("/api/auth/sign-out", {});
+  assert.equal(anonymous.status, 200);
+  assert.deepEqual(await anonymous.json(), { success: true });
+  const invalid = await request("/api/auth/sign-out", {
+    method: "POST",
+    headers: {
+      origin: config.publicOrigin,
+      "content-type": "application/json",
+      cookie: account.cookie.replace(/=[^;]*/g, "=not-a-session.tampered"),
+    },
+    body: JSON.stringify({}),
+  });
+  assert.equal(invalid.status, 200);
+  assert.deepEqual(await invalid.json(), { success: true });
+  assert.equal((await embedView(own, cookie)).status, 200);
+});
