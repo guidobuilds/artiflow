@@ -63,8 +63,12 @@ the panel cannot show it, the plugin opens the browser instead.
 A tab opens the artifact read-only in the Artiflow frame: the 52 px app top bar with the
 `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in Artiflow**,
 with no Back to library, Share or editing tools. A Doc opens in its reading view; Designs, Decks and
-Pages render as the viewer shows them. The viewer reloads when a new version is saved. A link in the
-artifact opens in your browser.
+Pages render as the viewer shows them. The viewer reloads when a new version is saved. If that happens
+while the tab is hidden, it reloads when you come back.
+
+**Open in Artiflow** and the links in a Doc open in your browser. Links inside a Page, a Design or a Deck
+do not: that content runs in a sandboxed frame that the panel does not listen to. Use **Open in
+browser** to follow them.
 
 ### Sign-in
 
@@ -76,8 +80,21 @@ which opens the browser once.
   lasts 60 seconds.
 - The viewer exchanges the code for the `artiflow_embed` cookie, which lasts 12 hours, belongs to one
   user on one instance and only reads artifacts. It is `HttpOnly`, `SameSite=Lax` and, on `https`, `Secure`.
-- The instance checks your access on every read. When the cookie ends or is revoked, the panel gets a
-  new one by itself.
+- The instance checks your access on every read of the viewer and of its images. Image addresses inside
+  the sandboxed frame work without the cookie, for up to five minutes, and only while that embed session
+  and your access last.
+- Signing out of Artiflow, a password change or an administrator's revocation ends the cookie. The panel
+  then gets a new one with the plugin's own sign-in, if that is still valid.
+
+### How the panel follows the viewer
+
+The panel checks the viewer when OpenCode reports a change in it, and twice a second while the tab shows,
+because a clicked link does not cause a report. It reads the state from attributes on the page. If
+OpenCode cannot run that check, the panel uses the page title, which names the same state. With the title
+alone it cannot tell which version is showing or which link was clicked.
+
+If the viewer leaves the artifact, the panel opens the artifact again. OpenCode reports the change after
+it happens, so the other page can load for a moment.
 
 ### When the viewer does not open
 

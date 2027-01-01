@@ -104,6 +104,7 @@ Then check, in an unlocked and visible window:
 - [ ] An artifact opens in a tab, and after **Loading artifact…** the viewer shows it.
 - [ ] Without a saved sign-in, the tab shows **Sign in to Artiflow**. After approval, the viewer opens.
 - [ ] A new version written by the agent appears in the open tab.
+- [ ] A new version saved over the HTTP API while the tab is hidden appears once you return to the tab.
 - [ ] **Open in Artiflow** and a link inside a Doc open the browser, and the tab stays on the artifact.
 - [ ] After the rows of `embedSessions` are deleted, **Reload** shows the artifact again with no question.
 - [ ] `artiflow_generation_start` opens the new Doc in a tab, and the browser does not open.
@@ -126,6 +127,8 @@ uses sample sessions and has no web engine, so the viewer stays empty.
   change, or they test the old bundle. If `npm` is an alias for another package manager, use
   `command npm`.
 - `window.opencode` appears after the first scripts of a page have run. A page that needs it must wait.
+- `Embeds.Changed` does not fire when a page only changes a DOM attribute, so a clicked link is found by
+  the timer, not by the event.
 - To ask whether one artifact tab shows, use `Layout.PanelState` with the plugin id in front:
   `artiflow:artifact:<artifactId>`.
 - The skill copies are build output: fix the canonical skill in `skills/` and run

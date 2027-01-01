@@ -11,8 +11,14 @@ and OpenWork. No MCP connection needed.
 | OpenCode 2.5 or earlier, and OpenWork 0.18.67      | `0.6.0`        |
 
 Version 0.7.0 is built against OpenCode 2.6.6, and its panel was tested in OpenCode Desktop 2.6.7.
-OpenCode provides `@opencode/plugin` and `effect`, which the plugin declares as peer dependencies. An
-OpenCode version outside their range reports a peer warning.
+OpenCode provides `@opencode/plugin` and `effect`, which the plugin declares as peer dependencies:
+
+- `@opencode/plugin` accepts `^2.6.6`, the OpenCode versions the plugin supports.
+- `effect` is exactly `4.1.0`, the version that OpenCode 2.6.6 to 2.7.0 pins.
+
+The repository builds against exactly `@opencode/plugin` 2.6.6, `@opencode/schema` 2.6.6 and `effect`
+4.1.0. Dependabot does not propose updates for them, patches included. Raise them by hand, together, when
+the oldest supported OpenCode changes.
 
 ```sh
 opencode plugin add artiflow-opencode-plugin
@@ -97,8 +103,8 @@ are rejected.
 Authentication is per instance: the first write opens one browser consent, then the OpenCode server
 stores and refreshes the token. The panel never receives that token. For each viewer, the server asks
 your instance for a single-use code that lasts 60 seconds, and the viewer exchanges it for a read-only
-session cookie. That cookie works for every artifact you can read, and the instance checks your access
-on each read.
+session cookie. That cookie works for every artifact you can read. The instance checks your access on
+each read of the viewer and of its images. Signing out of Artiflow ends the cookie.
 
 The viewer needs an `https` instance, or `http` on `localhost` or a loopback address. With any other
 address, or an instance that is too old, open the artifact in the browser from the same tab.
