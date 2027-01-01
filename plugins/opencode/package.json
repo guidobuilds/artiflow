@@ -45,7 +45,7 @@
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.6.6",
-    "effect": "^4.1.0"
+    "effect": "4.1.0"
   },
   "devDependencies": {
     "@artiflow/domain": "*",

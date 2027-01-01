@@ -353,7 +353,8 @@ const serverExternal = () => {
 
 test("the manifest declares every built bundle external as a peer with a version range", () => {
   const peers = manifest.peerDependencies ?? {};
-  assert.deepEqual(peers, { "@opencode/plugin": "^2.6.6", effect: "^4.1.0" });
+  assert.deepEqual(peers, { "@opencode/plugin": "^2.6.6", effect: "4.1.0" });
+  assert.equal(manifest.devDependencies.effect, peers.effect, "effect is pinned to the version OpenCode ships");
   assert.deepEqual(
     bundleExternals("dist/server.mjs").filter((name) => !(name in peers)),
     [],
