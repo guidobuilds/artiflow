@@ -222,15 +222,19 @@ test("the shell draws one header from the cell lists it receives and decides no 
   assert.match(cells, /kind === "doc" \? "Read full screen" : "Play"/, "the two play flavours");
 });
 
-test("the theme imports only the pure access definitions, and the panel imports only its icons", () => {
+test("the theme imports only the pure access definitions and embed bridge, and the panel imports only its icons", () => {
   const themeSource = sourceOf("../apps/api/src/viewer/chrome/theme.ts");
   const imports = [...themeSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(
     imports,
-    ["@artiflow/domain/artifact-access"],
-    "the theme reads only the pure screen definitions, never app or view code",
+    ["@artiflow/domain/artifact-access", "../embed-bridge.ts"],
+    "the theme reads only the pure screen definitions and the embed bridge, never app or view code",
   );
-  assert.equal(/from\s+"\./.test(themeSource), false, "the theme imports no local module");
+  assert.deepEqual(
+    imports.filter((name) => name.startsWith(".")),
+    ["../embed-bridge.ts"],
+    "the theme's only local import is the embed bridge",
+  );
   const panelSource = sourceOf("../apps/api/src/viewer/chrome/panel.ts");
   const panelImports = [...panelSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(panelImports, ["./icons.ts"], "the panel borrows only its icon set, no app or view code");

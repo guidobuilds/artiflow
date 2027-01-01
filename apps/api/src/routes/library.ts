@@ -237,9 +237,12 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     requestedRevisionId?: string,
     email: string | null = null,
   ) => {
+    const embedPage = embed || transport === "embed";
+    const embedInput = embedPage ? { embed: { artifactId } } : {};
+    const embedTarget = embedPage ? { artifactId } : undefined;
     const failure = (status: 409 | 500, error: string, extra: Record<string, unknown> = {}): Response =>
       answersWithPages(transport) && acceptsHtml(c.req.header("accept"))
-        ? accessResponse(c, status, { reason: "server", returnTo: requestAddress(c) })
+        ? accessResponse(c, status, { reason: "server", returnTo: requestAddress(c), ...embedInput })
         : c.json({ error, ...extra }, status);
     const row = await readableArtifact(db, artifactId, viewerId);
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
@@ -247,8 +250,8 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (answersWithPages(transport)) {
         const exists = await artifactExists(db, artifactId);
         return exists
-          ? accessResponse(c, 403, { reason: "denied", email, returnTo: requestAddress(c) })
-          : accessResponse(c, 404, { reason: "missing", returnTo: requestAddress(c) });
+          ? accessResponse(c, 403, { reason: "denied", email, returnTo: requestAddress(c), ...embedInput })
+          : accessResponse(c, 404, { reason: "missing", returnTo: requestAddress(c), ...embedInput });
       }
       return c.html(NOT_FOUND_PAGE, 404, ARTIFACT_PAGE_HEADERS);
     }
@@ -258,7 +261,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       requestedRevisionId === undefined ? undefined : await revisionRow(db, artifactId, requestedRevisionId);
     if (requestedRevisionId !== undefined && pinnedRow === undefined) {
       return answersWithPages(transport)
-        ? accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) })
+        ? accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c), ...embedInput })
         : c.html(missingTargetPage("revision", artifactHref), 404, ARTIFACT_PAGE_HEADERS);
     }
     const appHref = appSurfaceHref(c, row, transport);
@@ -309,7 +312,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (!scene.ok) return failure(500, "artifact_unavailable");
       const link = parseSceneLink(search);
       const gap = sceneLinkGap(scene.value, link);
-      if (gap !== null) return c.html(missingTargetPage(gap, artifactHref), 404, ARTIFACT_PAGE_HEADERS);
+      if (gap !== null) return c.html(missingTargetPage(gap, artifactHref, embedTarget), 404, ARTIFACT_PAGE_HEADERS);
       const plan = planSceneView(scene.value, link);
       const origin = originOf(c.req.url);
       const digests = await sceneAssetDigests(db, row.id, scene.value);
@@ -408,11 +411,14 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   };
 
   app.get("/artifact/:id", async (c) => {
+    const artifactId = c.req.param("id");
+    const embedRequested = c.req.query("embed") === "1";
+    const embedInput = embedRequested ? { embed: { artifactId } } : {};
     const revision = requestedRevision(c);
     if (c.req.raw.headers.has("authorization")) {
       if (revision.invalid)
         return c.html(
-          missingTargetPage("revision", `/artifact/${encodeURIComponent(c.req.param("id"))}`),
+          missingTargetPage("revision", `/artifact/${encodeURIComponent(artifactId)}`),
           404,
           ARTIFACT_PAGE_HEADERS,
         );
@@ -426,38 +432,31 @@ export function createLibraryApp(options: LibraryOptions): Hono {
           c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
           return c.json({ error: "insufficient_scope" }, 401);
         }
-        return viewerPage(c, c.req.param("id"), claims.userId, c.req.query("embed") === "1", "bearer", revision.id);
+        return viewerPage(c, artifactId, claims.userId, embedRequested, "bearer", revision.id);
       });
     }
-    const embedRequested = c.req.query("embed") === "1";
-    const embedId = embedRequested ? await embedUserId(c, options.embedSessions) : null;
     const renderEmbed = async (userId: string): Promise<Response> => {
       c.header("cache-control", "no-store");
       c.header("referrer-policy", "no-referrer");
-      if (revision.invalid) return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) });
-      return viewerPage(c, c.req.param("id"), userId, true, "embed", revision.id, null);
+      if (revision.invalid)
+        return accessResponse(c, 404, {
+          reason: "version",
+          returnTo: requestAddress(c),
+          embed: { artifactId },
+        });
+      return viewerPage(c, artifactId, userId, true, "embed", revision.id, null);
     };
-    if (embedId !== null) return renderEmbed(embedId);
     const browser = await browserIdentity(auth, c.req.raw.headers);
+    const embedId = browser === null || embedRequested ? await embedUserId(c, options.embedSessions) : null;
+    if (embedId !== null && (browser === null || browser.userId === embedId)) return renderEmbed(embedId);
     if (!browser) {
-      if (!embedRequested) {
-        const fallbackId = await embedUserId(c, options.embedSessions);
-        if (fallbackId !== null) return renderEmbed(fallbackId);
-      }
       if (acceptsHtml(c.req.header("accept")))
-        return accessResponse(c, 401, { reason: "login", returnTo: requestAddress(c) });
+        return accessResponse(c, 401, { reason: "login", returnTo: requestAddress(c), ...embedInput });
       return c.json({ error: "unauthorized" }, 401);
     }
-    if (revision.invalid) return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) });
-    return viewerPage(
-      c,
-      c.req.param("id"),
-      browser.userId,
-      c.req.query("embed") === "1",
-      "session",
-      revision.id,
-      browser.email,
-    );
+    if (revision.invalid)
+      return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c), ...embedInput });
+    return viewerPage(c, artifactId, browser.userId, embedRequested, "session", revision.id, browser.email);
   });
 
   app.get("/artifact/:id/compare", async (c) => {

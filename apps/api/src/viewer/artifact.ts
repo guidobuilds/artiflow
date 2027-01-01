@@ -2,6 +2,7 @@ import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
 import { artifactBar, publicShell, type ArtifactBarIdentity } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
+import { embedAttributes, embedLinkScript } from "./embed-bridge.ts";
 import type { ShellFacts } from "./chrome/shell-cells.ts";
 import { shellScript } from "./shell-script.ts";
 import {
@@ -325,6 +326,8 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
   const bar = slots.chrome === "embed" ? artifactBar({ chrome: slots.chrome, ...slots.bar }) : "";
+  const embedAttrs = slots.chrome === "embed" ? embedAttributes("ready", slots.bar?.artifactId) : "";
+  const embedScript = slots.chrome === "embed" ? `<script>\n${embedLinkScript()}\n</script>\n` : "";
   const commentsData =
     comments === undefined
       ? ""
@@ -348,7 +351,7 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const poller = viewerRefreshScript(refresh);
   const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
   const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
+<html lang="en"${embedAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
 ${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 <style>
@@ -363,7 +366,7 @@ ${facts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerT
     live === undefined
       ? ""
       : `\n<script type="application/json" id="share-live-config">${escapeJsonText(JSON.stringify(live))}</script>\n<script>\n${SHARE_CANVAS_LIVE_SCRIPT}\n</script>`
-  }</body></html>`;
+  }${embedScript}</body></html>`;
   return { html, headers: wrapperHeaders(slots.images, slots.frames) };
 }
 

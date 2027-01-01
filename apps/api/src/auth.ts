@@ -9,6 +9,7 @@ import { randomAvatar } from "@artiflow/domain/avatars";
 
 import { isLoopbackHostname, type AppConfig } from "./config.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
+import { revokeEmbedSessions } from "./adapters/postgres/embed-sessions.ts";
 import { registrationAuthSchema } from "./adapters/postgres/db/auth-schema.ts";
 import { ssoProvider, user } from "./adapters/postgres/db/schema.ts";
 import { isActiveAccount } from "./identity/account-status.ts";
@@ -112,6 +113,8 @@ const SSO_SELF_SERVICE_PATHS = [
 
 const SOCIAL_SIGN_IN_PATHS = new Set(["/sign-in/social", "/callback/:id"]);
 
+const SESSION_REVOCATION_PATHS = new Set(["/change-password", "/revoke-sessions", "/revoke-other-sessions"]);
+
 const PASSWORD_SIGN_IN_PATH = "/api/auth/sign-in/email";
 const REGISTRATION_COMPLETE_PATH = "/api/auth/registration/complete";
 
@@ -140,6 +143,23 @@ function fallbackAuditPlugin(database: Database, enabled: boolean): BetterAuthPl
               subjectId: created.user.id,
               outcome: admitted ? "applied" : "refused",
             });
+          }),
+        },
+      ],
+    },
+  };
+}
+
+function embedRevocationPlugin(database: Database): BetterAuthPlugin {
+  return {
+    id: "embed-revocation",
+    hooks: {
+      after: [
+        {
+          matcher: (context) => SESSION_REVOCATION_PATHS.has(context.path ?? ""),
+          handler: createAuthMiddleware(async (ctx) => {
+            const userId = ctx.context.session?.user.id;
+            if (userId !== undefined) await revokeEmbedSessions(database.db, userId);
           }),
         },
       ],
@@ -234,7 +254,8 @@ export function createAuthFromSnapshot(config: AuthConfig, database: Database, s
     plugins: [
       ...oauthPlugins(config),
       registrationInvites({ policy }),
-      passwordReset({ policy }),
+      passwordReset({ policy, revokeSessions: (userId) => revokeEmbedSessions(database.db, userId) }),
+      embedRevocationPlugin(database),
       fallbackAuditPlugin(database, snapshot.sso.enabled),
       alternativeMethodLock({
         db: database.db,

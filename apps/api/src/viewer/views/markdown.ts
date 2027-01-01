@@ -8,6 +8,7 @@ import { artifactBar, publicShell, type ArtifactBarIdentity } from "../chrome/ba
 import { commentsHost } from "../chrome/panel.ts";
 import type { ShellFacts } from "../chrome/shell-cells.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { embedAttributes, embedLinkScript } from "../embed-bridge.ts";
 import { shellScript } from "../shell-script.ts";
 import { SHARE_LIVE_SCRIPT, type ShareLiveConfig } from "../share-live-script.ts";
 import {
@@ -153,12 +154,14 @@ export function markdownViewerPage(
   const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
   const bar =
     chrome === "embed" ? artifactBar(barIdentity === undefined ? { chrome } : { chrome, ...barIdentity }) : "";
+  const embedAttrs = chrome === "embed" ? embedAttributes("ready", barIdentity?.artifactId) : "";
+  const embedScript = chrome === "embed" ? `<script>\n${embedLinkScript()}\n</script>` : "";
   const body =
     shellFacts === undefined
       ? `<div class="docshell solo" id="docshell"><div class="doc-stage">${document}</div>${comments === undefined ? "" : commentsHost(true)}</div>`
       : publicShell({ facts: shellFacts, content: `<div class="vstage doc-stage">${document}</div>` });
   const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title>
+<html lang="en"${embedAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title>
 ${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 ${assets.length === 0 ? "" : assetsHead(...assets)}
@@ -170,7 +173,7 @@ ${DOCUMENT_SHELL_CSS}${docCss}${deliveryCss}${downloadsCss}${noticeCss}
 </style></head>
 <body>${bar}${banner}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
-${tail}${liveTail}
+${tail}${liveTail}${embedScript}
 </body></html>`;
   return { html, headers: { ...DOCUMENT_HEADERS } };
 }

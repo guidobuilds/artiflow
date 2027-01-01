@@ -21,6 +21,7 @@ import {
 import { createUpload, putChunk } from "../apps/api/src/application/staging.ts";
 import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { issuePasswordReset } from "../apps/api/src/password-reset/service.ts";
 import { publicResource } from "../apps/api/src/oauth.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createPkce } from "./helpers/oauth.ts";
@@ -333,6 +334,8 @@ test("bootstrap with an OAuth token exchanges into a cookie that reads the serve
     const page = await response.text();
     assert.match(page, /<!doctype html>/i, query);
     assert.match(page, /sandbox="allow-scripts"/, query);
+    assert.ok(page.includes('data-embed-state="ready"'), query);
+    assert.ok(page.includes(`data-embed-artifact="${artifactId}"`), query);
   }
 });
 
@@ -353,13 +356,17 @@ test("a stranger's artifact answers 403 and an unknown id answers 404, both HTML
   assert.equal(denied.headers.get("content-type")?.startsWith("text/html"), true);
   assert.equal(denied.headers.get("cache-control"), "no-store");
   assert.equal(denied.headers.get("referrer-policy"), "no-referrer");
-  assert.match(await denied.text(), /<!doctype html>/i);
+  const deniedPage = await denied.text();
+  assert.match(deniedPage, /<!doctype html>/i);
+  assert.ok(deniedPage.includes('data-embed-state="denied"'));
   const missing = await embedView(randomUUID(), cookie);
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("content-type")?.startsWith("text/html"), true);
   assert.equal(missing.headers.get("cache-control"), "no-store");
   assert.equal(missing.headers.get("referrer-policy"), "no-referrer");
-  assert.match(await missing.text(), /<!doctype html>/i);
+  const missingPage = await missing.text();
+  assert.match(missingPage, /<!doctype html>/i);
+  assert.ok(missingPage.includes('data-embed-state="missing"'));
 });
 
 test("revoking a share refuses the next embed read and deactivating the user refuses with 401", async () => {
@@ -430,6 +437,18 @@ test("an invalid Authorization header plus a valid embed cookie is 401", async (
   }
 });
 
+test("?embed=1 without any cookie answers 401 with the login state", async () => {
+  const response = await request(`/artifact/${artifactId}?embed=1`, {
+    headers: { accept: "text/html" },
+  });
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("content-type")?.startsWith("text/html"), true);
+  const page = await response.text();
+  assert.match(page, /<!doctype html>/i);
+  assert.ok(page.includes('data-embed-state="login"'));
+  assert.ok(page.includes(`data-embed-artifact="${artifactId}"`));
+});
+
 test("a browser session plus an embed cookie redirects without embed=1 and renders the viewer with it", async () => {
   const cookie = await ownerEmbed();
   const redirected = await request(`/artifact/${artifactId}`, {
@@ -477,4 +496,73 @@ test("an embedded image URL is preview-signed and loads without a cookie", async
   assert.equal(asset.headers.get("content-type"), "image/png");
   assert.equal(asset.headers.get("cache-control"), "no-store");
   assert.deepEqual(Buffer.from(await asset.arrayBuffer()), imageBytes);
+});
+
+test("an embed cookie of another account never replaces the browser session", async () => {
+  const planted = await embedSession(stranger.cookie);
+  const response = await request(`/artifact/${strangerArtifactId}?embed=1`, {
+    headers: { cookie: `${reader.cookie}; ${planted}`, accept: "text/html" },
+  });
+  assert.equal(response.status, 403);
+  assert.ok((await response.text()).includes('data-embed-state="denied"'));
+  const own = await request(`/artifact/${artifactId}?embed=1`, { headers: { cookie: `${owner.cookie}; ${planted}` } });
+  assert.equal(own.status, 302);
+  assert.equal(own.headers.get("location"), `/view/${artifactId}?embed=1`);
+});
+
+test("a password reset ends the embed session and an unused code", async () => {
+  const account = await identity();
+  const own = (await seed(account.id)).artifactId;
+  const cookie = await embedSession(account.cookie);
+  assert.equal((await embedView(own, cookie)).status, 200);
+  const token = await earnToken(account.cookie);
+  const pending = await request("/api/viewer/bootstrap", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const { code } = (await pending.json()) as { code: string };
+  const issued = await issuePasswordReset(database.db, account.email);
+  if (issued.kind !== "issued") throw new Error("the reset was not issued");
+  const completed = await post("/api/auth/password-reset/complete", {
+    token: issued.token,
+    newPassword: `Reset-password-${randomUUID()}`,
+  });
+  assert.equal(completed.status, 200);
+  assert.equal((await embedView(own, cookie)).status, 401);
+  assert.equal((await post("/api/viewer/exchange", { code })).status, 401);
+});
+
+test("the built-in session revocation endpoints end the embed session", async () => {
+  for (const path of ["/api/auth/revoke-other-sessions", "/api/auth/revoke-sessions"]) {
+    const account = await identity();
+    const own = (await seed(account.id)).artifactId;
+    const cookie = await embedSession(account.cookie);
+    assert.equal((await embedView(own, cookie)).status, 200, path);
+    assert.equal((await post(path, {}, account.cookie)).status, 200, path);
+    assert.equal((await embedView(own, cookie)).status, 401, path);
+  }
+});
+
+test("changing the password ends the embed session", async () => {
+  const account = await identity();
+  const own = (await seed(account.id)).artifactId;
+  const issued = await issuePasswordReset(database.db, account.email);
+  if (issued.kind !== "issued") throw new Error("the reset was not issued");
+  const currentPassword = `Current-password-${randomUUID()}`;
+  await post("/api/auth/password-reset/complete", { token: issued.token, newPassword: currentPassword });
+  const signedIn = await post("/api/auth/sign-in/email", { email: account.email, password: currentPassword });
+  assert.equal(signedIn.status, 200);
+  const session = signedIn.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0] ?? "")
+    .join("; ");
+  const cookie = await embedSession(session);
+  assert.equal((await embedView(own, cookie)).status, 200);
+  const changed = await post(
+    "/api/auth/change-password",
+    { currentPassword, newPassword: `Changed-password-${randomUUID()}` },
+    session,
+  );
+  assert.equal(changed.status, 200);
+  assert.equal((await embedView(own, cookie)).status, 401);
 });
