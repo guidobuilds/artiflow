@@ -2,7 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { EMBED_SESSION_PURPOSE } from "../adapters/postgres/db/embed-session-schema.ts";
-import { drizzleEmbedSessions } from "../adapters/postgres/embed-sessions.ts";
+import { drizzleEmbedSessions, type EmbedSessionRecord } from "../adapters/postgres/embed-sessions.ts";
+
+export type { EmbedSessionRecord };
 
 export const EMBED_CODE_TTL_MS = 60_000;
 export const EMBED_SESSION_TTL_MS = 12 * 60 * 60_000;
@@ -10,7 +12,8 @@ export const EMBED_SESSION_TTL_MS = 12 * 60 * 60_000;
 export type EmbedSessions = {
   mint(userId: string): Promise<string>;
   exchange(code: string): Promise<string | null>;
-  resolve(token: string): Promise<string | null>;
+  resolve(token: string): Promise<EmbedSessionRecord | null>;
+  resolveById(id: string): Promise<EmbedSessionRecord | null>;
   revoke(userId: string): Promise<void>;
 };
 
@@ -48,7 +51,11 @@ export function createEmbedSessions(db: AppDb, origin: string): EmbedSessions {
     },
 
     async resolve(token) {
-      return store.resolveUser({ tokenHash: sha256Hex(token), now: new Date() });
+      return store.resolveSession({ tokenHash: sha256Hex(token), now: new Date() });
+    },
+
+    async resolveById(id) {
+      return store.resolveSessionById({ id, now: new Date() });
     },
 
     async revoke(userId) {

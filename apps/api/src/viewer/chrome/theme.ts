@@ -5,7 +5,7 @@ import {
   type AccessReason,
 } from "@artiflow/domain/artifact-access";
 
-import { embedAttributes, embedStateOf } from "../embed-bridge.ts";
+import { embedAttributes, embedPageTitle, embedStateOf } from "../embed-bridge.ts";
 
 export const FAVICON_PATH = "/api/favicon.svg";
 
@@ -249,7 +249,9 @@ export function accessPage(input: AccessPageInput): string {
   const title = input.title ?? screen.title;
   const text = input.text ?? screen.text;
   const showBack = input.reason !== "login" && input.reason !== "link" && input.reason !== "expired";
-  const documentTitle = input.documentTitle ?? `${title} — Artiflow`;
+  const embedState = input.embed === undefined ? null : embedStateOf(input.reason);
+  const documentTitle =
+    embedState === null ? (input.documentTitle ?? `${title} — Artiflow`) : embedPageTitle(embedState);
   const actionsHtml = actions
     .map(
       (action, index) =>

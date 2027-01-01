@@ -6,6 +6,7 @@ export type PreviewAssetGrant = {
   artifactId: string;
   digests: readonly string[];
   linkId?: string | null;
+  embedSessionId?: string | null;
 };
 
 type PreviewTokenPayload = {
@@ -14,6 +15,7 @@ type PreviewTokenPayload = {
   l: string | null;
   d: string[];
   e: number;
+  s?: string;
 };
 
 const DIGEST_RE = /^[0-9a-f]{64}$/;
@@ -30,12 +32,18 @@ export function createPreviewAssetToken(
 ): string {
   if (secret.length === 0) return "";
   const linkId = typeof grant.linkId === "string" && LINK_ID_RE.test(grant.linkId) ? grant.linkId.toLowerCase() : null;
+  let embedSessionId: string | undefined;
+  if (grant.embedSessionId !== undefined && grant.embedSessionId !== null) {
+    if (typeof grant.embedSessionId !== "string" || !LINK_ID_RE.test(grant.embedSessionId.toLowerCase())) return "";
+    embedSessionId = grant.embedSessionId.toLowerCase();
+  }
   const payload: PreviewTokenPayload = {
     v: 1,
     a: grant.artifactId,
     l: linkId,
     d: [...new Set(grant.digests)].filter((digest) => DIGEST_RE.test(digest)),
     e: now + ttlMs,
+    ...(embedSessionId === undefined ? {} : { s: embedSessionId }),
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   return `${encoded}.${signatureOf(secret, encoded)}`;
@@ -67,9 +75,19 @@ export function verifyPreviewAssetToken(
   if (!Array.isArray(record.d) || record.d.some((entry) => typeof entry !== "string" || !DIGEST_RE.test(entry)))
     return null;
   if (typeof record.e !== "number" || !Number.isFinite(record.e) || record.e <= now) return null;
+  let embedSessionId: string | null = null;
+  if (record.s !== undefined) {
+    if (typeof record.s !== "string" || !LINK_ID_RE.test(record.s.toLowerCase())) return null;
+    embedSessionId = record.s.toLowerCase();
+  }
   if (record.l === undefined || record.l === null) {
-    return { artifactId: record.a, digests: record.d as string[], linkId: null };
+    return { artifactId: record.a, digests: record.d as string[], linkId: null, embedSessionId };
   }
   if (typeof record.l !== "string" || !LINK_ID_RE.test(record.l.toLowerCase())) return null;
-  return { artifactId: record.a, digests: record.d as string[], linkId: record.l.toLowerCase() };
+  return {
+    artifactId: record.a,
+    digests: record.d as string[],
+    linkId: record.l.toLowerCase(),
+    embedSessionId,
+  };
 }

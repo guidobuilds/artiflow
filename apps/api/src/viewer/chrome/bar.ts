@@ -18,6 +18,9 @@ export type ArtifactBarIdentity = {
   readonly kind: string;
   readonly title: string;
   readonly revisionNumber: number;
+  readonly revisionId?: string | null | undefined;
+  readonly sha256?: string | undefined;
+  readonly currentRevision?: boolean | undefined;
 };
 
 export type BarProps = {

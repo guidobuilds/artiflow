@@ -72,6 +72,7 @@ export type ViewerModel = {
   readonly kind: string;
   readonly title: string;
   readonly revision: ViewerRevision;
+  readonly currentRevision: boolean;
   readonly audience: ViewerAudience;
   readonly chrome: ViewerChrome;
   readonly embed: boolean;

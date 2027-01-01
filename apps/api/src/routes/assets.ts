@@ -24,7 +24,7 @@ import { verifyPreviewAssetToken } from "../application/public-links/preview-tok
 import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import type { createAuth } from "../auth.ts";
 import type { EmbedSessions } from "../application/embed-sessions.ts";
-import { embedUserId } from "../http/embed-session.ts";
+import { embedSession } from "../http/embed-session.ts";
 import { PUBLIC_DOC_HEADERS, isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 
@@ -37,7 +37,7 @@ export type AssetsOptions = {
   principal?: true;
   imageImportFetch?: typeof fetch;
   previewSecret?: string;
-  embedSessions?: Pick<EmbedSessions, "resolve">;
+  embedSessions?: Pick<EmbedSessions, "resolve" | "resolveById">;
 };
 
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
@@ -160,6 +160,18 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (previewToken !== undefined) {
       const grant = verifyPreviewAssetToken(previewSecret, previewToken);
       if (grant === null || grant.artifactId !== artifactId || !grant.digests.includes(sha256)) return missing(c);
+      const embedSessionId = grant.embedSessionId ?? null;
+      if (embedSessionId !== null) {
+        const sessions = options.embedSessions;
+        if (sessions === undefined) return missing(c);
+        const session = await sessions.resolveById(embedSessionId);
+        if (session === null) return missing(c);
+        const row = await deliverableAsset(db, { artifactId, sha256, userId: session.userId });
+        if (!row) return missing(c);
+        const read = await store.getAsset(row.storageKey, sha256);
+        if (!read.ok) return missing(c);
+        return c.body(read.value.bytes, 200, { ...PUBLIC_DOC_HEADERS, "content-type": row.contentType });
+      }
       if (grant.linkId !== null && grant.linkId !== undefined) {
         const publicRow = await readPublicLinkRowById(db, grant.linkId);
         const link = publicRow === undefined ? null : normalizedLinkOf(publicRow);
@@ -173,8 +185,8 @@ export function createAssetsApp(options: AssetsOptions): Hono {
       if (!read.ok) return missing(c);
       return c.body(read.value.bytes, 200, { ...PUBLIC_DOC_HEADERS, "content-type": row.contentType });
     }
-    const embedId = userId === null && tokenHash === null ? await embedUserId(c, options.embedSessions) : null;
-    const effectiveUserId = userId ?? embedId;
+    const embed = userId === null && tokenHash === null ? await embedSession(c, options.embedSessions) : null;
+    const effectiveUserId = userId ?? embed?.userId ?? null;
     if (effectiveUserId === null && tokenHash === null) return jsonError(c, "unauthorized", 401);
     if (tokenHash !== null) {
       const publicRow = await readPublicLinkRow(db, tokenHash);
@@ -202,7 +214,7 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     const read = await store.getAsset(row.storageKey, sha256);
     if (!read.ok) return missing(c);
     return c.body(read.value.bytes, 200, {
-      ...(embedId !== null ? PUBLIC_DOC_HEADERS : IMMUTABLE_HEADERS),
+      ...(embed !== null ? PUBLIC_DOC_HEADERS : IMMUTABLE_HEADERS),
       "content-type": row.contentType,
     });
   });

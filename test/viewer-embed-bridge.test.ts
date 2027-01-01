@@ -10,6 +10,7 @@ import * as theme from "../apps/api/src/viewer/chrome/theme.ts";
 import {
   embedAttributes,
   embedLinkScript,
+  embedPageTitle,
   embedStateOf,
   type EmbedState,
 } from "../apps/api/src/viewer/embed-bridge.ts";
@@ -35,6 +36,11 @@ test("embedStateOf maps every access reason to a deterministic state", () => {
     assert.equal(embedStateOf(reason), EXPECTED_STATES[reason], `state of ${reason}`);
 });
 
+test("embedPageTitle names every embed state", () => {
+  for (const state of ["ready", "login", "missing", "denied", "error"] as const)
+    assert.equal(embedPageTitle(state), `Artiflow viewer: ${state}`);
+});
+
 test("embedAttributes writes the state and only a UUID artifact id", () => {
   const id = randomUUID();
   assert.equal(embedAttributes("ready", id), ` data-embed-state="ready" data-embed-artifact="${id}"`);
@@ -45,6 +51,42 @@ test("embedAttributes writes the state and only a UUID artifact id", () => {
   assert.equal(embedAttributes("ready", `${id}"><script>`), ' data-embed-state="ready"');
 });
 
+test("embedAttributes writes the current revision only for a ready page with valid values", () => {
+  const id = randomUUID();
+  const sha256 = "b".repeat(64);
+  const revision = { id, number: 7, sha256, current: true };
+  assert.equal(
+    embedAttributes("ready", id, revision),
+    ` data-embed-state="ready" data-embed-artifact="${id}" data-embed-revision="${id} 7 ${sha256}"`,
+  );
+  assert.equal(embedAttributes("login", id, revision), ` data-embed-state="login" data-embed-artifact="${id}"`);
+  assert.equal(embedAttributes("denied", id, revision), ` data-embed-state="denied" data-embed-artifact="${id}"`);
+  assert.equal(
+    embedAttributes("ready", id, { ...revision, current: false }),
+    ` data-embed-state="ready" data-embed-artifact="${id}"`,
+  );
+  assert.equal(
+    embedAttributes("ready", id, { ...revision, id: "revision-one" }),
+    ` data-embed-state="ready" data-embed-artifact="${id}"`,
+  );
+  assert.equal(
+    embedAttributes("ready", id, { ...revision, id: null }),
+    ` data-embed-state="ready" data-embed-artifact="${id}"`,
+  );
+  for (const number of [0, -1, 1.5, Number.NaN, null, undefined])
+    assert.equal(
+      embedAttributes("ready", id, { ...revision, number }),
+      ` data-embed-state="ready" data-embed-artifact="${id}"`,
+      `number ${String(number)} is omitted`,
+    );
+  for (const digest of ["", "a".repeat(63), "a".repeat(65), "g".repeat(64), `${sha256} `, null, undefined])
+    assert.equal(
+      embedAttributes("ready", id, { ...revision, sha256: digest }),
+      ` data-embed-state="ready" data-embed-artifact="${id}"`,
+      `digest ${String(digest)} is omitted`,
+    );
+});
+
 test("accessPage and missingTargetPage add the embed state, and never a script, only when embed is requested", () => {
   const id = randomUUID();
   const plain = theme.accessPage({ reason: "login", returnTo: "/artifact/x" });
@@ -53,15 +95,28 @@ test("accessPage and missingTargetPage add the embed state, and never a script, 
   assert.equal(plain.includes("<script>"), false);
   const embedded = theme.accessPage({ reason: "login", returnTo: "/artifact/x", embed: { artifactId: id } });
   assert.ok(embedded.includes(`<html lang="en" data-embed-state="login" data-embed-artifact="${id}">`));
+  assert.ok(embedded.includes("<title>Artiflow viewer: login</title>"));
   assert.equal(embedded.includes("<script"), false, "the access page policy forbids scripts");
   const expired = theme.accessPage({ reason: "expired", embed: { artifactId: "not-a-uuid" } });
   assert.ok(expired.includes('<html lang="en" data-embed-state="login">'));
+  assert.ok(expired.includes("<title>Artiflow viewer: login</title>"));
   assert.equal(expired.includes("data-embed-artifact"), false);
+  const denied = theme.accessPage({ reason: "denied", embed: { artifactId: id } });
+  assert.ok(denied.includes("<title>Artiflow viewer: denied</title>"));
+  assert.ok(
+    plain.includes("<title>Sign in to open this — Artiflow</title>"),
+    "the non-embed access title is unchanged",
+  );
   const targetPlain = theme.missingTargetPage("page", "/artifact/x");
   assert.equal(targetPlain.includes("data-embed-state"), false);
   assert.equal(targetPlain.includes("<script>"), false);
+  assert.ok(
+    targetPlain.includes("<title>404 · Page not found — Artiflow</title>"),
+    "the non-embed 404 title is unchanged",
+  );
   const targetEmbed = theme.missingTargetPage("page", "/artifact/x", { artifactId: id });
   assert.ok(targetEmbed.includes(`<html lang="en" data-embed-state="missing" data-embed-artifact="${id}">`));
+  assert.ok(targetEmbed.includes("<title>Artiflow viewer: missing</title>"));
   assert.equal(targetEmbed.includes("<script"), false);
 });
 
@@ -115,6 +170,48 @@ test("embed chrome adds the ready state and link script to artifact and markdown
   assertEmbeddedPage(markdownEmbed, "markdown embed page");
   assertPlainPage(artifactPlain, "artifact plain page");
   assertPlainPage(markdownPlain, "markdown plain page");
+  assert.ok(artifactEmbed.includes("<title>Artiflow viewer: ready</title>"), "the embed page title names the state");
+  assert.ok(markdownEmbed.includes("<title>Artiflow viewer: ready</title>"), "the embed doc title names the state");
+  assert.ok(artifactPlain.includes("<title>Artifact</title>"), "the plain page title is unchanged");
+  assert.ok(markdownPlain.includes("<title>Document</title>"), "the plain doc title is unchanged");
+  const themePlain = theme.accessPage({ reason: "denied", returnTo: "/artifact/x" });
+  assert.ok(themePlain.includes("<title>You don’t have access — Artiflow</title>"));
+});
+
+test("embed artifact and markdown pages carry the current revision and omit it when pinned", async () => {
+  const revisionId = randomUUID();
+  const sha256 = "c".repeat(64);
+  const row = {
+    id: ARTIFACT_ID,
+    ownerId: "user-owner",
+    kind: "canvas",
+    title: "A canvas",
+    revisionId,
+    revisionNumber: 3,
+    sha256,
+  };
+  const modelOfRevision = async (currentRevision: boolean) => {
+    const base = await prepareViewer({
+      db: {} as never,
+      artifact: row,
+      request: { kind: "public", token: "t".repeat(43), showComments: false },
+      embed: true,
+      currentRevision,
+      source: null,
+    });
+    return { ...base, chrome: "embed" as const, revision: { ...base.revision, id: revisionId } };
+  };
+  const revision = `${revisionId} 3 ${sha256}`;
+  const currentModel = await modelOfRevision(true);
+  const pinnedModel = await modelOfRevision(false);
+  const artifactPage = artifact.artifactView(currentModel, { srcdoc: "<p>x</p>" }).html;
+  const documentPage = markdownView.markdownView(currentModel, "<h1>x</h1>").html;
+  assert.ok(artifactPage.includes(`data-embed-revision="${revision}"`), "the page embed carries the revision");
+  assert.ok(documentPage.includes(`data-embed-revision="${revision}"`), "the doc embed carries the revision");
+  const pinnedArtifact = artifact.artifactView(pinnedModel, { srcdoc: "<p>x</p>" }).html;
+  const pinnedDocument = markdownView.markdownView(pinnedModel, "<h1>x</h1>").html;
+  assert.equal(pinnedArtifact.includes("data-embed-revision"), false, "a pinned page emits no revision");
+  assert.equal(pinnedDocument.includes("data-embed-revision"), false, "a pinned doc emits no revision");
 });
 
 type FakeLinkEvent = {

@@ -16,12 +16,35 @@ const EMBED_STATES: Record<AccessReason, EmbedState> = {
 
 export const embedStateOf = (reason: AccessReason): EmbedState => EMBED_STATES[reason];
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const embedPageTitle = (state: EmbedState): string => `Artiflow viewer: ${state}`;
 
-export const embedAttributes = (state: EmbedState, artifactId?: string | null): string =>
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HEX_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+export type EmbedRevision = {
+  readonly id?: string | null;
+  readonly number?: number | null;
+  readonly sha256?: string | null;
+  readonly current?: boolean;
+};
+
+const embedRevisionAttribute = (revision: EmbedRevision | null | undefined): string => {
+  if (revision === null || revision === undefined || revision.current !== true) return "";
+  const { id, number, sha256 } = revision;
+  if (typeof id !== "string" || !UUID_PATTERN.test(id)) return "";
+  if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) return "";
+  if (typeof sha256 !== "string" || !HEX_SHA256_PATTERN.test(sha256)) return "";
+  return ` data-embed-revision="${id} ${number} ${sha256}"`;
+};
+
+export const embedAttributes = (
+  state: EmbedState,
+  artifactId?: string | null,
+  revision?: EmbedRevision | null,
+): string =>
   ` data-embed-state="${state}"${
     typeof artifactId === "string" && UUID_PATTERN.test(artifactId) ? ` data-embed-artifact="${artifactId}"` : ""
-  }`;
+  }${state === "ready" ? embedRevisionAttribute(revision) : ""}`;
 
 export const embedLinkScript = (): string => `(() => {
   const hasClass = (element, name) => {

@@ -37,7 +37,7 @@ const verifier: McpBearerVerifier = async (request, handler) => {
 
 const fakeSessions = () => {
   const codes = new Map<string, string>();
-  const tokens = new Map<string, string>();
+  const tokens = new Map<string, { id: string; userId: string }>();
   let counter = 0;
   const fresh = (prefix: string): string => {
     counter += 1;
@@ -54,15 +54,19 @@ const fakeSessions = () => {
       if (userId === undefined) return null;
       codes.delete(code);
       const token = fresh("token");
-      tokens.set(token, userId);
+      tokens.set(token, { id: fresh("session"), userId });
       return token;
     },
     async resolve(token) {
       return tokens.get(token) ?? null;
     },
+    async resolveById(id) {
+      for (const session of tokens.values()) if (session.id === id) return session;
+      return null;
+    },
     async revoke(userId) {
       for (const [code, owner] of codes) if (owner === userId) codes.delete(code);
-      for (const [token, owner] of tokens) if (owner === userId) tokens.delete(token);
+      for (const [token, session] of tokens) if (session.userId === userId) tokens.delete(token);
     },
   };
   return sessions;

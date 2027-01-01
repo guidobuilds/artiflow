@@ -2,7 +2,7 @@ import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
 import { artifactBar, publicShell, type ArtifactBarIdentity } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
-import { embedAttributes, embedLinkScript } from "./embed-bridge.ts";
+import { embedAttributes, embedLinkScript, embedPageTitle, type EmbedRevision } from "./embed-bridge.ts";
 import type { ShellFacts } from "./chrome/shell-cells.ts";
 import { shellScript } from "./shell-script.ts";
 import {
@@ -278,6 +278,7 @@ type ArtifactSlots = {
   readonly live?: ShareCanvasLiveConfig | undefined;
   readonly chrome: ViewerChrome;
   readonly bar?: ArtifactBarIdentity | undefined;
+  readonly revision?: EmbedRevision | undefined;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
   readonly designRequest?: DesignRequestShellConfig | undefined;
@@ -326,7 +327,8 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
   const bar = slots.chrome === "embed" ? artifactBar({ chrome: slots.chrome, ...slots.bar }) : "";
-  const embedAttrs = slots.chrome === "embed" ? embedAttributes("ready", slots.bar?.artifactId) : "";
+  const embedAttrs = slots.chrome === "embed" ? embedAttributes("ready", slots.bar?.artifactId, slots.revision) : "";
+  const documentTitle = slots.chrome === "embed" ? embedPageTitle("ready") : "Artifact";
   const embedScript = slots.chrome === "embed" ? `<script>\n${embedLinkScript()}\n</script>\n` : "";
   const commentsData =
     comments === undefined
@@ -351,7 +353,7 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const poller = viewerRefreshScript(refresh);
   const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
   const html = `<!doctype html>
-<html lang="en"${embedAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
+<html lang="en"${embedAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${documentTitle}</title>
 ${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 <style>
@@ -383,6 +385,12 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
       kind: model.kind,
       title: model.title,
       revisionNumber: model.revision.number,
+    },
+    revision: {
+      id: model.revision.id,
+      number: model.revision.number,
+      sha256: model.revision.sha256,
+      current: model.currentRevision,
     },
     refresh: model.refresh,
     comments,

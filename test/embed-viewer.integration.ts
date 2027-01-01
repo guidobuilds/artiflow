@@ -11,6 +11,9 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload, writeArtifact } from "../apps/api/src/application/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
+import { canonicalScene, SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { createApiApp } from "../apps/api/src/app.ts";
 import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
@@ -36,6 +39,21 @@ const config = loadConfig(process.env);
 const resource = publicResource(config);
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const html = `<!doctype html><h1>Embed viewer ${randomUUID()}</h1>`;
+const sceneWithImage = (assetId: string): Scene => ({
+  formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
+  frames: [
+    {
+      id: "home",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 844,
+      nodes: [{ id: "shot", type: "image", x: 10, y: 20, w: 200, h: 120, assetId }],
+    },
+  ],
+});
 type Identity = { cookie: string; id: string; email: string };
 let admin: Pool, database: Database, storage: Storage, driver: S3Driver, store: ArtifactStore;
 let server: ReturnType<typeof serve>;
@@ -44,7 +62,14 @@ let databaseName = "",
 let owner: Identity, reader: Identity, stranger: Identity;
 let artifactId = "",
   secondArtifactId = "",
-  strangerArtifactId = "";
+  strangerArtifactId = "",
+  pageRevisionId = "",
+  docId = "",
+  docRevisionId = "",
+  docSha = "",
+  sceneArtifactId = "",
+  sceneRevisionId = "",
+  sceneSha = "";
 let imageArtifactId = "",
   imageSha = "",
   imageBytes = Buffer.alloc(0);
@@ -214,6 +239,26 @@ async function seed(
 const embedView = (id: string, cookie?: string, query = "?embed=1") =>
   request(`/artifact/${id}${query}`, { headers: cookie ? { cookie } : {} });
 
+const shareWith = async (artifactId: string, email: string): Promise<string> => {
+  const grant = await post(`/api/artifacts/${artifactId}/shares`, { email }, owner.cookie);
+  assert.equal(grant.status, 201);
+  return ((await grant.json()) as { id: string }).id;
+};
+
+const removeShare = async (artifactId: string, shareId: string): Promise<void> => {
+  const removed = await request(`/api/artifacts/${artifactId}/shares/${shareId}`, {
+    method: "DELETE",
+    headers: { origin: config.publicOrigin, "content-type": "application/json", cookie: owner.cookie },
+  });
+  assert.equal(removed.status, 200);
+};
+
+const signedAssetUrl = (page: string, artifactId: string, sha256: string): string => {
+  const match = new RegExp(`/artifact/${artifactId}/asset/${sha256}\\?preview=[A-Za-z0-9._~%-]+`).exec(page);
+  assert.ok(match !== null, "the embed page carries the signed asset URL");
+  return match[0];
+};
+
 before(async () => {
   const url = new URL(config.databaseUrl);
   assert.ok(["127.0.0.1", "localhost"].includes(url.hostname));
@@ -253,7 +298,9 @@ before(async () => {
   owner = await identity();
   reader = await identity();
   stranger = await identity();
-  artifactId = (await seed(owner.id)).artifactId;
+  const firstSeed = await seed(owner.id);
+  artifactId = firstSeed.artifactId;
+  pageRevisionId = firstSeed.revisionId;
   secondArtifactId = (await seed(owner.id)).artifactId;
   strangerArtifactId = (await seed(stranger.id)).artifactId;
   const imageSeed = await seed(owner.id, `<!doctype html><p>image holder</p>`);
@@ -286,6 +333,30 @@ before(async () => {
   });
   if (!updated.ok) throw new Error(`image revision refused: ${updated.reason}`);
   usedKeys.push(updated.value.storageKey);
+  const doc = await createDocArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.id,
+    title: "Embed document",
+  });
+  if (!doc.ok) throw new Error(`doc seed refused: ${doc.reason}`);
+  docId = doc.value.artifactId;
+  docRevisionId = doc.value.revisionId;
+  docSha = doc.value.sha256;
+  const sceneContent = canonicalScene(sceneWithImage(imageSha));
+  const sceneSeed = await seed(owner.id, sceneContent, "canvas");
+  sceneArtifactId = sceneSeed.artifactId;
+  sceneRevisionId = sceneSeed.revisionId;
+  sceneSha = digestOf(Buffer.from(sceneContent));
+  const sceneAsset = await storeArtifactAsset({
+    db: database.db,
+    artifactStore: store,
+    artifactId: sceneArtifactId,
+    contentType: "image/png",
+    bytes: imageBytes,
+  });
+  if (!sceneAsset.ok) throw new Error(`scene asset refused: ${sceneAsset.reason}`);
+  usedKeys.push(assetStorageKey(imageSha));
 });
 
 after(async () => {
@@ -664,6 +735,69 @@ test("the built-in administrator endpoint ends the target's embed session, and o
   assert.equal((await embedView(own, cookie)).status, 401);
 });
 
+test("a reader's signed image URL loads without a cookie and follows the current share", async () => {
+  const readerAccount = await identity();
+  const shareId = await shareWith(imageArtifactId, readerAccount.email);
+  const cookie = await embedSession(readerAccount.cookie);
+  const pageReply = await embedView(imageArtifactId, cookie);
+  assert.equal(pageReply.status, 200);
+  const url = signedAssetUrl(await pageReply.text(), imageArtifactId, imageSha);
+  const first = await request(url);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("content-type"), "image/png");
+  assert.equal(first.headers.get("cache-control"), "no-store");
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), imageBytes);
+  const again = await request(url);
+  assert.equal(again.status, 200, "the URL stays live while the session and the access remain");
+  assert.deepEqual(Buffer.from(await again.arrayBuffer()), imageBytes);
+  await removeShare(imageArtifactId, shareId);
+  const removed = await request(url);
+  assert.equal(removed.status, 404, "the same URL answers missing after the share is removed");
+  assert.equal(removed.headers.get("cache-control"), "no-store");
+});
+
+test("a signed image URL answers 404 after the embed session is revoked or the reader is deactivated", async () => {
+  const revokedAccount = await identity();
+  await shareWith(imageArtifactId, revokedAccount.email);
+  const revokedCookie = await embedSession(revokedAccount.cookie);
+  const revokedPage = await embedView(imageArtifactId, revokedCookie);
+  assert.equal(revokedPage.status, 200);
+  const revokedUrl = signedAssetUrl(await revokedPage.text(), imageArtifactId, imageSha);
+  assert.equal((await request(revokedUrl)).status, 200);
+  assert.equal((await post("/api/auth/revoke-sessions", {}, revokedAccount.cookie)).status, 200);
+  assert.equal((await request(revokedUrl)).status, 404, "the signed URL dies with the embed session");
+  assert.equal((await embedView(imageArtifactId, revokedCookie)).status, 401);
+
+  const deactivatedAccount = await identity();
+  await shareWith(imageArtifactId, deactivatedAccount.email);
+  const deactivatedCookie = await embedSession(deactivatedAccount.cookie);
+  const deactivatedPage = await embedView(imageArtifactId, deactivatedCookie);
+  assert.equal(deactivatedPage.status, 200);
+  const deactivatedUrl = signedAssetUrl(await deactivatedPage.text(), imageArtifactId, imageSha);
+  assert.equal((await request(deactivatedUrl)).status, 200);
+  await database.pool.query(`update "user" set status = 'deactivated' where id = $1`, [deactivatedAccount.id]);
+  assert.equal((await request(deactivatedUrl)).status, 404, "the signed URL dies with the reader");
+  assert.equal((await embedView(imageArtifactId, deactivatedCookie)).status, 401);
+});
+
+test("a Design scene's signed image URL loads without a cookie", async () => {
+  const sceneReader = await identity();
+  const shareId = await shareWith(sceneArtifactId, sceneReader.email);
+  const cookie = await embedSession(sceneReader.cookie);
+  const pageReply = await embedView(sceneArtifactId, cookie);
+  assert.equal(pageReply.status, 200);
+  const page = await pageReply.text();
+  assert.ok(page.includes(`data-embed-revision="${sceneRevisionId} 1 ${sceneSha}"`));
+  const url = signedAssetUrl(page, sceneArtifactId, imageSha);
+  const asset = await request(url);
+  assert.equal(asset.status, 200);
+  assert.equal(asset.headers.get("content-type"), "image/png");
+  assert.equal(asset.headers.get("cache-control"), "no-store");
+  assert.deepEqual(Buffer.from(await asset.arrayBuffer()), imageBytes);
+  await removeShare(sceneArtifactId, shareId);
+  assert.equal((await request(url)).status, 404);
+});
+
 test("signing out ends the embed cookie and an unused code, and leaves another user's embed session working", async () => {
   const account = await identity();
   const otherAccount = await identity();
@@ -707,4 +841,47 @@ test("signing out without a usable cookie keeps its answer and revokes nothing",
   assert.equal(invalid.status, 200);
   assert.deepEqual(await invalid.json(), { success: true });
   assert.equal((await embedView(own, cookie)).status, 200);
+});
+
+test("ready embed pages carry the viewer title and current revision, and a pinned page omits the revision", async () => {
+  const cookie = await ownerEmbed();
+  const pageReply = await embedView(artifactId, cookie);
+  assert.equal(pageReply.status, 200);
+  const page = await pageReply.text();
+  assert.ok(page.includes("<title>Artiflow viewer: ready</title>"));
+  assert.ok(page.includes(`data-embed-revision="${pageRevisionId} 1 ${digestOf(Buffer.from(html))}"`));
+  const pinnedReply = await embedView(artifactId, cookie, `?embed=1&revision=${pageRevisionId}`);
+  assert.equal(pinnedReply.status, 200);
+  const pinned = await pinnedReply.text();
+  assert.ok(pinned.includes("<title>Artiflow viewer: ready</title>"));
+  assert.equal(pinned.includes("data-embed-revision"), false);
+  const docReply = await embedView(docId, cookie);
+  assert.equal(docReply.status, 200);
+  const doc = await docReply.text();
+  assert.ok(doc.includes("<title>Artiflow viewer: ready</title>"));
+  assert.ok(doc.includes(`data-embed-revision="${docRevisionId} 1 ${docSha}"`));
+  const pinnedDocReply = await embedView(docId, cookie, `?embed=1&revision=${docRevisionId}`);
+  assert.equal(pinnedDocReply.status, 200);
+  assert.equal((await pinnedDocReply.text()).includes("data-embed-revision"), false);
+});
+
+test("embed login and denied titles name their state, and non-embed titles stay unchanged", async () => {
+  const login = await request(`/artifact/${artifactId}?embed=1`, { headers: { accept: "text/html" } });
+  assert.equal(login.status, 401);
+  assert.ok((await login.text()).includes("<title>Artiflow viewer: login</title>"));
+  const cookie = await ownerEmbed();
+  const denied = await embedView(strangerArtifactId, cookie);
+  assert.equal(denied.status, 403);
+  assert.ok((await denied.text()).includes("<title>Artiflow viewer: denied</title>"));
+  const token = await earnToken(owner.cookie, "artifacts:read", resource);
+  const plainPage = await request(`/artifact/${artifactId}`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(plainPage.status, 200);
+  const plainPageHtml = await plainPage.text();
+  assert.ok(plainPageHtml.includes("<title>Artifact</title>"));
+  assert.equal(plainPageHtml.includes("Artiflow viewer"), false);
+  const plainDoc = await request(`/artifact/${docId}`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(plainDoc.status, 200);
+  const plainDocHtml = await plainDoc.text();
+  assert.ok(plainDocHtml.includes("<title>Document</title>"));
+  assert.equal(plainDocHtml.includes("Artiflow viewer"), false);
 });

@@ -28,6 +28,10 @@ function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+async function resolvedUser(sessions: ReturnType<typeof createEmbedSessions>, token: string): Promise<string | null> {
+  return (await sessions.resolve(token))?.userId ?? null;
+}
+
 async function seedUser(
   database: Database,
   options: { status?: "active" | "deactivated"; banned?: boolean } = {},
@@ -97,7 +101,11 @@ integration("mint issues a high-entropy opaque code and exchange returns a sessi
   assert.ok(token !== null);
   assert.equal(token.length, 43);
   assert.match(token, /^[A-Za-z0-9_-]+$/);
-  assert.equal(await sessions.resolve(token), userId);
+  const resolved = await sessions.resolve(token);
+  assert.ok(resolved !== null);
+  assert.equal(resolved.userId, userId);
+  assert.equal(typeof resolved.id, "string");
+  assert.ok(resolved.id.length > 0);
 });
 
 integration("the exchange stores only the sha256 of the code and the token", async () => {
@@ -126,7 +134,7 @@ integration("a code is single use: the second exchange is refused", async () => 
   assert.ok(first !== null);
   const second = await sessions.exchange(code);
   assert.equal(second, null);
-  assert.equal(await sessions.resolve(first), userId);
+  assert.equal(await resolvedUser(sessions, first), userId);
 });
 
 integration("concurrent exchanges of the same code grant exactly one session", async () => {
@@ -159,12 +167,16 @@ integration("a session that has expired no longer resolves", async () => {
 
   const token = await sessions.exchange(await sessions.mint(userId));
   assert.ok(token !== null);
-  assert.equal(await sessions.resolve(token), userId);
+  const session = await sessions.resolve(token);
+  assert.ok(session !== null);
+  assert.equal(session.userId, userId);
+  assert.deepEqual(await sessions.resolveById(session.id), session);
   await database.db
     .update(embedSessions)
     .set({ expiresAt: new Date(Date.now() - 1_000) })
     .where(eq(embedSessions.userId, userId));
   assert.equal(await sessions.resolve(token), null);
+  assert.equal(await sessions.resolveById(session.id), null);
 });
 
 integration("the code and session carry the expected time to live", async () => {
@@ -211,7 +223,11 @@ integration("sessions are bound to origin and purpose, not to an artifact", asyn
   assert.equal("artifactId" in row, false, "the session row has no artifact binding");
 
   assert.equal(await secondOrigin.resolve(token), null, "another origin cannot resolve the session");
-  assert.equal(await firstOrigin.resolve(token), userId);
+  const session = await firstOrigin.resolve(token);
+  assert.ok(session !== null);
+  assert.equal(session.userId, userId);
+  assert.equal(await secondOrigin.resolveById(session.id), null, "another origin cannot resolve the session by id");
+  assert.deepEqual(await firstOrigin.resolveById(session.id), session);
 });
 
 integration("resolve refuses a deactivated user", async () => {
@@ -220,10 +236,14 @@ integration("resolve refuses a deactivated user", async () => {
 
   const token = await sessions.exchange(await sessions.mint(userId));
   assert.ok(token !== null);
-  assert.equal(await sessions.resolve(token), userId);
+  const session = await sessions.resolve(token);
+  assert.ok(session !== null);
+  assert.equal(session.userId, userId);
+  assert.deepEqual(await sessions.resolveById(session.id), session);
 
   await database.db.update(user).set({ status: "deactivated" }).where(eq(user.id, userId));
   assert.equal(await sessions.resolve(token), null);
+  assert.equal(await sessions.resolveById(session.id), null);
 });
 
 integration("resolve refuses a banned user", async () => {
@@ -232,10 +252,14 @@ integration("resolve refuses a banned user", async () => {
 
   const token = await sessions.exchange(await sessions.mint(userId));
   assert.ok(token !== null);
-  assert.equal(await sessions.resolve(token), userId);
+  const session = await sessions.resolve(token);
+  assert.ok(session !== null);
+  assert.equal(session.userId, userId);
+  assert.deepEqual(await sessions.resolveById(session.id), session);
 
   await database.db.update(user).set({ banned: true }).where(eq(user.id, userId));
   assert.equal(await sessions.resolve(token), null);
+  assert.equal(await sessions.resolveById(session.id), null);
 });
 
 integration("revoke invalidates sessions and pending codes for the user", async () => {
@@ -250,10 +274,13 @@ integration("revoke invalidates sessions and pending codes for the user", async 
   const otherToken = await other.exchange(await other.mint(otherUserId));
   assert.ok(otherToken !== null);
 
+  const revokedSession = await sessions.resolve(token);
+  assert.ok(revokedSession !== null);
   await sessions.revoke(userId);
   assert.equal(await sessions.resolve(token), null, "a revoked session no longer resolves");
+  assert.equal(await sessions.resolveById(revokedSession.id), null, "a revoked session no longer resolves by id");
   assert.equal(await sessions.exchange(pendingCode), null, "a pending code is revoked with the user");
-  assert.equal(await other.resolve(otherToken), otherUserId, "another user's sessions survive");
+  assert.equal(await resolvedUser(other, otherToken), otherUserId, "another user's sessions survive");
 
   const userIdRows = await database.db.select().from(embedSessions).where(eq(embedSessions.userId, userId));
   assert.equal(userIdRows.length, 0);
@@ -287,11 +314,26 @@ integration("the next mint sweeps expired codes and sessions", async () => {
   assert.equal(codeRows.length, 0, "the expired code row is swept");
   const sessionRows = await database.db.select().from(embedSessions).where(eq(embedSessions.userId, expiredUser));
   assert.equal(sessionRows.length, 0, "the expired session row is swept");
-  assert.equal(await sessions.resolve(activeToken), activeUser, "the live session survives the sweep");
+  assert.equal(await resolvedUser(sessions, activeToken), activeUser, "the live session survives the sweep");
 });
 
 integration("resolve returns null for an unknown token", async () => {
   const sessions = createEmbedSessions(database.db, "https://embed.example");
   assert.equal(await sessions.resolve("not-a-real-token"), null);
+  assert.equal(await sessions.resolveById(randomUUID()), null);
+  assert.equal(await sessions.resolveById("not-a-uuid"), null);
   assert.equal(await sessions.exchange("not-a-real-code"), null);
+});
+
+integration("resolveById returns the session record for a live session of the same scope", async () => {
+  const sessions = createEmbedSessions(database.db, "https://embed.example");
+  const userId = await seedUser(database);
+
+  const token = await sessions.exchange(await sessions.mint(userId));
+  assert.ok(token !== null);
+  const resolved = await sessions.resolve(token);
+  assert.ok(resolved !== null);
+  assert.equal(resolved.userId, userId);
+  assert.deepEqual(await sessions.resolveById(resolved.id), { id: resolved.id, userId });
+  assert.equal(await sessions.resolveById(randomUUID()), null);
 });
