@@ -1,4 +1,4 @@
-import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
+import type { ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import * as freshness from "@artiflow/domain/freshness";
 import {
   createArtifactPoller,
@@ -10,6 +10,18 @@ import {
 
 export type ArtifactMetadataRead = (artifactId: string, signal: AbortSignal) => Promise<unknown>;
 
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object";
+
+const readMetadata = (value: unknown): ArtifactMetadata => {
+  if (!isRecord(value)) throw new Error("Artiflow metadata is invalid");
+  const { artifactId, revisionId, revisionNumber, sha256 } = value;
+  if (typeof artifactId !== "string" || typeof revisionId !== "string" || typeof sha256 !== "string")
+    throw new Error("Artiflow metadata is invalid");
+  if (typeof revisionNumber !== "number" || !Number.isInteger(revisionNumber) || revisionNumber <= 0)
+    throw new Error("Artiflow metadata is invalid");
+  return value as unknown as ArtifactMetadata;
+};
+
 export type ArtifactTransportOptions = {
   artifactId: string;
   metadata: ArtifactMetadataRead;
@@ -20,7 +32,7 @@ export function createArtifactTransport(options: ArtifactTransportOptions): Poll
   let observed: { revisionId: string; sha256: string } | null = null;
   return {
     async getMetadata() {
-      const metadata = artifactMetadataSchema.parse(await options.metadata(options.artifactId, options.signal));
+      const metadata = readMetadata(await options.metadata(options.artifactId, options.signal));
       if (metadata.artifactId !== options.artifactId)
         throw new Error(`Artiflow metadata for ${metadata.artifactId}, expected ${options.artifactId}`);
       observed = { revisionId: metadata.revisionId, sha256: metadata.sha256 };

@@ -268,6 +268,24 @@ test("the prepack guard refuses a GUI manifest whose version differs from packag
   }
 });
 
+test("the prepack guard requires the exact GUI capability list", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteGuiManifest(root, (source) =>
+      source.replace(/^capabilities = .*$/m, 'capabilities = ["server-rpc", "embeds", "secrets"]'),
+    );
+    await refusedByGuard(root, /GUI manifest capabilities must be server-rpc, embeds/);
+    await rewriteGuiManifest(root, (source) => source.replace(/^capabilities = .*$/m, 'capabilities = ["server-rpc"]'));
+    await refusedByGuard(root, /GUI manifest capabilities must be server-rpc, embeds/);
+    await rewriteGuiManifest(root, (source) =>
+      source.replace(/^capabilities = .*$/m, 'capabilities = ["server-rpc", "embeds"]'),
+    );
+    await acceptsGuard(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the prepack guard refuses a GUI bundle that requires an npm package", async () => {
   const root = await packLayout();
   try {

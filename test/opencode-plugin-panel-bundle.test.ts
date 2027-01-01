@@ -174,8 +174,98 @@ test("the built panel registers its contributions and drives index, command and 
         return { ok: true, status: 200, json: { output: { url: "https://artiflow.example" } }, text: "" };
       if (method === "associated.list") return { ok: true, status: 200, json: { output: listEntries }, text: "" };
       if (method === "viewer.opened") return { ok: true, status: 200, json: { output: { accepted: true } }, text: "" };
+      if (method === "viewer.embedUrl")
+        return {
+          ok: true,
+          status: 200,
+          json: { output: { url: "https://artiflow.example/api/viewer/exchange#code=1" } },
+          text: "",
+        };
+      if (method === "viewer.metadata")
+        return {
+          ok: true,
+          status: 200,
+          json: {
+            output: {
+              metadata: {
+                artifactId: "a",
+                revisionId: "rev-1",
+                revisionNumber: 1,
+                kind: "html",
+                sha256: "bytes",
+                sizeBytes: 12,
+              },
+            },
+          },
+          text: "",
+        };
+      if (method === "viewer.attached")
+        return { ok: true, status: 200, json: { output: { attached: true } }, text: "" };
+      if (method === "viewer.consent") return { ok: true, status: 200, json: { output: { ok: true } }, text: "" };
       return { ok: false, status: 404, text: "unknown method", error: "unknown method" };
     },
+  };
+  const embedOptions: {
+    url?: string;
+    width?: number;
+    height?: number;
+  }[] = [];
+  const embedsCreated: string[] = [];
+  const embedsClosed: string[] = [];
+  const embedsReloaded: string[] = [];
+  const embedsNavigated: { id: string; url: string }[] = [];
+  const embedsEvaluated: { id: string; js: string }[] = [];
+  const embedStates = new Map<
+    string,
+    { status: string; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }
+  >();
+  let embedNextId = 1;
+  let embedEvalResult: unknown = { state: "pending", artifact: undefined, open: undefined };
+  let embedEvalError = false;
+  const embedsChanged = fakeSignal();
+  const embedsService = {
+    Available: () => true,
+    async CreateAsync(options: { url?: string; width?: number; height?: number }) {
+      embedOptions.push(options);
+      const id = `embed-${embedNextId++}`;
+      embedsCreated.push(id);
+      embedStates.set(id, {
+        status: "loading",
+        url: options.url ?? "",
+        title: "",
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+      });
+      return id;
+    },
+    Navigate(id: string, url: string) {
+      embedsNavigated.push({ id, url });
+      const state = embedStates.get(id);
+      if (!state) throw new Error("gone");
+      state.url = url;
+      state.status = "loading";
+    },
+    Reload(id: string) {
+      embedsReloaded.push(id);
+    },
+    Close(id: string) {
+      embedsClosed.push(id);
+      embedStates.delete(id);
+    },
+    State(id: string) {
+      const state = embedStates.get(id);
+      if (!state) throw new Error("gone");
+      return { ...state };
+    },
+    async EvalAsync(id: string, js: string) {
+      embedsEvaluated.push({ id, js });
+      if (!embedStates.has(id)) throw new Error("gone");
+      if (embedEvalError) throw new Error("eval failed");
+      return embedEvalResult;
+    },
+    Changed: embedsChanged,
+    Message: fakeSignal(),
   };
   const localSession = {
     id: "s",
@@ -199,7 +289,7 @@ test("the built panel registers its contributions and drives index, command and 
     OpenPanel(panelId: string, options?: unknown) {
       layoutCalls.push({ panelId, options });
     },
-    PanelState: () => "visible",
+    PanelState: (panelId: string) => (panelId === `artiflow:${panelProps.instance}` ? "visible" : "closed"),
   };
   const openedUrls: string[] = [];
   const system = {
@@ -259,11 +349,13 @@ test("the built panel registers its contributions and drives index, command and 
     System: system,
     Toast: toast,
     Store: store,
+    Embeds: embedsService,
   };
   const panels: {
     id?: string;
     render?: (view: unknown, props: unknown) => unknown;
     list?: (id: string, open: string[]) => unknown;
+    onClose?: (props: unknown) => void;
   }[] = [];
   const commands: { id?: string; run?: () => unknown }[] = [];
   const settingsPages: { id?: string }[] = [];
@@ -281,6 +373,7 @@ test("the built panel registers its contributions and drives index, command and 
       id?: string;
       render?: (view: unknown, props: unknown) => unknown;
       list?: (id: string, open: string[]) => unknown;
+      onClose?: (props: unknown) => void;
     }) {
       panels.push(spec);
       return { Withdraw() {}, Refresh() {} };
@@ -341,7 +434,7 @@ test("the built panel registers its contributions and drives index, command and 
   assert.equal(settingsPages.length, 1);
   assert.equal(settingsPages[0]?.id, "artiflow");
   await flush();
-  assert.deepEqual(rpcCalls, []);
+  assert.deepEqual(plain(rpcCalls), []);
   routed = localSession;
   routedChanged.Fire(localSession);
   await flush();
@@ -404,5 +497,56 @@ test("the built panel registers its contributions and drives index, command and 
   assert.equal(toasts[0]?.title, "Artiflow: artifact created");
   await flush();
   assert.equal(toasts.length, 1);
+
+  const artifactProps = { ...panelProps, instance: "artifact:a" };
+  panelProps.instance = "artifact:a";
+  const firstArtifactRender = renderPanel();
+  collectNodes(firstArtifactRender);
+  flushDeferred();
+  await flush();
+  assert.equal(rpcCalls.filter((call) => call.method === "viewer.embedUrl").length, 1);
+  assert.equal(embedsCreated.length, 1);
+  assert.equal(embedOptions[0]?.url, "https://artiflow.example/api/viewer/exchange#code=1");
+  assert.equal(typeof embedOptions[0]?.width, "number");
+  assert.equal(typeof embedOptions[0]?.height, "number");
+  const embeddedRender = renderPanel();
+  const embedNodes = collectNodes(embeddedRender).filter((node) => node.type === "embed");
+  assert.equal(embedNodes.length, 1);
+  const embedNode = embedNodes[0]!;
+  assert.equal((embedNode.args[0] as { embed: string }).embed, "embed-1");
+  assert.equal((embedNode.args[0] as { label: string }).label, "Alpha");
+
+  embedEvalResult = { state: "login", artifact: "a", open: undefined };
+  timers.advance(500);
+  await flush();
+  timers.advance(500);
+  await flush();
+  assert.equal(rpcCalls.filter((call) => call.method === "viewer.embedUrl").length, 2);
+  assert.equal(embedsCreated.length, 1);
+  assert.deepEqual(embedsNavigated.at(-1), {
+    id: "embed-1",
+    url: "https://artiflow.example/api/viewer/exchange#code=1",
+  });
+  const signInRender = renderPanel();
+  const signInNodes = collectNodes(signInRender);
+  assert.ok(
+    signInNodes.some((node) => node.type === "text" && node.args[0] === "Sign in to Artiflow to view this artifact."),
+  );
+  assert.ok(
+    signInNodes.some(
+      (node) => node.type === "button" && (node.args[0] as { text: string }).text === "Sign in to Artiflow",
+    ),
+  );
+  assert.ok(
+    signInNodes.some((node) => node.type === "button" && (node.args[0] as { text: string }).text === "Open in browser"),
+  );
+  assert.equal(signInNodes.filter((node) => node.type === "embed").length, 0);
+
+  panels[0]?.onClose?.({ ...artifactProps, active: false });
+  assert.deepEqual(embedsClosed, ["embed-1"]);
+
+  const attachedCall = rpcCalls.find((call) => call.method === "viewer.attached");
+  assert.equal(typeof (attachedCall?.input as { clientId?: string } | undefined)?.clientId, "string");
+
   abort.abort();
 });

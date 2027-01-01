@@ -249,6 +249,8 @@ test("the exchange page embeds no code and forbids framing", async () => {
   assert.ok(csp !== null);
   assert.equal(csp.includes("frame-ancestors 'none'"), true);
   assert.equal(page.headers.get("content-type")?.startsWith("text/html"), true);
+  assert.equal(page.text.includes("window.opencode"), true);
+  assert.equal(page.text.includes("This page only works inside OpenCode."), true);
 });
 
 test("unsupported methods on the viewer paths answer 405", async () => {

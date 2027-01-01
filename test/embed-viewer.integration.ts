@@ -3,6 +3,7 @@ import net from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -320,6 +321,87 @@ after(async () => {
       await admin.end();
     }
   }
+});
+
+const runExchangePage = (
+  script: string,
+  options: { embedded: boolean; bridgeAfter?: number; code?: string; artifactId?: string },
+) => {
+  const code = options.code ?? "C".repeat(43);
+  const artifact = options.artifactId ?? artifactId;
+  const historyCalls: Array<[null, string, string]> = [];
+  const replaces: string[] = [];
+  const attributes = new Map<string, string>();
+  const fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
+  const location = {
+    hash: `#code=${code}&artifactId=${artifact}`,
+    pathname: "/api/viewer/exchange",
+    search: "",
+    replace: (url: string) => {
+      replaces.push(url);
+    },
+  };
+  const history = {
+    replaceState: (state: null, title: string, url: string) => {
+      historyCalls.push([state, title, url]);
+    },
+  };
+  const document = {
+    title: "Artiflow viewer",
+    documentElement: {
+      setAttribute: (name: string, value: string) => {
+        attributes.set(name, value);
+      },
+    },
+    body: { textContent: "" },
+  };
+  const window: Record<string, unknown> = {
+    addEventListener: () => {},
+    location,
+    ...(options.embedded ? { opencode: {} } : {}),
+  };
+  const fetch = (url: string, init?: RequestInit) => {
+    fetchCalls.push({ url, init });
+    return Promise.resolve({ ok: true });
+  };
+  const timers: (() => void)[] = [];
+  const setTimeout = (run: () => void) => timers.push(run);
+  runInNewContext(script, { window, document, location, history, URL, URLSearchParams, fetch, setTimeout });
+  let turns = 0;
+  for (let run = timers.shift(); run !== undefined; run = timers.shift()) {
+    turns += 1;
+    if (turns === options.bridgeAfter) window.opencode = {};
+    run();
+  }
+  return { code, fetchCalls, historyCalls, replaces, attributes, document };
+};
+
+test("the exchange page runs only inside OpenCode and never sends a code without it", async () => {
+  const response = await request("/api/viewer/exchange");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.equal(html.includes("window.opencode"), true);
+  assert.equal(html.includes("This page only works inside OpenCode."), true);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+  assert.ok(script.length > 0);
+  const outside = runExchangePage(script, { embedded: false });
+  assert.equal(outside.fetchCalls.length, 0);
+  assert.equal(outside.attributes.get("data-embed-state"), "denied");
+  assert.equal(outside.document.title, "Artiflow viewer");
+  assert.equal(outside.document.body.textContent, "This page only works inside OpenCode.");
+  assert.deepEqual(outside.historyCalls, [[null, "", "/api/viewer/exchange"]]);
+  const late = runExchangePage(script, { embedded: false, bridgeAfter: 20 });
+  assert.equal(late.fetchCalls.length, 1);
+  assert.deepEqual(late.historyCalls, [[null, "", "/api/viewer/exchange"]]);
+  const inside = runExchangePage(script, { embedded: true });
+  assert.equal(inside.attributes.get("data-embed-state"), "pending");
+  assert.equal(inside.fetchCalls.length, 1);
+  assert.equal(inside.fetchCalls[0]?.url, "/api/viewer/exchange");
+  assert.equal(inside.fetchCalls[0]?.init?.method, "POST");
+  assert.equal(inside.fetchCalls[0]?.init?.body, JSON.stringify({ code: inside.code }));
+  assert.deepEqual(inside.historyCalls, [[null, "", "/api/viewer/exchange"]]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(inside.replaces, [`/artifact/${artifactId}?embed=1`]);
 });
 
 test("bootstrap with an OAuth token exchanges into a cookie that reads the server viewer", async () => {

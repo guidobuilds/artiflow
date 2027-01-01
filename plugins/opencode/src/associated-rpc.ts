@@ -2,7 +2,28 @@ import type { Rpc } from "@opencode/schema/rpc";
 import { Schema } from "effect";
 
 const Action = Schema.Literals(["created", "updated"]);
-const Consent = Schema.Union([Schema.Struct({ token: Schema.String }), Schema.Struct({ error: Schema.String })]);
+const Consent = Schema.Union([Schema.Struct({ ok: Schema.Literals([true]) }), Schema.Struct({ error: Schema.String })]);
+const ViewerEmbedUrl = Schema.Union([
+  Schema.Struct({ url: Schema.String }),
+  Schema.Struct({ error: Schema.Literals(["login"]) }),
+  Schema.Struct({ error: Schema.Literals(["unavailable"]), message: Schema.String }),
+]);
+const ViewerMetadata = Schema.Struct({
+  artifactId: Schema.String,
+  revisionId: Schema.String,
+  revisionNumber: Schema.Number,
+  kind: Schema.String,
+  sha256: Schema.String,
+  sizeBytes: Schema.Number,
+  title: Schema.optional(Schema.String),
+});
+const ViewerMetadataOutput = Schema.Union([
+  Schema.Struct({ metadata: ViewerMetadata }),
+  Schema.Struct({ error: Schema.Literals(["login"]) }),
+  Schema.Struct({ error: Schema.Literals(["missing"]) }),
+  Schema.Struct({ error: Schema.Literals(["denied"]) }),
+  Schema.Struct({ error: Schema.Literals(["unavailable"]) }),
+]);
 const Entry = Schema.Struct({
   artifactId: Schema.String,
   title: Schema.optional(Schema.String),
@@ -14,13 +35,17 @@ const Entry = Schema.Struct({
 export const Associated = {
   id: "artiflow.associated",
   methods: {
-    "viewer.token": {
-      input: Schema.toStandardSchemaV1(Schema.Struct({})),
-      output: Schema.toStandardSchemaV1(Schema.NullOr(Schema.String)),
-    },
     "viewer.consent": {
       input: Schema.toStandardSchemaV1(Schema.Struct({})),
       output: Schema.toStandardSchemaV1(Consent),
+    },
+    "viewer.embedUrl": {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ artifactId: Schema.String })),
+      output: Schema.toStandardSchemaV1(ViewerEmbedUrl),
+    },
+    "viewer.metadata": {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ artifactId: Schema.String })),
+      output: Schema.toStandardSchemaV1(ViewerMetadataOutput),
     },
     "viewer.attached": {
       input: Schema.toStandardSchemaV1(

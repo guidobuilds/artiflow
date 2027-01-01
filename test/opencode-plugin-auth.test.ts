@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { ArtiflowAuth, authorizationUrl, registrationBody, type SavedAuth } from "@artiflow/plugin-core/auth";
+import { ArtifactRefusal } from "@artiflow/plugin-core/core";
 
 const base = "https://artifacts.example";
 const resource = `${base}/api/v1`;
@@ -40,12 +41,12 @@ const fail = (reason: string) => async () => {
 test("credentials live in the SDK key space and the legacy token key is never read", async () => {
   const store = storage({ [legacyKey]: saved("legacy-access", "legacy-refresh") });
   const auth = new ArtiflowAuth(base, store, fail("no network for a legacy-only credential"), fail("no consent"));
-  assert.equal(await auth.viewerToken(), null);
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
   assert.deepEqual(store.reads, [sdkKey]);
   assert.deepEqual(store.writes, []);
 });
 
-test("the viewer token is proven against the /api/v1 resource and needs no consent", async () => {
+test("silentApi is proven against the /api/v1 resource and needs no consent", async () => {
   const store = storage({ [sdkKey]: saved("access", "refresh") });
   const seen: string[] = [];
   const auth = new ArtiflowAuth(
@@ -62,20 +63,20 @@ test("the viewer token is proven against the /api/v1 resource and needs no conse
     },
     fail("no viewer consent"),
   );
-  assert.equal(await auth.viewerToken(), "access");
+  assert.deepEqual(await auth.silentApi((api) => api.probe()), { value: undefined });
   assert.deepEqual(seen, [`${base}/api/v1/artifacts`]);
   assert.ok(!seen.some((url) => url.includes("/mcp")), "the probe must not touch the MCP endpoint");
   assert.deepEqual(store.writes, []);
 });
 
-test("viewer token without stored credentials returns null without consent or network", async () => {
+test("silentApi without stored credentials returns null without consent or network", async () => {
   const store = storage();
   const auth = new ArtiflowAuth(base, store, fail("no probe without credentials"), fail("no viewer consent"));
-  assert.equal(await auth.viewerToken(), null);
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
   assert.deepEqual(store.writes, []);
 });
 
-test("viewer refresh shares tool serialization and persists rotating credentials before retry and return", async () => {
+test("silent refresh shares tool serialization and persists rotating credentials before retry and return", async () => {
   const store = storage({ [sdkKey]: saved("expired", "old-refresh") });
   let refreshes = 0;
   const auth = new ArtiflowAuth(
@@ -94,29 +95,41 @@ test("viewer refresh shares tool serialization and persists rotating credentials
     },
     fail("no consent"),
   );
-  assert.deepEqual(await Promise.all([auth.viewerToken(), auth.api((api) => api.probe())]), ["fresh", undefined]);
+  assert.deepEqual(await Promise.all([auth.silentApi((api) => api.probe()), auth.api((api) => api.probe())]), [
+    { value: undefined },
+    undefined,
+  ]);
   assert.equal(refreshes, 1);
   assert.deepEqual(store.writes, [{ key: sdkKey, value: saved("fresh", "rotated") }]);
 });
 
 for (const failure of ["http", "network"])
-  test(`viewer refreshes after ${failure} probe failure before returning a token`, async () => {
+  test(`silentApi lets a ${failure} failure through without refreshing`, async () => {
     const store = storage({ [sdkKey]: saved("old", "refresh") });
+    let refreshes = 0;
     const auth = new ArtiflowAuth(base, store, async (url, init) => {
-      if (url === `${base}/api/auth/oauth2/token`)
+      if (url === `${base}/api/auth/oauth2/token`) {
+        refreshes++;
         return Response.json({ access_token: "fresh", refresh_token: "rotated" });
+      }
       if (new Headers(init?.headers).get("authorization") === "Bearer old") {
         if (failure === "network") throw new Error("probe unavailable");
         return new Response(null, { status: 503 });
       }
-      assert.equal(store.writes.length, 1);
-      return Response.json({ artifacts: [] });
+      assert.fail("a non-unauthorized failure must not retry with a new token");
     });
-    assert.equal(await auth.viewerToken(), "fresh");
-    assert.equal(store.writes.length, 1);
+    await assert.rejects(
+      auth.silentApi((api) => api.probe()),
+      (error: unknown) => {
+        if (failure === "network") return error instanceof Error && error.message === "probe unavailable";
+        return error instanceof ArtifactRefusal && error.body.error === "http";
+      },
+    );
+    assert.equal(refreshes, 0);
+    assert.deepEqual(store.writes, []);
   });
 
-test("viewer rejected token without refresh falls back without consent or storage mutation", async () => {
+test("silentApi rejected token without refresh falls back without consent or storage mutation", async () => {
   const store = storage({ [sdkKey]: saved("expired") });
   const auth = new ArtiflowAuth(
     base,
@@ -124,11 +137,11 @@ test("viewer rejected token without refresh falls back without consent or storag
     async () => new Response(null, { status: 401 }),
     fail("no viewer consent"),
   );
-  assert.equal(await auth.viewerToken(), null);
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
   assert.deepEqual(store.writes, []);
 });
 
-test("viewer failed refresh returns null instead of rejecting, and preserves the credential", async () => {
+test("silentApi answers null for a refused refresh and preserves the credential", async () => {
   const store = storage({ [sdkKey]: saved("expired", "revoked") });
   let probes = 0;
   let refreshes = 0;
@@ -145,13 +158,13 @@ test("viewer failed refresh returns null instead of rejecting, and preserves the
     },
     fail("must not open browser"),
   );
-  assert.equal(await auth.viewerToken(), null);
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
   assert.equal(probes, 1);
   assert.equal(refreshes, 1);
   assert.deepEqual(store.writes, []);
 });
 
-test("viewer token storage failure returns null instead of rejecting the RPC", async () => {
+test("silentApi storage read failure returns null instead of rejecting", async () => {
   const auth = new ArtiflowAuth(
     base,
     {
@@ -163,10 +176,32 @@ test("viewer token storage failure returns null instead of rejecting the RPC", a
     fail("no network without a credential"),
     fail("no viewer consent"),
   );
-  assert.equal(await auth.viewerToken(), null);
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
 });
 
-test("consent returns the stored token silently and never opens a browser for a working credential", async () => {
+test("silentApi storage write failure returns null instead of rejecting", async () => {
+  const store = storage({ [sdkKey]: saved("expired", "old-refresh") });
+  const auth = new ArtiflowAuth(
+    base,
+    {
+      get: store.get,
+      async set() {
+        throw new Error("storage unavailable");
+      },
+    },
+    async (url, init) => {
+      if (url === `${base}/api/auth/oauth2/token`)
+        return Response.json({ access_token: "fresh", refresh_token: "rotated" });
+      if (new Headers(init?.headers).get("authorization") === "Bearer expired")
+        return new Response(null, { status: 401 });
+      assert.fail("the operation must not retry after a storage failure");
+    },
+    fail("no viewer consent"),
+  );
+  assert.equal(await auth.silentApi((api) => api.probe()), null);
+});
+
+test("consent answers ok for a working credential and never opens a browser for it", async () => {
   const store = storage({ [sdkKey]: saved("access", "refresh") });
   const auth = new ArtiflowAuth(
     base,
@@ -178,7 +213,7 @@ test("consent returns the stored token silently and never opens a browser for a 
     },
     fail("consent must not open a browser when the stored token works"),
   );
-  assert.deepEqual(await auth.consent(), { token: "access" });
+  assert.deepEqual(await auth.consent(), { ok: true });
   assert.deepEqual(store.writes, []);
 });
 
@@ -215,9 +250,9 @@ test("consent replaces a dead credential under the SDK key and the viewer then l
     fail("the injected consent flow replaces the browser"),
     async () => saved("consented", "rotated"),
   );
-  assert.deepEqual(await auth.consent(), { token: "consented" });
+  assert.deepEqual(await auth.consent(), { ok: true });
   assert.deepEqual(store.writes, [{ key: sdkKey, value: saved("consented", "rotated") }]);
-  assert.equal(await auth.viewerToken(), "consented");
+  assert.deepEqual(await auth.silentApi((api) => api.probe()), { value: undefined });
 });
 
 test("concurrent operations serialize rotating refresh tokens and persist before retry", async () => {
@@ -433,4 +468,22 @@ test("a connection stored before scopes were recorded is reauthorized once, neve
   await auth.api(operation, undefined, commentScope);
   assert.equal(consents, 1, "one explicit reauthorization, then the granted scope is reused");
   assert.deepEqual(seen, ["Bearer consented", "Bearer consented"]);
+});
+
+test("silentApi answers null for a refused refresh and keeps a server failure as an error", async () => {
+  const answer = (status: number) => {
+    const auth = new ArtiflowAuth(
+      base,
+      storage({ [sdkKey]: saved("expired", "old-refresh") }),
+      (async (input) =>
+        String(input).endsWith("/oauth2/token")
+          ? new Response(null, { status })
+          : new Response(null, { status: 401 })) as typeof fetch,
+      fail("no consent"),
+    );
+    return auth.silentApi((api) => api.viewerCode());
+  };
+  assert.equal(await answer(400), null);
+  assert.equal(await answer(401), null);
+  await assert.rejects(answer(503), /HTTP 503/);
 });

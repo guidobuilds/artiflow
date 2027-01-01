@@ -101,6 +101,14 @@ const tomlString = (source, key) => {
   return match ? match[1] : undefined;
 };
 
+const tomlArray = (source, key) => {
+  const match = new RegExp(`^${key}\\s*=\\s*\\[([^\\]]*)\\]\\s*$`, "m").exec(source);
+  if (!match) return undefined;
+  return [...match[1].matchAll(/"([^"]*)"/g)].map((item) => item[1]);
+};
+
+const GUI_CAPABILITIES = ["server-rpc", "embeds"];
+
 const verifyGuiManifest = (manifest) => {
   const manifestPath = join(packageRoot, "gui/plugin.toml");
   if (!existsSync(manifestPath)) throw new Error(`Artiflow packaging: GUI manifest not found: ${manifestPath}`);
@@ -124,6 +132,13 @@ const verifyGuiManifest = (manifest) => {
     throw new Error(
       `Artiflow packaging: GUI manifest contract ${contract ?? "missing"} is not ${GUI_VERSION_CONTRACT}`,
     );
+  const capabilities = tomlArray(source, "capabilities");
+  if (
+    !capabilities ||
+    capabilities.length !== GUI_CAPABILITIES.length ||
+    !capabilities.every((capability, index) => capability === GUI_CAPABILITIES[index])
+  )
+    throw new Error(`Artiflow packaging: GUI manifest capabilities must be ${GUI_CAPABILITIES.join(", ")}`);
   const bundle = readFileSync(entryPath, "utf8");
   const specifiers = [...bundle.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]);
   const unexpected = [

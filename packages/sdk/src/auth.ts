@@ -2,6 +2,10 @@ export class Unauthorized extends Error {
   override name = "Unauthorized";
 }
 
+export class CredentialRejected extends Error {
+  override name = "CredentialRejected";
+}
+
 export type OAuthTokens = { access_token: string; refresh_token?: string; scope?: string };
 export type SavedAuth = { client: { client_id: string }; tokens: OAuthTokens; scope?: string };
 export type AuthStorage = { get(key: string): Promise<unknown>; set(key: string, value: SavedAuth): Promise<void> };
@@ -64,7 +68,12 @@ export function createSdkAuth(options: SdkAuthOptions): SdkAuth {
       body: new URLSearchParams(params),
       signal: signalWithTimeout,
     });
-    if (!response.ok) throw new Error(`Artiflow OAuth token request failed (HTTP ${response.status})`);
+    if (!response.ok) {
+      const message = `Artiflow OAuth token request failed (HTTP ${response.status})`;
+      if (params.grant_type === "refresh_token" && (response.status === 400 || response.status === 401))
+        throw new CredentialRejected(message);
+      throw new Error(message);
+    }
     const tokens = (await response.json()) as OAuthTokens;
     if (!tokens.access_token) throw new Error("Artiflow OAuth returned no access_token");
     return tokens;

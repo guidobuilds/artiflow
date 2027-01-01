@@ -128,6 +128,22 @@ test("non-canonical metadata and another artifact's metadata are rejected", asyn
   });
   await assert.rejects(() => partial.getMetadata({ artifactId: "art-1" }));
 
+  for (const invalid of [
+    { ...md(1, "bytes-A"), artifactId: 4 },
+    { ...md(1, "bytes-A"), revisionId: null },
+    { ...md(1, "bytes-A"), sha256: 12 },
+    { ...md(1, "bytes-A"), revisionNumber: 0 },
+    { ...md(1, "bytes-A"), revisionNumber: -1 },
+    { ...md(1, "bytes-A"), revisionNumber: 1.5 },
+  ]) {
+    const transport = createArtifactTransport({
+      artifactId: "art-1",
+      metadata: fakeMetadata(async () => invalid).metadata,
+      signal: new AbortController().signal,
+    });
+    await assert.rejects(() => transport.getMetadata({ artifactId: "art-1" }));
+  }
+
   const other = createArtifactTransport({
     artifactId: "art-1",
     metadata: fakeMetadata(async () => ({ ...md(1, "bytes-A"), artifactId: "art-2" })).metadata,

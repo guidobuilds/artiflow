@@ -214,8 +214,12 @@ test("the server entry boots without any URL source so the setup command can pro
     );
     const context = { signal: new AbortController().signal };
     assert.deepEqual(await rpc["config.url"]?.({}, context), { url: null });
-    assert.equal(await rpc["viewer.token"]?.({}, context), null);
     assert.deepEqual(await rpc["viewer.consent"]?.({}, context), { error: setupRequiredMessage });
+    assert.deepEqual(await rpc["viewer.embedUrl"]?.({ artifactId: "a" }, context), {
+      error: "unavailable",
+      message: setupRequiredMessage,
+    });
+    assert.deepEqual(await rpc["viewer.metadata"]?.({ artifactId: "a" }, context), { error: "unavailable" });
     assert.match(setupRequiredMessage, /\/artiflow-setup/);
     assert.deepEqual(await rpc["viewer.attached"]?.({ attached: true, clientId: "gui-1" }, context), {
       attached: true,

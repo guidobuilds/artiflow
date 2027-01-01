@@ -74,6 +74,16 @@ const EXCHANGE_PAGE = `<!doctype html>
     document.documentElement.setAttribute("data-embed-state", "login");
     document.title = "Sign in — Artiflow";
   }
+  function deny() {
+    document.documentElement.setAttribute("data-embed-state", "denied");
+    document.title = "Artiflow viewer";
+    document.body.textContent = "This page only works inside OpenCode.";
+  }
+  function whenEmbedded(next, tries) {
+    if (window.opencode !== null && typeof window.opencode === "object") next();
+    else if (tries === 0) deny();
+    else setTimeout(function () { whenEmbedded(next, tries - 1); }, 50);
+  }
   function run() {
     document.documentElement.setAttribute("data-embed-state", "pending");
     document.title = "Artiflow viewer";
@@ -85,15 +95,17 @@ const EXCHANGE_PAGE = `<!doctype html>
       fail();
       return;
     }
-    fetch("/api/viewer/exchange", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: code })
-    }).then(function (response) {
-      if (!response.ok) throw new Error("exchange-failed");
-      window.location.replace("/artifact/" + encodeURIComponent(artifactId) + "?embed=1");
-    }).catch(fail);
+    whenEmbedded(function () {
+      fetch("/api/viewer/exchange", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: code })
+      }).then(function (response) {
+        if (!response.ok) throw new Error("exchange-failed");
+        window.location.replace("/artifact/" + encodeURIComponent(artifactId) + "?embed=1");
+      }).catch(fail);
+    }, 100);
   }
   window.addEventListener("hashchange", function () {
     if (new URLSearchParams(location.hash.slice(1)).get("code")) run();

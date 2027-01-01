@@ -226,8 +226,9 @@ test("stored session history stays capped at 20 and retains the latest revision"
 test("portable RPC uses flat method names and validates list and event payloads", async () => {
   assert.equal(Associated.id, "artiflow.associated");
   assert.deepEqual(Object.keys(Associated.methods), [
-    "viewer.token",
     "viewer.consent",
+    "viewer.embedUrl",
+    "viewer.metadata",
     "viewer.attached",
     "viewer.opened",
     "associated.list",
@@ -293,20 +294,55 @@ test("portable RPC uses flat method names and validates list and event payloads"
   );
   assert.deepEqual(await openedOutput.validate({ accepted: true }), { value: { accepted: true } });
   assert.ok((await openedOutput.validate({})).issues);
-  const tokenInput = Associated.methods["viewer.token"].input["~standard"];
-  assert.deepEqual(await tokenInput.validate({}), { value: {} });
-  const tokenOutput = Associated.methods["viewer.token"].output["~standard"];
-  for (const value of [null, "access"]) assert.deepEqual(await tokenOutput.validate(value), { value });
-  assert.ok((await tokenOutput.validate({ access_token: "access", refresh_token: "secret" })).issues);
   const consentInput = Associated.methods["viewer.consent"].input["~standard"];
   assert.deepEqual(await consentInput.validate({}), { value: {} });
   const consentOutput = Associated.methods["viewer.consent"].output["~standard"];
-  assert.deepEqual(await consentOutput.validate({ token: "access" }), { value: { token: "access" } });
+  assert.deepEqual(await consentOutput.validate({ ok: true }), { value: { ok: true } });
   assert.deepEqual(await consentOutput.validate({ error: "consent cancelled" }), {
     value: { error: "consent cancelled" },
   });
-  for (const value of [null, {}, { error: 1 }])
+  for (const value of [null, {}, { error: 1 }, { ok: false }, { token: "access" }])
     assert.ok((await consentOutput.validate(value)).issues, `consent output must reject ${JSON.stringify(value)}`);
+  const embedInput = Associated.methods["viewer.embedUrl"].input["~standard"];
+  assert.deepEqual(await embedInput.validate({ artifactId: "a" }), { value: { artifactId: "a" } });
+  assert.ok((await embedInput.validate({})).issues);
+  assert.ok((await embedInput.validate({ artifactId: 1 })).issues);
+  const embedOutput = Associated.methods["viewer.embedUrl"].output["~standard"];
+  for (const value of [
+    { url: "https://a.example/api/viewer/exchange#code=x&artifactId=a" },
+    { error: "login" },
+    { error: "unavailable", message: "not supported" },
+  ])
+    assert.deepEqual(await embedOutput.validate(value), { value });
+  for (const value of [null, {}, { error: "missing" }, { error: "unavailable" }, { url: 1 }])
+    assert.ok((await embedOutput.validate(value)).issues, `embedUrl output must reject ${JSON.stringify(value)}`);
+  const metadataInput = Associated.methods["viewer.metadata"].input["~standard"];
+  assert.deepEqual(await metadataInput.validate({ artifactId: "a" }), { value: { artifactId: "a" } });
+  assert.ok((await metadataInput.validate({})).issues);
+  const metadataOutput = Associated.methods["viewer.metadata"].output["~standard"];
+  const metadata = {
+    artifactId: "a",
+    revisionId: "r1",
+    revisionNumber: 1,
+    kind: "doc",
+    sha256: "a".repeat(64),
+    sizeBytes: 12,
+  };
+  assert.deepEqual(await metadataOutput.validate({ metadata }), { value: { metadata } });
+  assert.deepEqual(await metadataOutput.validate({ metadata: { ...metadata, title: "Demo" } }), {
+    value: { metadata: { ...metadata, title: "Demo" } },
+  });
+  for (const value of [{ error: "login" }, { error: "missing" }, { error: "denied" }, { error: "unavailable" }])
+    assert.deepEqual(await metadataOutput.validate(value), { value });
+  for (const value of [
+    null,
+    {},
+    { metadata: {} },
+    { metadata: { ...metadata, revisionNumber: "1" } },
+    { metadata: { ...metadata, title: 1 } },
+    { error: "other" },
+  ])
+    assert.ok((await metadataOutput.validate(value)).issues, `metadata output must reject ${JSON.stringify(value)}`);
   const input = Associated.methods["associated.list"].input["~standard"];
   assert.deepEqual(await input.validate({ sessionID: "s" }), { value: { sessionID: "s" } });
   assert.ok((await input.validate({})).issues);

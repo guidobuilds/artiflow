@@ -4,4 +4,4 @@ version = "0.7.0"
 contract = "1.22"
 entry = "init.js"
 description = "Artifacts of this session, from your Artiflow instance."
-capabilities = ["server-rpc"]
+capabilities = ["server-rpc", "embeds"]

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { createSdkAuth, Unauthorized, type SavedAuth, type SdkAuth } from "@artiflow/sdk/auth";
+import { createSdkAuth, CredentialRejected, Unauthorized, type SavedAuth, type SdkAuth } from "@artiflow/sdk/auth";
 import { createArtifactApi, type ArtifactApi } from "./api.ts";
 
 export type { SavedAuth };
@@ -59,6 +59,8 @@ export function authorizationUrl(input: {
   });
   return `${input.origin}/api/auth/oauth2/authorize?${params}`;
 }
+
+class StorageFailure extends Error {}
 
 type ConsentInput = { origin: string; scope: string; resource: string };
 
@@ -175,8 +177,24 @@ export class ArtiflowAuth {
       resource: `${base}/api/v1`,
       clientName: "Artiflow OpenCode",
     };
+    const silentStorage: AuthStorage = {
+      get: async (key) => {
+        try {
+          return await storage.get(key);
+        } catch {
+          throw new StorageFailure("storage unavailable");
+        }
+      },
+      set: async (key, value) => {
+        try {
+          await storage.set(key, value);
+        } catch {
+          throw new StorageFailure("storage unavailable");
+        }
+      },
+    };
     this.consenting = createSdkAuth({ ...common, authorize: flow });
-    this.silent = createSdkAuth(common);
+    this.silent = createSdkAuth({ ...common, storage: silentStorage });
     this.reauthorize = createSdkAuth({
       ...common,
       storage: { get: async () => undefined, set: (key, value) => storage.set(key, value) },
@@ -201,24 +219,31 @@ export class ArtiflowAuth {
     return saved?.scope === undefined ? [] : saved.scope.split(/\s+/).filter((value) => value.length > 0);
   }
 
-  viewerToken(): Promise<string | null> {
+  silentApi<T>(operation: (api: ArtifactApi) => Promise<T>, signal?: AbortSignal): Promise<{ value: T } | null> {
     return this.enqueue(async () => {
       try {
-        const token = await this.silent.authorized<string | null>((access) => this.proven(access));
-        return token ?? null;
-      } catch {
-        return null;
+        const value = await this.silent.authorized<T>(
+          (token) => operation(createArtifactApi({ base: this.base, token, request: this.request, signal })),
+          signal,
+        );
+        return value === null ? null : { value };
+      } catch (error) {
+        if (error instanceof Unauthorized || error instanceof CredentialRejected || error instanceof StorageFailure)
+          return null;
+        throw error;
       }
     });
   }
 
-  consent(): Promise<{ token: string } | { error: string }> {
+  consent(): Promise<{ ok: true } | { error: string }> {
     return this.enqueue(async () => {
       try {
-        return { token: await this.consenting.authorized((access) => this.proven(access)) };
+        await this.consenting.authorized((access) => this.proven(access));
+        return { ok: true };
       } catch {}
       try {
-        return { token: await this.reauthorize.authorized((access) => this.proven(access)) };
+        await this.reauthorize.authorized((access) => this.proven(access));
+        return { ok: true };
       } catch (error) {
         return { error: error instanceof Error ? error.message : "Artiflow sign-in failed." };
       }
